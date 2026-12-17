@@ -8,9 +8,10 @@
   min-width: 0;
   color: var(--text);
 }
-.discover-search:focus-within {
+.discover-search input:focus-visible {
   outline: 3px solid var(--accent-dark);
   outline-offset: 2px;
+  border-radius: var(--radius-control);
 }
 .comment-avatar {
   display: grid;
