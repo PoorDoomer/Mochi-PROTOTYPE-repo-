@@ -1,0 +1,119 @@
+{
+  "generatedAt": "2026-12-17T17:28:31.727Z",
+  "node": "v22.22.2",
+  "cpu": "Intel(R) Xeon(R) CPU E5-1620 v3 @ 3.50GHz",
+  "platform": "win32",
+  "method": "Repo fixtures + synthetic comic volumes written through createContentStore (memory backend, SHA-256 Web Crypto); latency is per-put wall clock in Node, memory is peak process heap/RSS during import",
+  "fixtureBytes": [
+    {
+      "id": "fixture:little-book.epub",
+      "bytes": 1683
+    },
+    {
+      "id": "fixture:little-comic.cbz",
+      "bytes": 350
+    },
+    {
+      "id": "fixture:little.pdf",
+      "bytes": 910
+    },
+    {
+      "id": "fixture:page.png",
+      "bytes": 68
+    }
+  ],
+  "results": [
+    {
+      "label": "unique-library",
+      "items": 58,
+      "logicalBytes": 3541955,
+      "physicalBytes": 3541955,
+      "savedBytes": 0,
+      "shareRatio": 0,
+      "blobs": 58,
+      "refs": 58,
+      "import": {
+        "totalMs": 85.9,
+        "p50Ms": 1.13,
+        "p95Ms": 3.3,
+        "msPerMb": 25.42,
+        "megabytes": 3.38
+      },
+      "memory": {
+        "peakHeapBytes": 10365176,
+        "peakRssBytes": 72523776,
+        "heapDeltaBytes": 343208,
+        "rssBytes": 74743808
+      }
+    },
+    {
+      "label": "reimported-library",
+      "items": 116,
+      "logicalBytes": 7083910,
+      "physicalBytes": 3541955,
+      "savedBytes": 3541955,
+      "shareRatio": 0.5,
+      "blobs": 58,
+      "refs": 116,
+      "import": {
+        "totalMs": 141.9,
+        "p50Ms": 1.1,
+        "p95Ms": 2.63,
+        "msPerMb": 21,
+        "megabytes": 6.76
+      },
+      "memory": {
+        "peakHeapBytes": 10585896,
+        "peakRssBytes": 79343616,
+        "heapDeltaBytes": 1302776,
+        "rssBytes": 79568896
+      }
+    },
+    {
+      "label": "edition-shared-pages",
+      "items": 58,
+      "logicalBytes": 3541955,
+      "physicalBytes": 1575875,
+      "savedBytes": 1966080,
+      "shareRatio": 0.5551,
+      "blobs": 28,
+      "refs": 58,
+      "import": {
+        "totalMs": 55.3,
+        "p50Ms": 0.79,
+        "p95Ms": 2.22,
+        "msPerMb": 16.36,
+        "megabytes": 3.38
+      },
+      "memory": {
+        "peakHeapBytes": 10540568,
+        "peakRssBytes": 89055232,
+        "heapDeltaBytes": 792328,
+        "rssBytes": 82890752
+      }
+    },
+    {
+      "label": "reimported-and-shared",
+      "items": 116,
+      "logicalBytes": 7083910,
+      "physicalBytes": 1575875,
+      "savedBytes": 5508035,
+      "shareRatio": 0.7775,
+      "blobs": 28,
+      "refs": 116,
+      "import": {
+        "totalMs": 141.7,
+        "p50Ms": 1.04,
+        "p95Ms": 2.26,
+        "msPerMb": 20.98,
+        "megabytes": 6.76
+      },
+      "memory": {
+        "peakHeapBytes": 10662528,
+        "peakRssBytes": 89112576,
+        "heapDeltaBytes": 638080,
+        "rssBytes": 84115456
+      }
+    }
+  ]
+}

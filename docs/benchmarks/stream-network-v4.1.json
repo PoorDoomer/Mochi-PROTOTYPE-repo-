@@ -1,0 +1,148 @@
+{
+  "generatedAt": "2026-12-17T17:40:43.118Z",
+  "node": "v22.22.2",
+  "platform": "win32",
+  "cpu": "Intel(R) Xeon(R) CPU E5-1620 v3 @ 3.50GHz",
+  "status": "MEASURED",
+  "skippedReason": null,
+  "method": "Sequential HTTPS range requests to the public open-film endpoints built by server/open-cinema.mjs from shared/open-films.json; first byte, cold seek and bounded 2 MiB sustained throughput per endpoint; plus the existing localhost legacy-vs-native engine comparison as a child process",
+  "policy": "server/security.mjs safeUrl on the initial URL and every redirect hop (HTTPS, no credentials, public hostnames), server/local guardedLookup for DNS, no Authorization/cookies, one request at a time, 20 s per-request timeout, 256 KiB / 64 KiB / 2 MiB byte caps",
+  "limits": {
+    "firstBytes": 262144,
+    "seekBytes": 65536,
+    "seekOffset": 1048576,
+    "sustainedBytes": 2097152,
+    "timeoutMs": 20000
+  },
+  "catalogue": {
+    "source": "shared/open-films.json via server/open-cinema.mjs",
+    "endpoints": 2
+  },
+  "public": [
+    {
+      "film": "Big Buck Bunny",
+      "license": "CC BY 3.0",
+      "url": "https://archive.org/download/BigBuckBunny_328/BigBuckBunny_512kb.mp4",
+      "finalUrl": "https://dn801203.us.archive.org/0/items/BigBuckBunny_328/BigBuckBunny_512kb.mp4",
+      "redirects": [
+        {
+          "url": "https://archive.org/download/BigBuckBunny_328/BigBuckBunny_512kb.mp4",
+          "status": 302,
+          "location": "https://dn801203.us.archive.org/0/items/BigBuckBunny_328/BigBuckBunny_512kb.mp4"
+        },
+        {
+          "url": "https://dn801203.us.archive.org/0/items/BigBuckBunny_328/BigBuckBunny_512kb.mp4",
+          "status": 206
+        }
+      ],
+      "firstByte": {
+        "httpStatus": 206,
+        "url": "https://dn801203.us.archive.org/0/items/BigBuckBunny_328/BigBuckBunny_512kb.mp4",
+        "range": "bytes=0-262143",
+        "contentType": "video/mp4",
+        "contentRange": "bytes 0-262143/43315070",
+        "headersMs": 690.3,
+        "firstByteMs": 692.9,
+        "bytes": 262144,
+        "sha256": "ee610601b5ce00fc131e1c1ab5dddf728a3f0aa621e426bbd33d6aaf24597c82"
+      },
+      "seek": {
+        "httpStatus": 206,
+        "url": "https://dn801203.us.archive.org/0/items/BigBuckBunny_328/BigBuckBunny_512kb.mp4",
+        "range": "bytes=1048576-1114111",
+        "contentRange": "bytes 1048576-1114111/43315070",
+        "headersMs": 480.9,
+        "totalMs": 481.1,
+        "bytes": 65536
+      },
+      "throughput": {
+        "httpStatus": 206,
+        "url": "https://dn801203.us.archive.org/0/items/BigBuckBunny_328/BigBuckBunny_512kb.mp4",
+        "range": "bytes=0-2097151",
+        "headersMs": 603.4,
+        "totalMs": 8725.6,
+        "bytes": 2097152,
+        "megabytes": 2.097,
+        "megabytesPerSecond": 0.24,
+        "sha256": "6afe001f84a44afea027f6aa6e343fd03db72cbd7e133a1c5bca73ae35d8eed8"
+      },
+      "error": null
+    },
+    {
+      "film": "Sintel",
+      "license": "CC BY 3.0",
+      "url": "https://archive.org/download/Sintel/sintel-2048-stereo_512kb.mp4",
+      "finalUrl": "https://dn601208.us.archive.org/0/items/Sintel/sintel-2048-stereo_512kb.mp4",
+      "redirects": [
+        {
+          "url": "https://archive.org/download/Sintel/sintel-2048-stereo_512kb.mp4",
+          "status": 302,
+          "location": "https://dn601208.us.archive.org/0/items/Sintel/sintel-2048-stereo_512kb.mp4"
+        },
+        {
+          "url": "https://dn601208.us.archive.org/0/items/Sintel/sintel-2048-stereo_512kb.mp4",
+          "status": 206
+        }
+      ],
+      "firstByte": {
+        "httpStatus": 206,
+        "url": "https://dn601208.us.archive.org/0/items/Sintel/sintel-2048-stereo_512kb.mp4",
+        "range": "bytes=0-262143",
+        "contentType": "video/mp4",
+        "contentRange": "bytes 0-262143/77410288",
+        "headersMs": 685.4,
+        "firstByteMs": 685.5,
+        "bytes": 262144,
+        "sha256": "09fd06b97c891df4cc3e2c5fc5bcfe088ea4b948d41c99c4ac08fdde8fb4b4e2"
+      },
+      "seek": {
+        "httpStatus": 206,
+        "url": "https://dn601208.us.archive.org/0/items/Sintel/sintel-2048-stereo_512kb.mp4",
+        "range": "bytes=1048576-1114111",
+        "contentRange": "bytes 1048576-1114111/77410288",
+        "headersMs": 403.5,
+        "totalMs": 403.7,
+        "bytes": 65536
+      },
+      "throughput": {
+        "httpStatus": 206,
+        "url": "https://dn601208.us.archive.org/0/items/Sintel/sintel-2048-stereo_512kb.mp4",
+        "range": "bytes=0-2097151",
+        "headersMs": 404.2,
+        "totalMs": 1185.9,
+        "bytes": 2097152,
+        "megabytes": 2.097,
+        "megabytesPerSecond": 1.768,
+        "sha256": "7bd34e03a025c73406350cebfa75cd9812da4175a299868846c9392f532308aa"
+      },
+      "error": null
+    }
+  ],
+  "localhost": {
+    "fixture": "little-video.mp4",
+    "bytes": 2988,
+    "conditions": "Linux amd64; localhost TCP seed; alternating engine order; fresh processes with teardown awaited; 1 warmup +20 samples per engine; no WAN/codec/ABR comparison",
+    "results": {
+      "legacy": {
+        "samples": 20,
+        "metadataP50": 1261.3983000000007,
+        "firstBytesP50": 1282.3621000000003,
+        "firstBytesP95": 2012.4403999999995,
+        "seekP95": 7.4966999999996915
+      },
+      "mochi": {
+        "samples": 20,
+        "metadataP50": 59.481800000001385,
+        "firstBytesP50": 63.34649999999965,
+        "firstBytesP95": 90.82409999999982,
+        "seekP95": 5.077299999999923
+      }
+    }
+  },
+  "limitations": [
+    "One sample per endpoint; CDN node assignment varies between runs",
+    "Throughput is a bounded 2 MiB read over a residential/office link, not a swarm or long-stream study",
+    "No codec, decode, DRM, player or device measurement is included",
+    "The localhost comparison is the existing synthetic 2,988-byte seed benchmark and cannot speak for Internet swarms"
+  ]
+}

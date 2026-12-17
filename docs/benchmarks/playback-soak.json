@@ -1,0 +1,76 @@
+{
+  "generatedAt": "2026-12-17T17:38:21.243Z",
+  "node": "v22.22.2",
+  "cpu": "Intel(R) Xeon(R) CPU E5-1620 v3 @ 3.50GHz",
+  "platform": "win32",
+  "method": "Accelerated simulated clock: 4 simulated hours at 5-second ticks against the real PlaybackSession via esbuild, mock media element, deterministic stalls/seeks/audio/quality/source switches; no wall-clock endurance, decoder, GPU or OS audio device measurement",
+  "simulated": {
+    "hours": 4,
+    "secondsPerTick": 5,
+    "ticks": 2880
+  },
+  "operations": {
+    "sessions": 5,
+    "ticks": 2880,
+    "stalls": 77,
+    "seeks": 54,
+    "audioSwitches": 99,
+    "qualitySwitches": 47,
+    "sourceSwitches": 4,
+    "checkpoints": 2936
+  },
+  "checkpoints": {
+    "saves": 2936,
+    "final": [
+      1990,
+      3600
+    ],
+    "expected": [
+      1990,
+      3600
+    ],
+    "matchesFinalPosition": true
+  },
+  "listeners": {
+    "video": {
+      "live": 0,
+      "peak": 14
+    },
+    "audioTracks": {
+      "live": 0,
+      "peak": 3
+    },
+    "window": {
+      "live": 0,
+      "peak": 1
+    },
+    "document": {
+      "live": 0,
+      "peak": 1
+    },
+    "leakedAfterDispose": 0
+  },
+  "timers": {
+    "pendingAfterDispose": 0,
+    "peakArmed": 1
+  },
+  "objectUrls": {
+    "created": 0,
+    "revoked": 0
+  },
+  "metrics": {
+    "maxEventLog": 43,
+    "eventLogBound": 64
+  },
+  "performance": {
+    "wallMs": 38.2,
+    "msPerSimulatedHour": 9.55,
+    "heapDeltaBytes": 3496296,
+    "rssBytes": 88776704
+  },
+  "limitations": [
+    "Simulated clock: 4 hours of media time runs in milliseconds of wall time",
+    "Mock media element approximates browser event order; no decoder, GPU or audio device",
+    "Heap delta is a single process.memoryUsage sample without forced GC"
+  ]
+}

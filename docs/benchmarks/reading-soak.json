@@ -1,0 +1,65 @@
+{
+  "generatedAt": "2026-12-17T18:44:57.579Z",
+  "node": "v22.22.2",
+  "cpu": "Intel(R) Xeon(R) CPU E5-1620 v3 @ 3.50GHz",
+  "platform": "win32",
+  "method": "720 page turns per bundled book through the real paginate/pageForOffset/pageAnchor code, with chapter jumps, back-tracking and a reopen every 120 turns that rebuilds the page from the stored textOffset checkpoint; no renderer, DOM, speech or wall-clock multi-hour run",
+  "status": "OK",
+  "books": {
+    "alice": {
+      "bytes": 174311,
+      "chapters": 12,
+      "pages": 40,
+      "paginateMs": 3.22,
+      "turns": 720,
+      "forward": 696,
+      "back": 17,
+      "chapterJumps": 7,
+      "reopens": 6,
+      "checkpoints": 721,
+      "drift": 0,
+      "finalCheckpoint": {
+        "page": 39,
+        "textOffset": 165496
+      },
+      "readToEnd": true
+    },
+    "pride": {
+      "bytes": 772386,
+      "chapters": 61,
+      "pages": 184,
+      "paginateMs": 2.27,
+      "turns": 720,
+      "forward": 696,
+      "back": 17,
+      "chapterJumps": 7,
+      "reopens": 6,
+      "checkpoints": 721,
+      "drift": 0,
+      "finalCheckpoint": {
+        "page": 59,
+        "textOffset": 239273
+      },
+      "readToEnd": false
+    }
+  },
+  "totals": {
+    "turns": 1440,
+    "forward": 1392,
+    "back": 34,
+    "chapterJumps": 14,
+    "reopens": 12,
+    "checkpoints": 1442,
+    "drift": 0
+  },
+  "performance": {
+    "wallMs": 23,
+    "heapDeltaBytes": 1801576,
+    "rssBytes": 59564032
+  },
+  "limitations": [
+    "Accelerated: the whole run takes milliseconds of wall time, not a multi-hour session",
+    "Page turns are function calls over the real pagination code; no rendered DOM, layout, speech engine or device backgrounding",
+    "The checkpoint compares the stored textOffset with pageForOffset results only, not DOM scroll position"
+  ]
+}

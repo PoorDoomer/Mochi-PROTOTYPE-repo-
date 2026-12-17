@@ -95,6 +95,13 @@ export async function customMangaApi(request) {
     if (v && v.length <= 500) url.searchParams.set(key, v);
   }
   const d = JSON.parse(await remote(url.href));
+  return json(validateAddonPayload(m, action, d));
+}
+// Shared with sdk/manga-addon/probe.mjs: a probe reports exactly the contract
+// violations the server would raise for the same addon response.
+export function validateAddonPayload(m, action, d) {
+  if (!d || typeof d !== "object" || Array.isArray(d))
+    throw Error("Invalid addon response.");
   const text = (v, max = 2000) =>
     typeof v === "string" ? v.slice(0, max) : "";
   const media = (x) => {
@@ -132,12 +139,13 @@ export async function customMangaApi(request) {
         : {}),
     };
   };
+  const out = { ...d };
   if (action === "search") {
     if (!Array.isArray(d.items) || d.items.length > 100)
       throw Error("Invalid search response.");
-    d.items = d.items.map(media);
+    out.items = d.items.map(media);
   }
-  if (action === "details") d.media = media(d.media);
+  if (action === "details") out.media = media(d.media);
   if (action === "chapters") {
     if (
       !Array.isArray(d.chapters) ||
@@ -147,7 +155,7 @@ export async function customMangaApi(request) {
       )
     )
       throw Error("Invalid chapter response.");
-    d.chapters = d.chapters.map((c) => ({
+    out.chapters = d.chapters.map((c) => ({
       id: c.id,
       number:
         typeof c.number === "number" ? String(c.number) : text(c.number, 100),
@@ -174,14 +182,14 @@ export async function customMangaApi(request) {
       d.pages.some((p) => !p || typeof p.url !== "string")
     )
       throw Error("Invalid page response.");
-    d.pages = d.pages.map((p, i) => {
+    out.pages = d.pages.map((p, i) => {
       validateAddonImage(m, p.url);
       return { index: i, url: p.url };
     });
   }
-  return json(d);
+  return out;
 }
-function validateAddonImage(m, value) {
+export function validateAddonImage(m, value) {
   const u = safeUrl(value);
   if (
     !m.imageHosts.some(

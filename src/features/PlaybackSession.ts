@@ -68,6 +68,7 @@ export class PlaybackSession {
   private lastSave = -1;
   private quality: PlaybackQuality;
   private timeline: "vod" | "live" | "unknown" = "unknown";
+  private audioPreference: number | null = null;
   constructor(
     readonly video: AudioVideo,
     readonly source: string,
@@ -461,25 +462,35 @@ export class PlaybackSession {
       }
     this.video.src = this.source;
   }
-  private readNativeAudio() {
-    if (this.hls || this.dash || this.options.fragmentMime) return;
-    const tracks = this.video.audioTracks;
-    if (!tracks) return;
-    this.set({
-      audio: Array.from({ length: tracks.length }, (_, id) => ({
-        id,
-        name:
-          tracks[id].label ||
-          tracks[id].language ||
-          (tracks.length === 1 ? "Original audio" : `Track ${id + 1}`),
-        language: tracks[id].language,
-      })),
-      audioId:
-        Array.from({ length: tracks.length }, (_, id) => id).find(
-          (id) => tracks[id].enabled,
-        ) ?? -1,
-    });
-  }
+    private readNativeAudio() {
+        if (this.hls || this.dash || this.options.fragmentMime) return;
+        const tracks = this.video.audioTracks;
+        if (!tracks) return;
+        // A chosen track survives reloadNative(): load() resets enabled flags.
+        const preferred =
+          this.audioPreference !== null && this.audioPreference < tracks.length
+            ? this.audioPreference
+            : -1;
+        if (preferred >= 0 && !tracks[preferred].enabled)
+          for (let i = 0; i < tracks.length; i++)
+            tracks[i].enabled = i === preferred;
+        this.set({
+          audio: Array.from({ length: tracks.length }, (_, id) => ({
+            id,
+            name:
+              tracks[id].label ||
+              tracks[id].language ||
+              (tracks.length === 1 ? "Original audio" : `Track ${id + 1}`),
+            language: tracks[id].language,
+          })),
+          audioId:
+            preferred >= 0
+              ? preferred
+              : (Array.from({ length: tracks.length }, (_, id) => id).find(
+                  (id) => tracks[id].enabled,
+                ) ?? -1),
+        });
+      }
   async start() {
     if (this.disposed) return;
     this.armWatchdog();
@@ -730,16 +741,24 @@ export class PlaybackSession {
     });
     this.metrics.event("quality-preference");
   }
-  selectAudio(id: number) {
-    if (this.hls) this.hls.audioTrack = id;
-    else if (this.dash) {
-      const track = this.dash.getAudioTracks()[id];
-      if (track) this.dash.selectAudioTrack(track);
-    } else if (this.video.audioTracks)
-      for (let i = 0; i < this.video.audioTracks.length; i++)
-        this.video.audioTracks[i].enabled = i === id;
-    this.set({ audioId: id });
-  }
+    selectAudio(id: number) {
+        if (!Number.isInteger(id) || id < 0) return;
+        if (this.hls) {
+          if (id >= this.hls.audioTracks.length) return;
+          this.hls.audioTrack = id;
+        } else if (this.dash) {
+          const track = this.dash.getAudioTracks()[id];
+          if (!track) return;
+          this.dash.selectAudioTrack(track);
+        } else if (this.video.audioTracks) {
+          const tracks = this.video.audioTracks;
+          if (id >= tracks.length) return;
+          for (let i = 0; i < tracks.length; i++) tracks[i].enabled = i === id;
+        } else return;
+        this.audioPreference = id;
+        this.metrics.event("audio-preference");
+        this.set({ audioId: id });
+      }
   seek(target: number) {
     const timeline =
       this.timeline === "unknown" &&

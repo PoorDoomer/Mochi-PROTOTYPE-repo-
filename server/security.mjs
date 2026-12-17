@@ -13,9 +13,11 @@ export function safeUrl(value) {
     (u.port && u.port !== "443")
   )
     throw new Error("Use a public HTTPS URL without credentials.");
-  const host = u.hostname.toLowerCase();
+  // A trailing dot is a valid absolute DNS name for the same host; strip it
+  // before the private-name checks so "localhost." cannot bypass them.
+  const host = u.hostname.toLowerCase().replace(/\.+$/, "");
   if (
-    host === "localhost" ||
+    !host ||
     !host.includes(".") ||
     host.endsWith(".localhost") ||
     host.endsWith(".local") ||
@@ -88,6 +90,9 @@ export const json = (value, status = 200) =>
       "Content-Type": "application/json",
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "X-Frame-Options": "DENY",
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
     },
   });
 export function clean(value, max = 5000) {

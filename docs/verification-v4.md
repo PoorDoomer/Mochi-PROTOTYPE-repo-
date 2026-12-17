@@ -33,13 +33,31 @@ Run with Node 24 on Linux x64 after installing the locked dependencies. See [str
 
 The search comparison uses timers of 20, 80 and 300 ms, one warmup and ten alternating samples per mode. It measures callback availability, excluding the network, DOM and decoder. Asset decoding uses six cold processes per implementation and 4,603,774 synthetic bytes. The original string iterator materialized intermediate values. The new decoder fills a typed array directly. Worker memory and CPU limits vary from Node.
 
+### v4.1 checklist measurements
+
+Measured 2026-12-17 on Windows x64 (Node v22.22.2, Intel Xeon E5-1620 v3). These are single-sample measurements on one development machine and are not comparable to the Linux reference column above.
+
+| Command and metric | Measured value | Evidence |
+| --- | ---: | --- |
+| `npm run benchmark:stream-network` · archive.org first byte (Big Buck Bunny / Sintel) | 692.9 / 685.5 ms | [stream-network-v4.1.json](benchmarks/stream-network-v4.1.json) |
+| Same run · cold seek at 1 MiB (64 KiB) | 481.1 / 403.7 ms | same |
+| Same run · bounded 2 MiB throughput | 0.24 / 1.768 MB/s | same |
+| `npm run benchmark:offline-dedup` · bytes saved, re-import / re-import with shared editions | 50.0% / 77.8% | [offline-dedup.json](benchmarks/offline-dedup.json) |
+| `npm run soak:sessions` · 4 simulated hours, 2,880 ticks | 38.2 ms wall, 0 leaked listeners, 0 pending timers, heap +3.33 MB | [playback-soak.json](benchmarks/playback-soak.json) |
+| `npm run soak:reading` · 1,440 reading turns over both bundled books | 0 resume drift, 23 ms wall, 3.22 / 2.27 ms to paginate Alice / Pride | [reading-soak.json](benchmarks/reading-soak.json) |
+| `npm run addon:probe` · 15 offline fixtures | `status: "OK"`, 0 failed | [addon-probe-v4.1.json](audits/addon-probe-v4.1.json) |
+| `npm run source:health` · recorded samples | healthy 1, degraded 2, dead 7 | [source-health-v4.1.json](audits/source-health-v4.1.json) |
+
+The complete seven-item status, evidence paths, re-run commands and limitations are in [the v4.1 checklist report](audits/checklist-v4.1-report.md).
+
 Build the Linux stream binary first with npm run stream:build. Set MOCHI_NATIVE_STREAM_BINARY to its absolute path for the tests and benchmark. The transport comparison uses a 2,988-byte legal localhost seed, 20 trials per engine and one warmup. It compares legacy WebTorrent and the bundled Go engine, both already in this repository. It cannot establish playback speed on the Internet or compare against external players.
 
 ## Release gates
 
-- Run npm run typecheck, npm test, npm run build and the Go race suite in native/stream. The suite includes local database, media, network policy and server-rendered React checks.
-- The production dependency audit and desktop audit found zero reported vulnerabilities. The full development tree still has 11 moderate findings in the Electron packaging dependency chain. Avoid running build tools on untrusted inputs.
-- The Sites skill requires its managed browser helper for browser QA. It was unavailable in this workspace. Playwright cases were enumerated only. Run npm run test:e2e:experience and npm run test:player in a browser-equipped checkout before claiming a browser matrix pass.
+- Run npm run typecheck, npm test, npm run build and the Go race suite in native/stream. The suite includes local database, media, network policy and server-rendered React checks. `npm test` needs FFmpeg on PATH: with the bundled `desktop/native/win/x64/ffmpeg/bin` copied to a D: tool directory and on PATH it reports 141 tests, 139 pass, 2 skipped, 0 fail (re-measured 2026-12-17); without it, the three FFmpeg-dependent cases fail — the pre-existing `tests/media-service.test.mjs:325` seeded-MKV case (`spawnSync ffmpeg ENOENT`) and `tests/desktop-media.test.mjs:78` and `:153` ("Audio compatibility tools are unavailable") — for 136 pass, 3 fail, 2 skipped. The two skips are the native-stream binary and the torrent bridge.
+- After the build, `node scripts/verify-studio.mjs` checks the packaged Worker, offline artwork, direct film catalog, API paths and source download (2026-12-17: 12 routes, 97 offline assets, 16 new illustrations, 3 film listings, 53 API paths). `npm run addon:probe` (15 offline fixtures) and `npm run source:health` (offline by default) are read-only checks.
+- `npm audit --audit-level=moderate` reported 0 vulnerabilities across 760 packages (210 prod, 525 dev, 173 optional, 13 peer); the earlier 11 moderate findings in the Electron packaging dependency chain were not reported at the locked versions. Re-run 2026-12-17 in the final fix pass: still 0 vulnerabilities across the same 760 packages. Avoid running build tools on untrusted inputs.
+- Run `npm run test:e2e:deterministic -- --project=desktop` on a browser-equipped checkout: on 2026-12-17 (Chromium only, FFmpeg on PATH) it reported 88 passed and 1 failed before the integration fixes; `tests/e2e/media.spec.ts` now passes (11 passed on desktop). `npm run test:player` reported 58 passed and 62 failed, and `npm run test:e2e:media` 3 passed and 5 failed; every non-`media.spec` failure is a missing Firefox or WebKit binary, except one desktop media-service audio-switch test that still fails intermittently at its post-switch paused seek. Run `npm run test:e2e:experience`, Firefox and WebKit suites in a browser-equipped checkout before claiming a browser matrix pass.
 - Live source checks sampled catalog data, chapter lists and images, and byte ranges from open films. MangaDex refused a request and Europe PMC timed out. Catalog responses do not establish an end-to-end stream. Webtor can refuse embedded sessions, particularly on Safari. Its first-party tab and direct HTTPS sources remain alternatives.
 - The Windows x64 portable archive is unsigned and cross-built. Verify on a Windows PC before distributing it as a supported installer. New Android and iOS packages require their respective SDKs and device checks.
 - The theme uses existing 140, 220 and 320 ms motion tokens with reduced-motion handling. Verify contrast, focus, fullscreen, animations, touch gestures and narrow screens on real hardware.

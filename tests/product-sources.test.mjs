@@ -6,6 +6,7 @@ import { openDatabase } from "../server/local/sqlite.mjs";
 import {
   postComment,
   readDiscussion,
+  changeComment,
   discussionTarget,
 } from "../server/discussions.mjs";
 import {
@@ -411,5 +412,64 @@ test("Cinemeta browsing uses its fixed catalog host without forwarding query cre
     assert.equal(new URL(seen.at(-1)).hostname, "v3-cinemeta.strem.io");
   } finally {
     globalThis.fetch = old;
+  }
+});
+test("comment edits and deletes stay author-only inside open discussion rooms", async () => {
+  const db = openDatabase(":memory:", "drizzle");
+  try {
+    const author = { id: "reader", name: "Reader" };
+    const other = { id: "other", name: "Other" };
+    const room = {
+      work: "manga:room-one",
+      scope: "chapter:1",
+      title: "Room",
+      body: "First comment.",
+    };
+    const created = await (await postComment(room, db, author)).json();
+    const change = (p, user) => changeComment(p, db, user);
+    const edit = (p = {}) => ({
+      work: room.work,
+      scope: room.scope,
+      id: created.id,
+      action: "edit",
+      body: "Edited by the author.",
+      ...p,
+    });
+    // Another reader, a guest and a different room cannot change the comment.
+    assert.equal((await change(edit(), other)).status, 403);
+    await assert.rejects(() => change(edit(), null));
+    assert.equal((await change(edit({ scope: "chapter:2" }), author)).status, 403);
+    assert.equal((await change(edit({ work: "manga:room-two" }), author)).status, 403);
+    assert.equal((await change(edit({ id: "unknown" }), author)).status, 403);
+    await assert.rejects(
+      () => change(edit({ action: "publish" }), author),
+      /Invalid comment change/,
+    );
+    await assert.rejects(() => change(edit({ body: "x" }), author));
+    assert.equal(
+      db.raw.prepare("SELECT body FROM replies WHERE id=?").get(created.id).body,
+      "First comment.",
+    );
+    // The author can edit an unlocked room, not a locked one.
+    assert.equal((await change(edit(), author)).status, 200);
+    db.raw
+      .prepare("UPDATE threads SET locked=1 WHERE id=?")
+      .run(created.threadId);
+    assert.equal((await change(edit({ body: "Locked edit." }), author)).status, 403);
+    assert.equal((await change(edit({ action: "delete" }), author)).status, 403);
+    db.raw
+      .prepare("UPDATE threads SET locked=0 WHERE id=?")
+      .run(created.threadId);
+    const url = new URL(
+      "http://localhost/api/discussions?" + new URLSearchParams(room),
+    );
+    const afterEdit = await (await readDiscussion(url, db, author)).json();
+    assert.equal(afterEdit.comments[0].body, "Edited by the author.");
+    assert.equal((await change(edit({ action: "delete" }), author)).status, 200);
+    const gone = await (await readDiscussion(url, db, author)).json();
+    assert.equal(gone.comments.length, 0);
+    assert.equal((await change(edit(), author)).status, 403);
+  } finally {
+    db.close();
   }
 });

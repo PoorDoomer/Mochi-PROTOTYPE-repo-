@@ -39,9 +39,19 @@ const mf = new Miniflare({
         }),
         { status: 503, headers: { "Content-Type": "application/json" } },
       );
+    // Undici computes framing headers itself and rejects a forwarded
+    // content-length; host belongs to the upstream connection.
+    const headers = Object.fromEntries(
+      [...request.headers].filter(
+        ([name]) =>
+          !["content-length", "host", "connection", "transfer-encoding"].includes(
+            name.toLowerCase(),
+          ),
+      ),
+    );
     const r = await fetch(request.url, {
       method: request.method,
-      headers: Object.fromEntries(request.headers),
+      headers,
       redirect: "manual",
       signal: AbortSignal.timeout(20000),
       ...(!["GET", "HEAD"].includes(request.method)

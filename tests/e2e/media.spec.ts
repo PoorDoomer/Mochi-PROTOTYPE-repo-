@@ -406,6 +406,16 @@ test("imported MP4 plays in the local video reader", async ({ page }) => {
     const video = document.querySelector("video");
     return !!video && video.currentTime > 0.2;
   });
+  // Progress is marked complete only when playback reaches the end, so wait
+  // for it instead of racing the navigation against the clip's duration.
+  await page.waitForFunction(
+    () => {
+      const video = document.querySelector("video");
+      return !!video && (video.ended || video.currentTime >= video.duration);
+    },
+    undefined,
+    { timeout: 15000 },
+  );
   await page.getByRole("button", { name: "Back to library" }).click();
   await page
     .getByRole("button", { name: "Open little-video", exact: true })

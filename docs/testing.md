@@ -30,6 +30,21 @@ With the QA Worker running, execute `node scripts/audit-workspace.mjs` and `node
 
 `npm run desktop:prepare` copies the built client and server/shared schema into the shell. `npm run test:desktop` requires a working display or Xvfb and exercises isolation, IPC rejection, imported MP4/fullscreen and a real seeded torrent. Set `MOCHI_ELECTRON_BINARY=/absolute/path/to/packaged/mochi-desktop` to test packaged resources. The container test uses `--no-sandbox`; the launcher does not. Android build success and mobile browser tests do not certify Android native UI. iOS requires Xcode.
 
+## v4.1 checklist suites
+
+`npm test` now includes the v4.1 checklist coverage: `tests/playback.test.mjs` (recovery, audio selection and mid-playback switching), `tests/playback-soak.test.mjs` (4 simulated hours), `tests/content-store.test.mjs` and `tests/reader-anchors.test.mjs` (content-addressed vault, durable anchors), `tests/addon-probe.test.mjs` (15 offline addon fixtures), `tests/source-health.test.mjs` (recorded source-health cases), `tests/community-sync.test.mjs` (409 review/merge, moderation, pairing), `tests/monitoring.test.mjs` and `tests/backup-local.test.mjs`.
+
+```sh
+npm run benchmark:stream-network   # public HTTPS range sample; exits 0 with status SKIPPED off-network
+npm run benchmark:offline-dedup
+npm run fixtures:anchors
+npm run soak:sessions
+npm run addon:probe                # offline fixtures only
+npm run source:health              # offline by default; append -- --live to opt in
+```
+
+No new dependencies were added for these. `benchmark:stream-network` and `soak:sessions` write the evidence under `docs/benchmarks/` and `docs/audits/`; rerunning them replaces those files. Status, evidence and limitations for all seven checklist items are in [audits/checklist-v4.1-report.md](audits/checklist-v4.1-report.md).
+
 ## Reproducing optimization evidence
 
 ```sh

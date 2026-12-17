@@ -1,0 +1,114 @@
+{
+  "report": "mochi-source-health/1",
+  "summary": {
+    "healthy": 1,
+    "degraded": 2,
+    "dead": 7
+  },
+  "sources": [
+    {
+      "id": "mangadex-refused",
+      "name": "MangaDex",
+      "source": "https://api.mangadex.org/ping",
+      "recordedAt": "2026-10-13T09:10:00.000Z",
+      "state": "dead",
+      "reason": "refused",
+      "retryable": false,
+      "message": "Source returned 403. Try again later."
+    },
+    {
+      "id": "europepmc-timeout",
+      "name": "Europe PMC",
+      "source": "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+      "recordedAt": "2026-10-13T09:14:00.000Z",
+      "state": "degraded",
+      "reason": "timeout",
+      "retryable": true,
+      "message": "The operation was aborted due to timeout"
+    },
+    {
+      "id": "catalog-malformed-row",
+      "name": "Archive catalog",
+      "source": "https://archive.org/advancedsearch.php",
+      "recordedAt": "2026-10-13T09:20:00.000Z",
+      "state": "dead",
+      "reason": "malformed",
+      "retryable": false,
+      "message": "Invalid search response."
+    },
+    {
+      "id": "addon-malformed-html-catalog",
+      "name": "Third-party catalog addon",
+      "source": "https://addon.example.org/manifest.json",
+      "recordedAt": "2026-10-13T09:24:00.000Z",
+      "state": "dead",
+      "reason": "malformed",
+      "retryable": false,
+      "message": "This source returned an invalid catalog."
+    },
+    {
+      "id": "torrentio-configuration-page",
+      "name": "Torrentio",
+      "source": "https://torrentio.strem.fun/configure",
+      "recordedAt": "2026-10-13T09:30:00.000Z",
+      "state": "dead",
+      "reason": "configuration",
+      "retryable": false,
+      "message": "Paste the manifest link, not Torrentio’s configuration page."
+    },
+    {
+      "id": "torrentio-query-configuration",
+      "name": "Torrentio (query)",
+      "source": "https://torrentio.strem.fun/providers=yts/manifest.json",
+      "recordedAt": "2026-10-13T09:31:00.000Z",
+      "state": "dead",
+      "reason": "configuration",
+      "retryable": false,
+      "message": "Use the official Torrentio manifest link without a query or fragment."
+    },
+    {
+      "id": "torrentio-repeated-settings",
+      "name": "Torrentio (repeated settings)",
+      "source": "https://torrentio.strem.fun/a=1|a=2/manifest.json",
+      "recordedAt": "2026-10-13T09:32:00.000Z",
+      "state": "dead",
+      "reason": "configuration",
+      "retryable": false,
+      "message": "The configuration link has repeated settings."
+    },
+    {
+      "id": "torrentio-refused-403",
+      "name": "Torrentio (refused)",
+      "source": "https://torrentio.strem.fun/manifest.json",
+      "recordedAt": "2026-10-13T09:33:00.000Z",
+      "state": "dead",
+      "reason": "refused",
+      "retryable": false,
+      "message": "Torrentio refused both Mochi’s server and this browser (403). Check its availability and your service settings, or choose another source."
+    },
+    {
+      "id": "mangadex-healthy",
+      "name": "MangaDex (later check)",
+      "source": "https://api.mangadex.org/ping",
+      "recordedAt": "2026-10-14T07:00:00.000Z",
+      "state": "healthy",
+      "reason": "ok",
+      "retryable": false,
+      "message": ""
+    },
+    {
+      "id": "private-query-redacted",
+      "name": "Configured addon with a private query",
+      "source": "https://addon.example.org/search",
+      "recordedAt": "2026-10-14T07:05:00.000Z",
+      "state": "degraded",
+      "reason": "unavailable",
+      "retryable": true,
+      "message": "Fetch failed for https://addon.example.org/search"
+    }
+  ],
+  "mode": "fixture",
+  "recordedFrom": "docs/verification-v4.md live source checks, docs/audits/torrentio-embed-2026-10-13.md and observed server responses",
+  "recordedAt": "2026-12-17",
+  "note": "Offline classification of recorded samples. No network request was made."
+}

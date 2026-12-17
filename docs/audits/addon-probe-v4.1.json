@@ -1,0 +1,1283 @@
+{
+  "probe": "mochi-addon-probe/1",
+  "mode": "fixture",
+  "status": "OK",
+  "total": 15,
+  "failed": 0,
+  "generatedAt": "2026-12-17T17:54:40.546Z",
+  "note": "Offline in-memory fixtures; no network request was made.",
+  "results": [
+    {
+      "fixture": "working",
+      "description": "A complete addon runs search, details, chapters, decoded pages, download and offline resume.",
+      "expected": {
+        "ok": true,
+        "failingStep": null,
+        "recovery": 0,
+        "warnings": 0
+      },
+      "pass": true,
+      "report": {
+        "probe": "mochi-addon-probe/1",
+        "fixture": "working",
+        "endpoint": "https://addon-fixture.mochi.test/manifest.json",
+        "ok": true,
+        "failingStep": null,
+        "networkError": false,
+        "steps": [
+          {
+            "step": "manifest",
+            "ok": true,
+            "ms": 52.68,
+            "detail": {
+              "id": "org.mochi.probe",
+              "version": "1.0.0",
+              "resources": 4,
+              "imageHosts": 1
+            }
+          },
+          {
+            "step": "search",
+            "ok": true,
+            "ms": 1.79,
+            "detail": {
+              "titles": 1,
+              "ids": [
+                "garden"
+              ]
+            }
+          },
+          {
+            "step": "details",
+            "ok": true,
+            "ms": 0.98,
+            "detail": {
+              "inspected": 1,
+              "ids": [
+                "garden"
+              ]
+            }
+          },
+          {
+            "step": "chapters",
+            "ok": true,
+            "ms": 1.19,
+            "detail": {
+              "chapters": 2,
+              "numbers": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "step": "pages",
+            "ok": true,
+            "ms": 2.66,
+            "detail": {
+              "pages": 4,
+              "chapters": 2
+            }
+          },
+          {
+            "step": "decode",
+            "ok": true,
+            "ms": 3.72,
+            "detail": {
+              "pages": 4,
+              "bytes": 64
+            }
+          },
+          {
+            "step": "download",
+            "ok": true,
+            "ms": 1.08,
+            "detail": {
+              "pages": 4,
+              "bytes": 64
+            }
+          },
+          {
+            "step": "offline-resume",
+            "ok": true,
+            "ms": 0.14,
+            "detail": {
+              "pages": 4,
+              "resumeKey": "one:1",
+              "networkCalls": 0
+            }
+          }
+        ],
+        "violations": [],
+        "warnings": [],
+        "recovery": [],
+        "summary": {
+          "titles": 1,
+          "chapters": 2,
+          "pages": 4,
+          "decodedPages": 4,
+          "bytes": 64,
+          "packageSha256": "033989e2de862fd0aca49a2b01b424daf1839475cdd45c01978a025cf1128501",
+          "transportCalls": 10
+        }
+      }
+    },
+    {
+      "fixture": "expired-image",
+      "description": "Signed page URLs expire once; refreshing the pages resource recovers every page.",
+      "expected": {
+        "ok": true,
+        "failingStep": null,
+        "recovery": 2
+      },
+      "pass": true,
+      "report": {
+        "probe": "mochi-addon-probe/1",
+        "fixture": "expired-image",
+        "endpoint": "https://addon-fixture.mochi.test/manifest.json",
+        "ok": true,
+        "failingStep": null,
+        "networkError": false,
+        "steps": [
+          {
+            "step": "manifest",
+            "ok": true,
+            "ms": 0.54,
+            "detail": {
+              "id": "org.mochi.probe",
+              "version": "1.0.0",
+              "resources": 4,
+              "imageHosts": 1
+            }
+          },
+          {
+            "step": "search",
+            "ok": true,
+            "ms": 0.3,
+            "detail": {
+              "titles": 1,
+              "ids": [
+                "garden"
+              ]
+            }
+          },
+          {
+            "step": "details",
+            "ok": true,
+            "ms": 0.49,
+            "detail": {
+              "inspected": 1,
+              "ids": [
+                "garden"
+              ]
+            }
+          },
+          {
+            "step": "chapters",
+            "ok": true,
+            "ms": 0.46,
+            "detail": {
+              "chapters": 2,
+              "numbers": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "step": "pages",
+            "ok": true,
+            "ms": 1.57,
+            "detail": {
+              "pages": 4,
+              "chapters": 2
+            }
+          },
+          {
+            "step": "decode",
+            "ok": true,
+            "ms": 2.85,
+            "detail": {
+              "pages": 4,
+              "bytes": 64
+            }
+          },
+          {
+            "step": "download",
+            "ok": true,
+            "ms": 0.29,
+            "detail": {
+              "pages": 4,
+              "bytes": 64
+            }
+          },
+          {
+            "step": "offline-resume",
+            "ok": true,
+            "ms": 0.05,
+            "detail": {
+              "pages": 4,
+              "resumeKey": "one:1",
+              "networkCalls": 0
+            }
+          }
+        ],
+        "violations": [],
+        "warnings": [],
+        "recovery": [
+          {
+            "step": "decode",
+            "action": "refreshed-pages",
+            "chapter": "one",
+            "page": 0,
+            "reason": "Page 1 of one returned HTTP 403.",
+            "recovered": true
+          },
+          {
+            "step": "decode",
+            "action": "refreshed-pages",
+            "chapter": "two",
+            "page": 0,
+            "reason": "Page 1 of two returned HTTP 403.",
+            "recovered": true
+          }
+        ],
+        "summary": {
+          "titles": 1,
+          "chapters": 2,
+          "pages": 4,
+          "decodedPages": 4,
+          "bytes": 64,
+          "packageSha256": "033989e2de862fd0aca49a2b01b424daf1839475cdd45c01978a025cf1128501",
+          "transportCalls": 14
+        }
+      }
+    },
+    {
+      "fixture": "expired-image-unrecoverable",
+      "description": "Expired page URLs never recover after one refresh attempt.",
+      "expected": {
+        "ok": false,
+        "failingStep": "decode",
+        "violation": "http",
+        "recovery": 1
+      },
+      "pass": true,
+      "report": {
+        "probe": "mochi-addon-probe/1",
+        "fixture": "expired-image-unrecoverable",
+        "endpoint": "https://addon-fixture.mochi.test/manifest.json",
+        "ok": false,
+        "failingStep": "decode",
+        "networkError": false,
+        "steps": [
+          {
+            "step": "manifest",
+            "ok": true,
+            "ms": 0.3,
+            "detail": {
+              "id": "org.mochi.probe",
+              "version": "1.0.0",
+              "resources": 4,
+              "imageHosts": 1
+            }
+          },
+          {
+            "step": "search",
+            "ok": true,
+            "ms": 0.28,
+            "detail": {
+              "titles": 1,
+              "ids": [
+                "garden"
+              ]
+            }
+          },
+          {
+            "step": "details",
+            "ok": true,
+            "ms": 0.24,
+            "detail": {
+              "inspected": 1,
+              "ids": [
+                "garden"
+              ]
+            }
+          },
+          {
+            "step": "chapters",
+            "ok": true,
+            "ms": 0.31,
+            "detail": {
+              "chapters": 2,
+              "numbers": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "step": "pages",
+            "ok": true,
+            "ms": 0.51,
+            "detail": {
+              "pages": 4,
+              "chapters": 2
+            }
+          },
+          {
+            "step": "decode",
+            "ok": false,
+            "ms": 0.4,
+            "detail": {},
+            "error": "Page 1 of one returned HTTP 403."
+          }
+        ],
+        "violations": [
+          {
+            "step": "decode",
+            "type": "http",
+            "message": "Page 1 of one returned HTTP 403."
+          }
+        ],
+        "warnings": [],
+        "recovery": [
+          {
+            "step": "decode",
+            "action": "refreshed-pages",
+            "chapter": "one",
+            "page": 0,
+            "reason": "Page 1 of one returned HTTP 403.",
+            "recovered": false
+          }
+        ],
+        "summary": {
+          "titles": 1,
+          "chapters": 2,
+          "pages": 4,
+          "decodedPages": 0,
+          "bytes": 0,
+          "packageSha256": "",
+          "transportCalls": 9
+        }
+      }
+    },
+    {
+      "fixture": "manifest-schema",
+      "description": "A manifest with an unsupported schema version fails at manifest.",
+      "expected": {
+        "ok": false,
+        "failingStep": "manifest",
+        "violation": "shape"
+      },
+      "pass": true,
+      "report": {
+        "probe": "mochi-addon-probe/1",
+        "fixture": "manifest-schema",
+        "endpoint": "https://addon-fixture.mochi.test/manifest.json",
+        "ok": false,
+        "failingStep": "manifest",
+        "networkError": false,
+        "steps": [
+          {
+            "step": "manifest",
+            "ok": false,
+            "ms": 0.32,
+            "detail": {},
+            "error": "Unsupported manga addon schema. Expected version 1."
+          }
+        ],
+        "violations": [
+          {
+            "step": "manifest",
+            "type": "shape",
+            "message": "Unsupported manga addon schema. Expected version 1."
+          }
+        ],
+        "warnings": [],
+        "recovery": [],
+        "summary": {
+          "titles": 0,
+          "chapters": 0,
+          "pages": 0,
+          "decodedPages": 0,
+          "bytes": 0,
+          "packageSha256": "",
+          "transportCalls": 1
+        }
+      }
+    },
+    {
+      "fixture": "manifest-private-host",
+      "description": "Declaring a private image host fails the production URL policy.",
+      "expected": {
+        "ok": false,
+        "failingStep": "manifest",
+        "violation": "policy"
+      },
+      "pass": true,
+      "report": {
+        "probe": "mochi-addon-probe/1",
+        "fixture": "manifest-private-host",
+        "endpoint": "https://addon-fixture.mochi.test/manifest.json",
+        "ok": false,
+        "failingStep": "manifest",
+        "networkError": false,
+        "steps": [
+          {
+            "step": "manifest",
+            "ok": false,
+            "ms": 0.29,
+            "detail": {},
+            "error": "Private network addresses are not supported."
+          }
+        ],
+        "violations": [
+          {
+            "step": "manifest",
+            "type": "policy",
+            "message": "Private network addresses are not supported."
+          }
+        ],
+        "warnings": [],
+        "recovery": [],
+        "summary": {
+          "titles": 0,
+          "chapters": 0,
+          "pages": 0,
+          "decodedPages": 0,
+          "bytes": 0,
+          "packageSha256": "",
+          "transportCalls": 1
+        }
+      }
+    },
+    {
+      "fixture": "manifest-endpoint-query",
+      "description": "A manifest endpoint carrying a private query string is refused before any request.",
+      "expected": {
+        "ok": false,
+        "failingStep": "manifest",
+        "violation": "policy"
+      },
+      "pass": true,
+      "report": {
+        "probe": "mochi-addon-probe/1",
+        "fixture": "manifest-endpoint-query",
+        "endpoint": "https://addon-fixture.mochi.test/manifest.json",
+        "ok": false,
+        "failingStep": "manifest",
+        "networkError": false,
+        "steps": [
+          {
+            "step": "manifest",
+            "ok": false,
+            "ms": 0.07,
+            "detail": {},
+            "error": "Use an HTTPS /manifest.json endpoint without a query."
+          }
+        ],
+        "violations": [
+          {
+            "step": "manifest",
+            "type": "policy",
+            "message": "Use an HTTPS /manifest.json endpoint without a query."
+          }
+        ],
+        "warnings": [],
+        "recovery": [],
+        "summary": {
+          "titles": 0,
+          "chapters": 0,
+          "pages": 0,
+          "decodedPages": 0,
+          "bytes": 0,
+          "packageSha256": "",
+          "transportCalls": 0
+        }
+      }
+    },
+    {
+      "fixture": "search-shape",
+      "description": "Search returning a non-array items field fails at search.",
+      "expected": {
+        "ok": false,
+        "failingStep": "search",
+        "violation": "shape"
+      },
+      "pass": true,
+      "report": {
+        "probe": "mochi-addon-probe/1",
+        "fixture": "search-shape",
+        "endpoint": "https://addon-fixture.mochi.test/manifest.json",
+        "ok": false,
+        "failingStep": "search",
+        "networkError": false,
+        "steps": [
+          {
+            "step": "manifest",
+            "ok": true,
+            "ms": 0.23,
+            "detail": {
+              "id": "org.mochi.probe",
+              "version": "1.0.0",
+              "resources": 4,
+              "imageHosts": 1
+            }
+          },
+          {
+            "step": "search",
+            "ok": false,
+            "ms": 0.21,
+            "detail": {},
+            "error": "Invalid search response."
+          }
+        ],
+        "violations": [
+          {
+            "step": "search",
+            "type": "shape",
+            "message": "Invalid search response."
+          }
+        ],
+        "warnings": [],
+        "recovery": [],
+        "summary": {
+          "titles": 0,
+          "chapters": 0,
+          "pages": 0,
+          "decodedPages": 0,
+          "bytes": 0,
+          "packageSha256": "",
+          "transportCalls": 2
+        }
+      }
+    },
+    {
+      "fixture": "search-html",
+      "description": "Search returning an HTML page fails with a MIME violation.",
+      "expected": {
+        "ok": false,
+        "failingStep": "search",
+        "violation": "mime"
+      },
+      "pass": true,
+      "report": {
+        "probe": "mochi-addon-probe/1",
+        "fixture": "search-html",
+        "endpoint": "https://addon-fixture.mochi.test/manifest.json",
+        "ok": false,
+        "failingStep": "search",
+        "networkError": false,
+        "steps": [
+          {
+            "step": "manifest",
+            "ok": true,
+            "ms": 0.21,
+            "detail": {
+              "id": "org.mochi.probe",
+              "version": "1.0.0",
+              "resources": 4,
+              "imageHosts": 1
+            }
+          },
+          {
+            "step": "search",
+            "ok": false,
+            "ms": 0.16,
+            "detail": {},
+            "error": "Search must be served as JSON, received \"text/html\"."
+          }
+        ],
+        "violations": [
+          {
+            "step": "search",
+            "type": "mime",
+            "message": "Search must be served as JSON, received \"text/html\"."
+          }
+        ],
+        "warnings": [],
+        "recovery": [],
+        "summary": {
+          "titles": 0,
+          "chapters": 0,
+          "pages": 0,
+          "decodedPages": 0,
+          "bytes": 0,
+          "packageSha256": "",
+          "transportCalls": 2
+        }
+      }
+    },
+    {
+      "fixture": "details-shape",
+      "description": "Details without a title or identity fails at details.",
+      "expected": {
+        "ok": false,
+        "failingStep": "details",
+        "violation": "shape"
+      },
+      "pass": true,
+      "report": {
+        "probe": "mochi-addon-probe/1",
+        "fixture": "details-shape",
+        "endpoint": "https://addon-fixture.mochi.test/manifest.json",
+        "ok": false,
+        "failingStep": "details",
+        "networkError": false,
+        "steps": [
+          {
+            "step": "manifest",
+            "ok": true,
+            "ms": 0.3,
+            "detail": {
+              "id": "org.mochi.probe",
+              "version": "1.0.0",
+              "resources": 4,
+              "imageHosts": 1
+            }
+          },
+          {
+            "step": "search",
+            "ok": true,
+            "ms": 0.24,
+            "detail": {
+              "titles": 1,
+              "ids": [
+                "garden"
+              ]
+            }
+          },
+          {
+            "step": "details",
+            "ok": false,
+            "ms": 0.22,
+            "detail": {},
+            "error": "Invalid addon title."
+          }
+        ],
+        "violations": [
+          {
+            "step": "details",
+            "type": "shape",
+            "message": "Invalid addon title."
+          }
+        ],
+        "warnings": [],
+        "recovery": [],
+        "summary": {
+          "titles": 1,
+          "chapters": 0,
+          "pages": 0,
+          "decodedPages": 0,
+          "bytes": 0,
+          "packageSha256": "",
+          "transportCalls": 3
+        }
+      }
+    },
+    {
+      "fixture": "chapters-shape",
+      "description": "Chapters with an empty identity fail at chapters.",
+      "expected": {
+        "ok": false,
+        "failingStep": "chapters",
+        "violation": "shape"
+      },
+      "pass": true,
+      "report": {
+        "probe": "mochi-addon-probe/1",
+        "fixture": "chapters-shape",
+        "endpoint": "https://addon-fixture.mochi.test/manifest.json",
+        "ok": false,
+        "failingStep": "chapters",
+        "networkError": false,
+        "steps": [
+          {
+            "step": "manifest",
+            "ok": true,
+            "ms": 0.27,
+            "detail": {
+              "id": "org.mochi.probe",
+              "version": "1.0.0",
+              "resources": 4,
+              "imageHosts": 1
+            }
+          },
+          {
+            "step": "search",
+            "ok": true,
+            "ms": 0.17,
+            "detail": {
+              "titles": 1,
+              "ids": [
+                "garden"
+              ]
+            }
+          },
+          {
+            "step": "details",
+            "ok": true,
+            "ms": 0.18,
+            "detail": {
+              "inspected": 1,
+              "ids": [
+                "garden"
+              ]
+            }
+          },
+          {
+            "step": "chapters",
+            "ok": false,
+            "ms": 0.39,
+            "detail": {},
+            "error": "Invalid chapter response."
+          }
+        ],
+        "violations": [
+          {
+            "step": "chapters",
+            "type": "shape",
+            "message": "Invalid chapter response."
+          }
+        ],
+        "warnings": [],
+        "recovery": [],
+        "summary": {
+          "titles": 1,
+          "chapters": 0,
+          "pages": 0,
+          "decodedPages": 0,
+          "bytes": 0,
+          "packageSha256": "",
+          "transportCalls": 4
+        }
+      }
+    },
+    {
+      "fixture": "chapters-descending",
+      "description": "Descending chapter numbers are reported as a warning, not a failure.",
+      "expected": {
+        "ok": true,
+        "failingStep": null,
+        "warnings": 1
+      },
+      "pass": true,
+      "report": {
+        "probe": "mochi-addon-probe/1",
+        "fixture": "chapters-descending",
+        "endpoint": "https://addon-fixture.mochi.test/manifest.json",
+        "ok": true,
+        "failingStep": null,
+        "networkError": false,
+        "steps": [
+          {
+            "step": "manifest",
+            "ok": true,
+            "ms": 0.27,
+            "detail": {
+              "id": "org.mochi.probe",
+              "version": "1.0.0",
+              "resources": 4,
+              "imageHosts": 1
+            }
+          },
+          {
+            "step": "search",
+            "ok": true,
+            "ms": 0.29,
+            "detail": {
+              "titles": 1,
+              "ids": [
+                "garden"
+              ]
+            }
+          },
+          {
+            "step": "details",
+            "ok": true,
+            "ms": 0.3,
+            "detail": {
+              "inspected": 1,
+              "ids": [
+                "garden"
+              ]
+            }
+          },
+          {
+            "step": "chapters",
+            "ok": true,
+            "ms": 0.24,
+            "detail": {
+              "chapters": 2,
+              "numbers": [
+                "2",
+                "1"
+              ]
+            }
+          },
+          {
+            "step": "pages",
+            "ok": true,
+            "ms": 0.35,
+            "detail": {
+              "pages": 4,
+              "chapters": 2
+            }
+          },
+          {
+            "step": "decode",
+            "ok": true,
+            "ms": 0.74,
+            "detail": {
+              "pages": 4,
+              "bytes": 64
+            }
+          },
+          {
+            "step": "download",
+            "ok": true,
+            "ms": 0.14,
+            "detail": {
+              "pages": 4,
+              "bytes": 64
+            }
+          },
+          {
+            "step": "offline-resume",
+            "ok": true,
+            "ms": 0.02,
+            "detail": {
+              "pages": 4,
+              "resumeKey": "two:1",
+              "networkCalls": 0
+            }
+          }
+        ],
+        "violations": [],
+        "warnings": [
+          {
+            "step": "chapters",
+            "type": "order",
+            "message": "Chapter numbers are not ascending."
+          }
+        ],
+        "recovery": [],
+        "summary": {
+          "titles": 1,
+          "chapters": 2,
+          "pages": 4,
+          "decodedPages": 4,
+          "bytes": 64,
+          "packageSha256": "cad0bff60195873096190e5a2476b90653201a77e72af11066d81a070b381c30",
+          "transportCalls": 10
+        }
+      }
+    },
+    {
+      "fixture": "pages-host",
+      "description": "A page image outside the declared hosts fails at pages.",
+      "expected": {
+        "ok": false,
+        "failingStep": "pages",
+        "violation": "policy"
+      },
+      "pass": true,
+      "report": {
+        "probe": "mochi-addon-probe/1",
+        "fixture": "pages-host",
+        "endpoint": "https://addon-fixture.mochi.test/manifest.json",
+        "ok": false,
+        "failingStep": "pages",
+        "networkError": false,
+        "steps": [
+          {
+            "step": "manifest",
+            "ok": true,
+            "ms": 0.26,
+            "detail": {
+              "id": "org.mochi.probe",
+              "version": "1.0.0",
+              "resources": 4,
+              "imageHosts": 1
+            }
+          },
+          {
+            "step": "search",
+            "ok": true,
+            "ms": 0.4,
+            "detail": {
+              "titles": 1,
+              "ids": [
+                "garden"
+              ]
+            }
+          },
+          {
+            "step": "details",
+            "ok": true,
+            "ms": 0.27,
+            "detail": {
+              "inspected": 1,
+              "ids": [
+                "garden"
+              ]
+            }
+          },
+          {
+            "step": "chapters",
+            "ok": true,
+            "ms": 0.31,
+            "detail": {
+              "chapters": 2,
+              "numbers": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "step": "pages",
+            "ok": false,
+            "ms": 0.62,
+            "detail": {},
+            "error": "Image is outside this addon’s declared hosts."
+          }
+        ],
+        "violations": [
+          {
+            "step": "pages",
+            "type": "policy",
+            "message": "Image is outside this addon’s declared hosts."
+          }
+        ],
+        "warnings": [],
+        "recovery": [],
+        "summary": {
+          "titles": 1,
+          "chapters": 2,
+          "pages": 0,
+          "decodedPages": 0,
+          "bytes": 0,
+          "packageSha256": "",
+          "transportCalls": 5
+        }
+      }
+    },
+    {
+      "fixture": "image-mime",
+      "description": "A page image served as HTML fails at decode with a MIME violation.",
+      "expected": {
+        "ok": false,
+        "failingStep": "decode",
+        "violation": "mime"
+      },
+      "pass": true,
+      "report": {
+        "probe": "mochi-addon-probe/1",
+        "fixture": "image-mime",
+        "endpoint": "https://addon-fixture.mochi.test/manifest.json",
+        "ok": false,
+        "failingStep": "decode",
+        "networkError": false,
+        "steps": [
+          {
+            "step": "manifest",
+            "ok": true,
+            "ms": 0.29,
+            "detail": {
+              "id": "org.mochi.probe",
+              "version": "1.0.0",
+              "resources": 4,
+              "imageHosts": 1
+            }
+          },
+          {
+            "step": "search",
+            "ok": true,
+            "ms": 0.29,
+            "detail": {
+              "titles": 1,
+              "ids": [
+                "garden"
+              ]
+            }
+          },
+          {
+            "step": "details",
+            "ok": true,
+            "ms": 0.25,
+            "detail": {
+              "inspected": 1,
+              "ids": [
+                "garden"
+              ]
+            }
+          },
+          {
+            "step": "chapters",
+            "ok": true,
+            "ms": 0.27,
+            "detail": {
+              "chapters": 2,
+              "numbers": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "step": "pages",
+            "ok": true,
+            "ms": 0.73,
+            "detail": {
+              "pages": 4,
+              "chapters": 2
+            }
+          },
+          {
+            "step": "decode",
+            "ok": false,
+            "ms": 0.75,
+            "detail": {},
+            "error": "Page 1 of one declared \"text/html\"."
+          }
+        ],
+        "violations": [
+          {
+            "step": "decode",
+            "type": "mime",
+            "message": "Page 1 of one declared \"text/html\"."
+          }
+        ],
+        "warnings": [],
+        "recovery": [
+          {
+            "step": "decode",
+            "action": "refreshed-pages",
+            "chapter": "one",
+            "page": 0,
+            "reason": "Page 1 of one declared \"text/html\".",
+            "recovered": false
+          }
+        ],
+        "summary": {
+          "titles": 1,
+          "chapters": 2,
+          "pages": 4,
+          "decodedPages": 0,
+          "bytes": 0,
+          "packageSha256": "",
+          "transportCalls": 9
+        }
+      }
+    },
+    {
+      "fixture": "image-signature",
+      "description": "A page image that claims image/png but contains HTML fails at decode.",
+      "expected": {
+        "ok": false,
+        "failingStep": "decode",
+        "violation": "mime"
+      },
+      "pass": true,
+      "report": {
+        "probe": "mochi-addon-probe/1",
+        "fixture": "image-signature",
+        "endpoint": "https://addon-fixture.mochi.test/manifest.json",
+        "ok": false,
+        "failingStep": "decode",
+        "networkError": false,
+        "steps": [
+          {
+            "step": "manifest",
+            "ok": true,
+            "ms": 0.25,
+            "detail": {
+              "id": "org.mochi.probe",
+              "version": "1.0.0",
+              "resources": 4,
+              "imageHosts": 1
+            }
+          },
+          {
+            "step": "search",
+            "ok": true,
+            "ms": 0.32,
+            "detail": {
+              "titles": 1,
+              "ids": [
+                "garden"
+              ]
+            }
+          },
+          {
+            "step": "details",
+            "ok": true,
+            "ms": 0.23,
+            "detail": {
+              "inspected": 1,
+              "ids": [
+                "garden"
+              ]
+            }
+          },
+          {
+            "step": "chapters",
+            "ok": true,
+            "ms": 0.58,
+            "detail": {
+              "chapters": 2,
+              "numbers": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "step": "pages",
+            "ok": true,
+            "ms": 0.74,
+            "detail": {
+              "pages": 4,
+              "chapters": 2
+            }
+          },
+          {
+            "step": "decode",
+            "ok": false,
+            "ms": 2.66,
+            "detail": {},
+            "error": "Page 1 of one is not a supported image signature."
+          }
+        ],
+        "violations": [
+          {
+            "step": "decode",
+            "type": "mime",
+            "message": "Page 1 of one is not a supported image signature."
+          }
+        ],
+        "warnings": [],
+        "recovery": [
+          {
+            "step": "decode",
+            "action": "refreshed-pages",
+            "chapter": "one",
+            "page": 0,
+            "reason": "Page 1 of one is not a supported image signature.",
+            "recovered": false
+          }
+        ],
+        "summary": {
+          "titles": 1,
+          "chapters": 2,
+          "pages": 4,
+          "decodedPages": 0,
+          "bytes": 0,
+          "packageSha256": "",
+          "transportCalls": 9
+        }
+      }
+    },
+    {
+      "fixture": "image-size",
+      "description": "A page larger than the probe byte budget fails at decode.",
+      "expected": {
+        "ok": false,
+        "failingStep": "decode",
+        "violation": "size"
+      },
+      "pass": true,
+      "report": {
+        "probe": "mochi-addon-probe/1",
+        "fixture": "image-size",
+        "endpoint": "https://addon-fixture.mochi.test/manifest.json",
+        "ok": false,
+        "failingStep": "decode",
+        "networkError": false,
+        "steps": [
+          {
+            "step": "manifest",
+            "ok": true,
+            "ms": 0.32,
+            "detail": {
+              "id": "org.mochi.probe",
+              "version": "1.0.0",
+              "resources": 4,
+              "imageHosts": 1
+            }
+          },
+          {
+            "step": "search",
+            "ok": true,
+            "ms": 0.31,
+            "detail": {
+              "titles": 1,
+              "ids": [
+                "garden"
+              ]
+            }
+          },
+          {
+            "step": "details",
+            "ok": true,
+            "ms": 0.25,
+            "detail": {
+              "inspected": 1,
+              "ids": [
+                "garden"
+              ]
+            }
+          },
+          {
+            "step": "chapters",
+            "ok": true,
+            "ms": 0.46,
+            "detail": {
+              "chapters": 2,
+              "numbers": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "step": "pages",
+            "ok": true,
+            "ms": 0.68,
+            "detail": {
+              "pages": 4,
+              "chapters": 2
+            }
+          },
+          {
+            "step": "decode",
+            "ok": false,
+            "ms": 3.1,
+            "detail": {},
+            "error": "Page image exceeds the 4096 byte probe limit."
+          }
+        ],
+        "violations": [
+          {
+            "step": "decode",
+            "type": "size",
+            "message": "Page image exceeds the 4096 byte probe limit."
+          }
+        ],
+        "warnings": [],
+        "recovery": [],
+        "summary": {
+          "titles": 1,
+          "chapters": 2,
+          "pages": 4,
+          "decodedPages": 0,
+          "bytes": 0,
+          "packageSha256": "",
+          "transportCalls": 7
+        }
+      }
+    }
+  ]
+}

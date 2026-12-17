@@ -3,6 +3,41 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { Readable } from "node:stream";
 
+// Matroska and other containers carry ISO 639-2/B (bibliographic) codes such as
+// "fre" and "ger"; FFmpeg's muxer writes that form even when given "fra"/"deu".
+// Mochi reports and compares the ISO 639-2/T codes instead.
+const languageAliases = {
+  alb: "sqi",
+  arm: "hye",
+  baq: "eus",
+  bur: "mya",
+  chi: "zho",
+  cze: "ces",
+  dut: "nld",
+  fre: "fra",
+  geo: "kat",
+  ger: "deu",
+  gre: "ell",
+  ice: "isl",
+  mac: "mkd",
+  mao: "mri",
+  may: "msa",
+  per: "fas",
+  rum: "ron",
+  slo: "slk",
+  tib: "bod",
+  wel: "cym",
+};
+const languageTag = (value) => {
+  const tag = String(value ?? "").trim();
+  return languageAliases[tag.toLowerCase()] ?? tag;
+};
+// A spawn that failed has no pid and Node rejects kill() with EINVAL.
+const killChild = (child) => {
+  if (child.pid !== undefined) child.kill("SIGKILL");
+};
+
+
 const inputArgs = (input) => [
   "-rw_timeout",
   "15000000",
@@ -30,18 +65,18 @@ function inspect(binary, args, signal) {
       failure;
     const abort = () => {
       failure = Error("Media preparation cancelled.");
-      child.kill("SIGKILL");
+      killChild(child);
     };
     const timer = setTimeout(() => {
       failure = Error("Audio inspection timed out. Check the source or retry.");
-      child.kill("SIGKILL");
+      killChild(child);
     }, 25000);
     signal.addEventListener("abort", abort, { once: true });
     child.stdout.on("data", (chunk) => {
       data += chunk;
       if (data.length > 256 * 1024) {
-        failure = Error("Too many media tracks.");
-        child.kill("SIGKILL");
+          failure = Error("Too many media tracks.");
+          killChild(child);
       }
     });
     child.on("error", () => {
@@ -140,13 +175,14 @@ export function desktopMedia({ ffmpeg, ffprobe, resolveInput }) {
         .filter((t) => t.codec_type === "audio")
         .map((t) => ({
           id: t.index,
-          language: t.tags?.language || "",
+                      language: languageTag(t.tags?.language),
           name: t.tags?.title || "",
           codec: t.codec_name,
         }));
       const chosen =
         audioId === undefined
-          ? audio.find((t) => t.language === preferredLanguage) || audio[0]
+          ? audio.find((t) => t.language === languageTag(preferredLanguage)) ||
+            audio[0]
           : audio.find((t) => t.id === audioId);
       if (audioId !== undefined && !chosen) throw Error("Unknown audio track.");
       const target = Math.max(0, Math.min(duration - 0.1, seconds));
@@ -284,7 +320,7 @@ export function desktopMedia({ ffmpeg, ffprobe, resolveInput }) {
         },
       );
       let ready = false;
-      const kill = () => child.kill("SIGKILL");
+              const kill = () => killChild(child);
       job.controller.signal.addEventListener("abort", kill, { once: true });
       request.signal.addEventListener("abort", kill, { once: true });
       const timer = setTimeout(kill, 25000);

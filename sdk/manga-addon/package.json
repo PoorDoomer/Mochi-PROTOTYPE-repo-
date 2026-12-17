@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node index.mjs",
-    "validate": "node validate.mjs"
+    "validate": "node validate.mjs",
+    "probe": "node probe.mjs --fixture all"
   }
 }

@@ -1,6 +1,7 @@
 import type { Entry, Preferences, Addon } from "./types";
 import { catalog } from "./catalog";
 import { apiOrigin } from "./platform";
+import { vault, vaultEnabled } from "./contentStore";
 import bundled from "../providers/bundled.json";
 import { TORRENTIO_ID } from "../providers/stremio";
 const read = <T>(key: string, fallback: T): T => {
@@ -125,6 +126,13 @@ export function storedBlob(value: unknown): Blob | undefined {
 }
 export async function saveFiles(files: { id: string; blob: Blob }[]) {
   if (!files.length) return;
+  // Opt-in content-addressed vault: identical blobs share bytes. Without the
+  // flag the original per-file store below runs unchanged.
+  if (vaultEnabled()) {
+    const store = vault();
+    for (const file of files) await store.put(file.id, file.blob);
+    return;
+  }
   const db = await database();
   const write = (records: { id: string; value: unknown }[]) =>
     new Promise<void>((resolve, reject) => {
@@ -179,7 +187,7 @@ export async function getFiles(
 ): Promise<Array<Blob | undefined>> {
   if (!ids.length) return [];
   const db = await database();
-  return new Promise((resolve, reject) => {
+  const legacy = await new Promise<Array<Blob | undefined>>((resolve, reject) => {
     const tx = db.transaction("files");
     const store = tx.objectStore("files");
     const requests = ids.map((id) => store.get(id));
@@ -192,11 +200,36 @@ export async function getFiles(
       }
     };
   });
+  if (!vaultEnabled()) return legacy;
+  // Files saved through the vault are read from it; the legacy store still
+  // serves anything written before the flag was turned on.
+  const store = vault();
+  const results = [];
+  for (let index = 0; index < ids.length; index++) {
+    const found = legacy[index];
+    if (found) {
+      results.push(found);
+      continue;
+    }
+    let blob: Blob | undefined;
+    try {
+      blob = await store.get(ids[index]);
+    } catch {
+      blob = undefined;
+    }
+    results.push(blob);
+  }
+  return results;
 }
 export async function getFile(id: string) {
   return (await getFiles([id]))[0];
 }
 export async function removeFile(id: string) {
+  if (vaultEnabled()) {
+    try {
+      await vault().remove(id);
+    } catch {}
+  }
   const db = await database();
   const tx = db.transaction("files", "readwrite");
   tx.objectStore("files").delete(id);
@@ -206,6 +239,11 @@ export async function removeFile(id: string) {
   });
 }
 export async function removeFilesWithPrefix(prefix: string) {
+  if (vaultEnabled()) {
+    const store = vault();
+    for (const key of await store.keys())
+      if (key.startsWith(prefix)) await store.remove(key);
+  }
   const db = await database();
   const tx = db.transaction("files", "readwrite");
   const cursor = tx
@@ -230,10 +268,17 @@ export async function fileKeys(prefix = "") {
     ? IDBKeyRange.bound(prefix, prefix + "\uffff")
     : undefined;
   const r = tx.objectStore("files").getAllKeys(range);
-  return new Promise<IDBValidKey[]>((resolve, reject) => {
+  const legacy = await new Promise<IDBValidKey[]>((resolve, reject) => {
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
   });
+  if (!vaultEnabled()) return legacy;
+  const stored = await vault().keys();
+  const combined = new Set<string>(
+    legacy.map((key) => String(key)).filter((key) => !prefix || key.startsWith(prefix)),
+  );
+  for (const key of stored) if (!prefix || key.startsWith(prefix)) combined.add(key);
+  return [...combined];
 }
 export async function removeAssociatedDownloads(mediaId: string) {
   const keys = await fileKeys();

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useApp } from "../core/Store";
 import { api } from "../providers";
 import { apiOrigin } from "../core/platform";
+import { classifySourceHealth } from "../core/streamSearch";
 import { downloadBlob } from "../core/workspace";
 import { mangaSources } from "../providers/manga";
 import type { Media } from "../core/types";
@@ -273,6 +274,26 @@ export function ProviderHub() {
       "mochi-references." + (format === "bibtex" ? "bib" : "ris"),
     );
   }
+  const healthRows = [
+    ...mangaSources.map((s) => ({
+      id: s.id,
+      name: s.name,
+      endpoint:
+        s.id === "mangadex"
+          ? "https://api.mangadex.org/ping"
+          : s.id === "mangafreak"
+            ? "https://ww3.mangafreak.me/Manga/Yotsubato"
+            : s.id === "mangapill"
+              ? "https://mangapill.com"
+              : "https://weebcentral.com",
+    })),
+    ...app.addons
+      .filter((a) => a.enabled)
+      .map((a) => ({ id: a.id, name: a.name, endpoint: a.endpoint })),
+    ...app.workspace.mangaAddons
+      .filter((a) => a.enabled)
+      .map((a) => ({ id: a.id, name: a.name, endpoint: a.endpoint })),
+  ];
   return (
     <>
       <section className="settings-section">
@@ -547,50 +568,48 @@ export function ProviderHub() {
       <section className="settings-section">
         <h2>Source health</h2>
         <p>
-          Checks show reachability at the time of the request. If a source
-          changes, use universal search to find another edition.
+          Checks show reachability at the time of the request and label the
+          source as healthy, degraded or dead with its reason. If a source
+            changes, use universal search to find another edition.
         </p>
-        {[
-          ...mangaSources.map((s) => ({
-            id: s.id,
-            name: s.name,
-            endpoint:
-              s.id === "mangadex"
-                ? "https://api.mangadex.org/ping"
-                : s.id === "mangafreak"
-                  ? "https://ww3.mangafreak.me/Manga/Yotsubato"
-                  : s.id === "mangapill"
-                    ? "https://mangapill.com"
-                    : "https://weebcentral.com",
-          })),
-          ...app.addons.filter((a) => a.enabled),
-          ...app.workspace.mangaAddons.filter((a) => a.enabled),
-        ].map((s) => (
+        {healthRows.map((s) => (
           <div className="setting-row" key={s.id}>
             <div>
               <strong>{s.name}</strong>
               <p>
                 {health[s.id]
-                  ? health[s.id].status +
+                  ? health[s.id].state +
+                    " · " +
+                    health[s.id].reason +
                     " · " +
                     new Date(health[s.id].checkedAt).toLocaleString() +
                     " · " +
-                    health[s.id].latencyMs +
-                    "ms"
-                  : "Not checked on this device"}
-              </p>
-              {health[s.id]?.message && <p>{health[s.id].message}</p>}
-            </div>
-            <button
+                      health[s.id].latencyMs +
+                      "ms"
+                    : "Not checked on this device"}
+                </p>
+                {health[s.id]?.message && <p>{health[s.id].message}</p>}
+              </div>
+              <button
               className="button"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  const h = await api("/source-health", {
-                    method: "POST",
-                    body: JSON.stringify({ endpoint: s.endpoint }),
-                  });
-                  setHealth((v) => ({ ...v, [s.id]: h }));
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    const h = await api<any>("/source-health", {
+                      method: "POST",
+                      body: JSON.stringify({ endpoint: s.endpoint }),
+                    });
+                    const verdict = classifySourceHealth(h);
+                    setHealth((v) => ({
+                      ...v,
+                      [s.id]: {
+                        ...h,
+                        state: verdict.state,
+                        reason: verdict.reason,
+                        retryable: verdict.retryable,
+                      message: verdict.message || h.message,
+                    },
+                  }));
                 })
               }
             >
@@ -598,6 +617,46 @@ export function ProviderHub() {
             </button>
           </div>
         ))}
+        {healthRows.some((s) => health[s.id]) && (
+          <div className="row">
+            <p role="status">
+              {["healthy", "degraded", "dead"]
+                .map(
+                  (state) =>
+                    state +
+                    " " +
+                    Object.values(health).filter(
+                      (h: any) => h?.state === state,
+                    ).length,
+                )
+                .join(" · ")}
+            </p>
+            <button
+              className="button"
+              onClick={() =>
+                downloadBlob(
+                  new Blob(
+                    [
+                      JSON.stringify(
+                        {
+                          report: "mochi-source-health/1",
+                          mode: "device",
+                          sources: health,
+                        },
+                        null,
+                        2,
+                      ),
+                    ],
+                    { type: "application/json" },
+                  ),
+                  "mochi-source-health.json",
+                )
+              }
+            >
+              Export source health
+            </button>
+          </div>
+        )}
       </section>
       {busy && <p role="status">Mochi is checking your source… ✿</p>}
       {error && (

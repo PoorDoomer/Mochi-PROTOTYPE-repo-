@@ -229,6 +229,20 @@ test("switching service audio retains the playhead and playback intent", async (
       if (p.operation === "audio") audioRequests.push(p.audioIndex);
     }
   });
+  // Switching the service audio loads another HLS variant, so wait for that
+  // variant before inspecting the element the player reuses for it.
+  const variants: string[] = [];
+  page.on("request", (request) => {
+    const variant = /master-[a-z0-9]+\.m3u8/i.exec(request.url());
+    if (variant) variants.push(variant[0]);
+  });
+  const waitForVariant = async (name: string, count: number) => {
+    await expect
+      .poll(() => variants.filter((entry) => entry === name).length, {
+        timeout: 20000,
+      })
+      .toBeGreaterThanOrEqual(count);
+  };
   await openMovie(page);
   await play(page);
   await seek(page, 9);
@@ -241,6 +255,7 @@ test("switching service audio retains the playhead and playback intent", async (
     .toBeGreaterThan(8);
   await page.getByLabel("Mochi service audio").selectOption("2");
   await expect.poll(() => audioRequests).toEqual([2]);
+  await waitForVariant("master-2.m3u8", 1);
   await expect
     .poll(
       () =>
@@ -257,15 +272,14 @@ test("switching service audio retains the playhead and playback intent", async (
     .locator("video")
     .evaluate((video: HTMLVideoElement) => video.currentTime);
   await page.getByLabel("Mochi service audio").selectOption("1");
+  await waitForVariant("master-1.m3u8", 1);
   await expect
     .poll(
       () =>
-        page
-          .locator("video")
-          .evaluate(
-            (video: HTMLVideoElement) =>
-              video.readyState >= 2 && video.paused && video.currentTime > 8,
-          ),
+        page.locator("video").evaluate(
+          (video: HTMLVideoElement) =>
+            video.readyState >= 2 && video.paused && video.currentTime > 8,
+        ),
       { timeout: 15000 },
     )
     .toBe(true);

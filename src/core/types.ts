@@ -36,6 +36,12 @@ export interface Media {
   };
   downloadEndpoint?: string;
 }
+/** Device-local anchor reference stored in a synced position: never the text. */
+export interface AnchorRef {
+  id: string;
+  v: number;
+  format: "epub" | "pdf" | "comic";
+}
 export interface Entry {
   media: Media;
   progress: number;
@@ -43,7 +49,14 @@ export interface Entry {
   favorite: boolean;
   offline?: boolean;
   addedAt: string;
-  reader?: { source: string; mangaId: string; chapterId: string; page: number };
+  reader?: {
+    source: string;
+    mangaId: string;
+    chapterId: string;
+    page: number;
+    /** Durable anchor reference for the saved page (see core/anchors). */
+    anchor?: AnchorRef;
+  };
   position?: {
     kind: "file" | "video";
     page?: number;
@@ -52,6 +65,11 @@ export interface Entry {
     duration?: number;
     scroll?: number;
     mediaKey?: string;
+      /**
+     * Durable anchor reference. Only the id is synced; the passage text lives
+     * in the device-local anchor store.
+     */
+    anchor?: AnchorRef;
   };
   videoPositions?: Record<string, { seconds: number; duration: number }>;
   collections?: string[];

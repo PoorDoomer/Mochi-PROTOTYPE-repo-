@@ -45,7 +45,14 @@
     "test:desktop:media": "node scripts/test-desktop-media.mjs",
     "benchmark:player:controls": "node scripts/benchmark-player-controls.mjs",
     "benchmark:journeys": "node scripts/benchmark-journeys.mjs",
-    "benchmark:assets": "node scripts/benchmark-assets.mjs"
+    "benchmark:assets": "node scripts/benchmark-assets.mjs",
+    "benchmark:stream-network": "node scripts/stream-network-benchmark.mjs",
+    "benchmark:offline-dedup": "node scripts/benchmark-offline-dedup.mjs",
+    "fixtures:anchors": "node scripts/generate-anchor-fixtures.mjs",
+    "soak:sessions": "node scripts/soak-sessions.mjs",
+    "soak:reading": "node scripts/soak-reading.mjs",
+    "addon:probe": "node sdk/manga-addon/probe.mjs --fixture all",
+    "source:health": "node scripts/check-source-health.mjs"
   },
   "dependencies": {
     "@citation-js/core": "^0.9.0",

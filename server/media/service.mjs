@@ -19,6 +19,7 @@ import {
   segmentCount,
 } from "./policy.mjs";
 import { probeMedia, encodeSegment } from "./transcode.mjs";
+import { createMonitoring, monitoringEnabled } from "../monitoring.mjs";
 
 const equal = (a, b) => {
   if (typeof a !== "string" || typeof b !== "string") return false;
@@ -40,6 +41,7 @@ export function createMediaService({
   bridgeFactory = () => torrentBridge({ workerProfile: "media-service" }),
   probe = probeMedia,
   encode = encodeSegment,
+  monitoring,
 } = {}) {
   if (typeof key !== "string" || key.length < 32)
     throw Error(
@@ -57,6 +59,14 @@ export function createMediaService({
   const sessions = new Map(),
     admissions = new Map(),
     cancelled = new Map();
+  const monitor =
+    monitoring ||
+    createMonitoring({
+      enabled: monitoringEnabled(process.env),
+      service: "mochi-media",
+      version: "1",
+    });
+  const startedAt = Date.now();
   let encoders = 0,
     closing = false;
   const encodedQueue = [];
@@ -306,9 +316,24 @@ export function createMediaService({
     });
   }
   const server = http.createServer(async (req, res) => {
+    const started = Date.now();
     const abort = new AbortController();
     res.on("close", () => {
       if (!res.writableEnded) abort.abort();
+    });
+    res.on("finish", () => {
+      const route = monitor.request(
+        req.method,
+        (req.url || "/").split("?")[0],
+        res.statusCode,
+        Date.now() - started,
+      );
+      if (res.statusCode >= 500)
+        monitor.log("error", "media.request", {
+          method: req.method,
+          route,
+          status: res.statusCode,
+        });
     });
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
@@ -335,7 +360,13 @@ export function createMediaService({
         return;
       }
       if (url.pathname === "/health" && req.method === "GET") {
-        json({ service: "Mochi media", version: 1 });
+        json({
+            ...monitor.health({ sessions: sessions.size <= maxSessions ? "ok" : "degraded" }),
+            service: "Mochi media",
+          version: 1,
+          sessions: sessions.size,
+          capacity: maxSessions,
+        });
         return;
       }
       const media = /^\/v1\/media\/([a-f0-9]{48})\/([^/]+)$/.exec(url.pathname);
@@ -481,7 +512,9 @@ export function createMediaService({
           capacity: maxSessions,
           encoders,
           queued: encodedQueue.length,
-        });
+            uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
+            metrics: monitor.snapshot(),
+          });
         return;
       }
       if (req.method !== "POST") {
@@ -670,6 +703,7 @@ export function createMediaService({
   server.maxConnections = 128;
   return {
     server,
+    monitoring: monitor,
     async close() {
       closing = true;
       clearInterval(timer);

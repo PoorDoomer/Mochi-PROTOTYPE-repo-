@@ -18,6 +18,7 @@ import { chapterScope } from "../../shared/media-identity";
 import { Mascot } from "../components/Mascot";
 import { Loading } from "../components/Loading";
 import { getFiles } from "../core/storage";
+import { createComicAnchor, fingerprintUrl, saveAnchor } from "../core/anchors";
 import {
   mangaApi,
   mangaDetails,
@@ -361,6 +362,30 @@ export function MangaReader({
     },
     [chapter, pages.length],
   );
+  // Durable comic anchor: best effort fingerprint of the page image on screen,
+  // so a re-collected edition can find the page again by content. A page whose
+  // image cannot be read simply keeps its numeric position.
+  const pageUrl = urls[page];
+  useEffect(() => {
+    if (!media || !pageUrl) return;
+    let cancelled = false;
+    void fingerprintUrl(pageUrl).then((fingerprint) => {
+      if (cancelled || !fingerprint) return;
+      const ref = saveAnchor(
+        createComicAnchor({
+          mediaId: media.id,
+          page: pageRef.current,
+          fingerprint,
+        }),
+      );
+      app.update(media.id, (latest) =>
+        latest.reader ? { reader: { ...latest.reader, anchor: ref } } : {},
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [pageUrl, media?.id]);
   useEffect(() => {
     if (prefs.mode === "paged" || loading || !reader.current) return;
     // One observer owns the reading anchor. Independent page callbacks can

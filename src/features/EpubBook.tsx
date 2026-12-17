@@ -2,7 +2,19 @@ import { useEffect, useMemo, useState, useRef } from "react";
 import DOMPurify from "dompurify";
 import { unpackAsync } from "../core/archive";
 import { useApp } from "../core/Store";
+import {
+  acceptedPage,
+  anchorById,
+  chapterText,
+  createEpubAnchor,
+  resolveAnchor,
+  saveAnchor,
+  type AnchorCandidate,
+} from "../core/anchors";
+import type { AnchorRef } from "../core/types";
 export interface EpubChapter {
+  /** Manifest id of the spine entry: stable across text-only revisions. */
+  spineId: string;
   title: string;
   html: string;
   language: string;
@@ -118,6 +130,7 @@ export async function openEpub(
         FORBID_ATTR: ["style", "href", "srcset"],
       });
       return {
+        spineId: ref.getAttribute("idref") || "spine-" + index,
         title:
           doc.querySelector("h1,h2,title")?.textContent?.slice(0, 160) ||
           "Chapter " + (index + 1),
@@ -140,16 +153,23 @@ export function EpubBook({
   page,
   font,
   mediaId,
+  onPage,
 }: {
   chapters: EpubChapter[];
   page: number;
   font: number;
   mediaId: string;
+  onPage?: (page: number) => void;
 }) {
   const app = useApp();
   const frame = useRef<HTMLIFrameElement>(null),
-    lastScroll = useRef(0);
+    lastScroll = useRef(0),
+    resolved = useRef(false);
   const entry = app.entries.find((e) => e.media.id === mediaId);
+  const [pending, setPending] = useState<{
+    candidates: AnchorCandidate[];
+    reason: string;
+  } | null>(null);
   const chapter = chapters[Math.min(page, chapters.length - 1)];
   const escape = (s: string) =>
     s.replace(
@@ -214,11 +234,100 @@ export function EpubBook({
       }
     }
   }
+  const plain = useMemo(() => chapters.map((c) => chapterText(c.html)), [chapters]);
+  const writeAnchor = (scroll: number, span: number) => {
+    const text = plain[page] || "";
+    const spineId = chapters[page]?.spineId || "spine-" + page;
+    const anchor = text
+      ? createEpubAnchor({
+          mediaId,
+          spineId,
+          chapterIndex: page,
+          textOffset: Math.round(
+            (span > 0 ? Math.min(1, Math.max(0, scroll / span)) : 0) *
+              text.length,
+          ),
+          text,
+        })
+      : // A chapter with no text still records where the reader is.
+        createEpubAnchor({
+          mediaId,
+          spineId,
+          chapterIndex: page,
+          textOffset: 0,
+          text: (chapter?.title || "") + " " + spineId,
+        });
+    const ref: AnchorRef = saveAnchor(anchor);
+    app.update(mediaId, {
+      position: { kind: "file", page, scroll, anchor: ref },
+    });
+  };
+  useEffect(() => {
+    resolved.current = false;
+    setPending(null);
+  }, [mediaId, chapters.length]);
+  useEffect(() => {
+    if (resolved.current || !plain.length) return;
+    resolved.current = true;
+    const reference = entry?.position?.anchor;
+    const savedPage = entry?.position?.page ?? page;
+    if (!reference) {
+      // Lazy migration: opening the file turns the numeric position that is
+      // already saved into a durable anchor. Nothing is rewritten in bulk.
+      writeAnchor(entry?.position?.scroll || 0, 1);
+      return;
+    }
+    const anchor = anchorById(reference.id);
+    if (!anchor || anchor.format !== "epub") return;
+    const resolution = resolveAnchor(anchor, {
+      format: "epub",
+      chapters: plain.map((text, index) => ({
+        spineId: chapters[index].spineId,
+        text,
+      })),
+      page: savedPage,
+    });
+    if (resolution.needsApproval) {
+      // Repeated passage: the reader chooses, nothing jumps on its own.
+      setPending({ candidates: resolution.candidates, reason: resolution.reason });
+      return;
+    }
+    const next = acceptedPage(resolution, savedPage);
+    if (next !== savedPage && next >= 0 && next < chapters.length) onPage?.(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plain, mediaId, chapters.length]);
   useEffect(() => {
     decorate();
   }, [app.workspace.annotations, page]);
   return (
     <div className="epub-reader">
+      {pending && (
+        <div
+          className="reader-notice"
+          role="alertdialog"
+          aria-label="Choose where to continue"
+        >
+          <p>{pending.reason}</p>
+          <div className="row">
+            {pending.candidates.map((candidate) => (
+              <button
+                key={candidate.page}
+                className="button primary"
+                onClick={() => {
+                  setPending(null);
+                  onPage?.(candidate.page);
+                }}
+              >
+                {chapters[candidate.page]?.title ||
+                  "Chapter " + (candidate.page + 1)}
+              </button>
+            ))}
+            <button className="button" onClick={() => setPending(null)}>
+              Stay at saved position
+            </button>
+          </div>
+        </div>
+      )}
       <iframe
         title={chapter?.title || "EPUB chapter"}
         sandbox="allow-same-origin"
@@ -227,16 +336,20 @@ export function EpubBook({
         onLoad={(e) => {
           const win = e.currentTarget.contentWindow;
           if (!win) return;
-          win.scrollTo(
-            0,
-            entry?.position?.page === page ? entry.position.scroll || 0 : 0,
+          const doc = win.document;
+          const span = Math.max(
+            1,
+            doc.documentElement.scrollHeight - win.innerHeight,
           );
+          const restore =
+            entry?.position?.page === page ? entry.position.scroll || 0 : 0;
+          win.scrollTo(0, restore);
+          // Writing on open also migrates a numeric-only position lazily.
+          writeAnchor(restore, span);
           const save = () => {
             if (performance.now() - lastScroll.current < 1000) return;
             lastScroll.current = performance.now();
-            app.update(mediaId, {
-              position: { kind: "file", page, scroll: win.scrollY },
-            });
+            writeAnchor(win.scrollY, span);
           };
           win.addEventListener("scroll", save, { passive: true });
           decorate();

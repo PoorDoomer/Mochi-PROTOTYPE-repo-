@@ -11,6 +11,7 @@ import { openDatabase } from "./sqlite.mjs";
 import { createAuth } from "./auth.mjs";
 import worker from "../index.mjs";
 import { json } from "../security.mjs";
+import { createMonitoring, monitoringEnabled } from "../monitoring.mjs";
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const mime = {
   ".webp": "image/webp",
@@ -68,7 +69,15 @@ export async function startLocal({
   migrationsDir = path.resolve(directory, "../../drizzle"),
   guardDns = true,
   nativeHandler,
+  monitoring,
 } = {}) {
+  const metrics =
+    monitoring ||
+    createMonitoring({
+      enabled: monitoringEnabled(process.env),
+      service: "mochi-local",
+      version: "4.1",
+    });
   if (guardDns)
     setGlobalDispatcher(
       new Agent({
@@ -95,7 +104,8 @@ export async function startLocal({
       mode: 0o600,
     });
   const server = http.createServer(async (req, res) => {
-    try {
+    const started = Date.now();
+      try {
       const host = req.headers.host;
       if (!host || host !== `127.0.0.1:${server.address().port}`) {
         res.writeHead(403);
@@ -157,9 +167,10 @@ export async function startLocal({
           ADMIN_EMAIL: user?.admin ? user.email : "",
           LOCAL_RUNTIME: "true",
           INTEGRATION_KEY: vaultKey,
+          MONITORING: metrics,
           MOCHI_MEDIA_SERVICE_URL: process.env.MOCHI_MEDIA_SERVICE_URL,
           MOCHI_MEDIA_SERVICE_KEY: process.env.MOCHI_MEDIA_SERVICE_KEY,
-          MOCHI_WEBTOR_EMBED_ENABLED: process.env.MOCHI_WEBTOR_EMBED_ENABLED,
+            MOCHI_WEBTOR_EMBED_ENABLED: process.env.MOCHI_WEBTOR_EMBED_ENABLED,
         });
       } else {
         let name = decodeURIComponent(url.pathname);
@@ -190,6 +201,7 @@ export async function startLocal({
                     mime[path.extname(file)] || "application/octet-stream",
                   "Cache-Control": "no-cache",
                   "X-Content-Type-Options": "nosniff",
+                  "X-Frame-Options": "SAMEORIGIN",
                   "Referrer-Policy": "strict-origin-when-cross-origin",
                   "Content-Security-Policy":
                     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' blob: https:; media-src 'self' blob: https:; frame-src 'self' blob: https:; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
@@ -203,7 +215,18 @@ export async function startLocal({
       else if (response.body)
         await pipeline(Readable.fromWeb(response.body), res);
       else res.end();
-    } catch (e) {
+        if (
+          !url.pathname.startsWith("/api/") &&
+        !url.pathname.startsWith("/addons/mochi/")
+      )
+        metrics.request(
+          req.method,
+          url.pathname,
+          response.status,
+          Date.now() - started,
+        );
+      } catch (e) {
+      metrics.log("error", "local.error", { error: e });
       if (res.headersSent) {
         res.destroy();
         return;
@@ -223,6 +246,8 @@ export async function startLocal({
   return {
     url: `http://127.0.0.1:${server.address().port}`,
     setupCode: auth.configured() ? null : setupCode,
+    monitoring: metrics,
+    stats: () => metrics.snapshot(),
     close: () =>
       new Promise((resolve) =>
         server.close(() => {

@@ -419,6 +419,18 @@ export const openapi = {
       ),
     },
     "/api/community/settings": { get: get("Read forum availability") },
+    "/api/health": {
+      get: get("Liveness: service status, version, uptime and monitoring flag"),
+    },
+    "/api/health/ready": {
+      get: get("Readiness: database reachability; 503 when degraded"),
+    },
+    "/api/admin/metrics": {
+      get: get(
+        "Owner: bounded request, latency, stream and job monitoring snapshot",
+        true,
+      ),
+    },
     "/api/admin": {
       get: get("Owner dashboard counts and moderation queue", true),
     },

@@ -1,0 +1,181 @@
+{
+  "recordedAt": "2026-12-17",
+  "recordedFrom": "docs/verification-v4.md live source checks, docs/audits/torrentio-embed-2026-10-13.md and observed server responses",
+  "note": "Offline fixtures. Each sample reproduces a recorded source failure or success; no third-party request is made by the tests. The response field is the shape POST /api/source-health returns to the Library tools source-health list.",
+  "cases": [
+    {
+      "id": "mangadex-refused",
+      "name": "MangaDex",
+      "source": "https://api.mangadex.org/ping",
+      "recordedAt": "2026-10-13T09:10:00.000Z",
+      "sample": {
+        "endpoint": "https://api.mangadex.org/ping",
+        "httpStatus": 403,
+        "error": "Source returned 403. Try again later."
+      },
+      "response": {
+        "status": "unavailable",
+        "message": "Source returned 403. Try again later.",
+        "latencyMs": 412,
+        "checkedAt": "2026-10-13T09:10:00.000Z"
+      },
+      "expected": { "state": "dead", "reason": "refused", "retryable": false }
+    },
+    {
+      "id": "europepmc-timeout",
+      "name": "Europe PMC",
+      "source": "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+      "recordedAt": "2026-10-13T09:14:00.000Z",
+      "sample": {
+        "endpoint": "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+        "timedOut": true,
+        "error": "The operation was aborted due to timeout"
+      },
+      "response": {
+        "status": "unavailable",
+        "message": "The operation was aborted due to timeout",
+        "latencyMs": 8000,
+        "checkedAt": "2026-10-13T09:14:00.000Z"
+      },
+      "expected": { "state": "degraded", "reason": "timeout", "retryable": true }
+    },
+    {
+      "id": "catalog-malformed-row",
+      "name": "Archive catalog",
+      "source": "https://archive.org/advancedsearch.php",
+      "recordedAt": "2026-10-13T09:20:00.000Z",
+      "sample": {
+        "httpStatus": 200,
+        "malformed": true,
+        "error": "Invalid search response."
+      },
+      "response": {
+        "status": "unavailable",
+        "message": "Invalid search response.",
+        "latencyMs": 210,
+        "checkedAt": "2026-10-13T09:20:00.000Z"
+      },
+      "expected": { "state": "dead", "reason": "malformed", "retryable": false }
+    },
+    {
+      "id": "addon-malformed-html-catalog",
+      "name": "Third-party catalog addon",
+      "source": "https://addon.example.org/manifest.json",
+      "recordedAt": "2026-10-13T09:24:00.000Z",
+      "sample": {
+        "httpStatus": 200,
+        "malformed": true,
+        "error": "This source returned an invalid catalog."
+      },
+      "response": {
+        "status": "unavailable",
+        "message": "This source returned an invalid catalog.",
+        "latencyMs": 150,
+        "checkedAt": "2026-10-13T09:24:00.000Z"
+      },
+      "expected": { "state": "dead", "reason": "malformed", "retryable": false }
+    },
+    {
+      "id": "torrentio-configuration-page",
+      "name": "Torrentio",
+      "source": "https://torrentio.strem.fun/configure",
+      "recordedAt": "2026-10-13T09:30:00.000Z",
+      "sample": {
+        "endpoint": "https://torrentio.strem.fun/configure",
+        "configError": true,
+        "error": "Paste the manifest link, not Torrentio\u2019s configuration page."
+      },
+      "response": {
+        "status": "unavailable",
+        "message": "Paste the manifest link, not Torrentio\u2019s configuration page.",
+        "latencyMs": 0,
+        "checkedAt": "2026-10-13T09:30:00.000Z"
+      },
+      "expected": { "state": "dead", "reason": "configuration", "retryable": false }
+    },
+    {
+      "id": "torrentio-query-configuration",
+      "name": "Torrentio (query)",
+      "source": "https://torrentio.strem.fun/providers=yts/manifest.json?key=private",
+      "recordedAt": "2026-10-13T09:31:00.000Z",
+      "sample": {
+        "endpoint": "https://torrentio.strem.fun/providers=yts/manifest.json?key=private",
+        "configError": true,
+        "error": "Use the official Torrentio manifest link without a query or fragment."
+      },
+      "response": {
+        "status": "unavailable",
+        "message": "Use the official Torrentio manifest link without a query or fragment.",
+        "latencyMs": 0,
+        "checkedAt": "2026-10-13T09:31:00.000Z"
+      },
+      "expected": { "state": "dead", "reason": "configuration", "retryable": false }
+    },
+    {
+      "id": "torrentio-repeated-settings",
+      "name": "Torrentio (repeated settings)",
+      "source": "https://torrentio.strem.fun/a=1|a=2/manifest.json",
+      "recordedAt": "2026-10-13T09:32:00.000Z",
+      "sample": {
+        "endpoint": "https://torrentio.strem.fun/a=1|a=2/manifest.json",
+        "configError": true,
+        "error": "The configuration link has repeated settings."
+      },
+      "response": {
+        "status": "unavailable",
+        "message": "The configuration link has repeated settings.",
+        "latencyMs": 0,
+        "checkedAt": "2026-10-13T09:32:00.000Z"
+      },
+      "expected": { "state": "dead", "reason": "configuration", "retryable": false }
+    },
+    {
+      "id": "torrentio-refused-403",
+      "name": "Torrentio (refused)",
+      "source": "https://torrentio.strem.fun/manifest.json",
+      "recordedAt": "2026-10-13T09:33:00.000Z",
+      "sample": {
+        "httpStatus": 403,
+        "error": "Torrentio refused both Mochi\u2019s server and this browser (403). Check its availability and your service settings, or choose another source."
+      },
+      "response": {
+        "status": "unavailable",
+        "message": "Torrentio refused both Mochi\u2019s server and this browser (403). Check its availability and your service settings, or choose another source.",
+        "latencyMs": 640,
+        "checkedAt": "2026-10-13T09:33:00.000Z"
+      },
+      "expected": { "state": "dead", "reason": "refused", "retryable": false }
+    },
+    {
+      "id": "mangadex-healthy",
+      "name": "MangaDex (later check)",
+      "source": "https://api.mangadex.org/ping",
+      "recordedAt": "2026-10-14T07:00:00.000Z",
+      "sample": { "endpoint": "https://api.mangadex.org/ping", "httpStatus": 200, "reachable": true },
+      "response": {
+        "status": "available",
+        "message": "",
+        "latencyMs": 180,
+        "checkedAt": "2026-10-14T07:00:00.000Z"
+      },
+      "expected": { "state": "healthy", "reason": "ok", "retryable": false }
+    },
+    {
+      "id": "private-query-redacted",
+      "name": "Configured addon with a private query",
+      "source": "https://addon.example.org/search",
+      "recordedAt": "2026-10-14T07:05:00.000Z",
+      "sample": {
+        "endpoint": "https://addon.example.org/search",
+        "error": "Fetch failed for https://addon.example.org/search?token=private-secret"
+      },
+      "response": {
+        "status": "unavailable",
+        "message": "Fetch failed for https://addon.example.org/search?token=private-secret",
+        "latencyMs": 3000,
+        "checkedAt": "2026-10-14T07:05:00.000Z"
+      },
+      "expected": { "state": "degraded", "reason": "unavailable", "retryable": true }
+    }
+  ]
+}

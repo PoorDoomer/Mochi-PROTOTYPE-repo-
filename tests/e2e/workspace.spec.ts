@@ -483,7 +483,55 @@ test("@live real DOI metadata resolves an open-access PDF and source checks are 
     .getByRole("button", { name: "Check source", exact: true })
     .last()
     .click();
-  await expect(page.getByText(/available ·/).first()).toBeVisible();
+  await expect(page.getByText(/healthy · ok ·/).first()).toBeVisible();
+});
+test("source health labels each checked source with a state and reason", async ({
+  page,
+}) => {
+  await page.goto("/workbench");
+  await page.route("**/api/source-health", (route) =>
+    route.fulfill({
+      json: {
+        status: "unavailable",
+        message: "Source returned 403. Try again later.",
+        latencyMs: 42,
+        checkedAt: "2026-10-13T09:10:00.000Z",
+      },
+    }),
+  );
+  const row = page
+    .locator(".setting-row")
+    .filter({ hasText: "MangaDex" })
+    .first();
+  await row.getByRole("button", { name: "Check source", exact: true }).click();
+  await expect(row.getByText(/dead · refused ·/)).toBeVisible();
+  await expect(row.getByText(/Source returned 403/)).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: /dead 1/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Export source health", exact: true }),
+  ).toBeVisible();
+  await page.unroute("**/api/source-health");
+  await page.route("**/api/source-health", (route) =>
+    route.fulfill({
+      json: {
+        status: "unavailable",
+        message: "The operation was aborted due to timeout",
+        latencyMs: 8000,
+        checkedAt: "2026-10-13T09:14:00.000Z",
+      },
+    }),
+  );
+  const mangaRow = page
+    .locator(".setting-row")
+    .filter({ hasText: "MangaPill" })
+    .first();
+  await mangaRow.getByRole("button", { name: "Check source", exact: true }).click();
+  await expect(mangaRow.getByText(/degraded · timeout ·/)).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: /degraded 1/ }),
+  ).toBeVisible();
 });
 test("download queue pause, reload and resume keep partial work", async ({
   page,

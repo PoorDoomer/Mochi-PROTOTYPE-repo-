@@ -300,6 +300,102 @@ export async function searchKitsu(kind, q) {
 }
 
 // Kitsu supplies the exact MAL cross-reference. Never substitute a title search.
+
+// ---------------------------------------------------------------------------
+// Source health classification.
+//
+// Pure and offline: a sample is an observation recorded from a live check
+// (docs/verification-v4.md) or the shape returned by POST /api/source-health.
+// The client twin lives in src/core/streamSearch.ts (classifySourceHealth) and
+// tests/source-health.test.mjs asserts both agree on the recorded cases.
+// ---------------------------------------------------------------------------
+const HEALTH_TIMEOUT = /timeout|timed out|aborted|deadline exceeded/i;
+const HEALTH_CONFIGURATION =
+  /enter a valid https url|use a public https|private network|without a query|configuration page|configuration link|invalid encoding|repeated settings|invalid settings|official torrentio manifest link|declared hosts/i;
+const HEALTH_MALFORMED =
+  /invalid [\w\u2019'-]+ (?:response|title|chapter|page|addon|manifest|pagination)|invalid pagination cursor|unsupported .*schema|not valid json|unexpected token|unexpected end of json|malformed|not a valid stremio addon manifest|invalid resource declarations|invalid catalog|invalid stream data|instead of an epub/i;
+const HEALTH_RATE = /returned 429|status 429|http 429|rate limit|too many requests/i;
+const HEALTH_SERVER =
+  /returned 5\d\d|status 5\d\d|http 5\d\d|service unavailable|bad gateway|internal server error/i;
+const HEALTH_REFUSED =
+  /refus|denied|forbidden|unauthori[sz]ed|returned 40[0-9]|status 40[0-9]|http 40[0-9]/i;
+
+/** Diagnostics keep the host and path but never a query string. */
+export function sanitizeHealthMessage(value) {
+  return String(value ?? "")
+    .replace(/https?:\/\/[^\s"'<>]+/g, (found) => {
+      try {
+        const url = new URL(found);
+        return url.origin + url.pathname;
+      } catch {
+        return "[url]";
+      }
+    })
+    .slice(0, 300);
+}
+
+/**
+ * Classify one recorded or observed source sample without any network access.
+ * healthy: the request succeeded with a usable shape.
+ * degraded: transient failure - retry later (timeout, 429, 5xx, unknown).
+ * dead: the sample cannot be used until something is fixed (refusal, broken
+ * configuration or a malformed response).
+ */
+export function sourceHealthVerdict(sample = {}) {
+  const raw =
+    typeof sample.error === "string"
+      ? sample.error
+      : typeof sample.message === "string"
+        ? sample.message
+        : "";
+  const message = sanitizeHealthMessage(raw);
+  const httpStatus = Number.isInteger(sample.httpStatus)
+    ? sample.httpStatus
+    : null;
+  const verdict = (state, reason, retryable) => ({
+    state,
+    reason,
+    retryable,
+    message,
+  });
+  if (sample.timedOut || HEALTH_TIMEOUT.test(message))
+    return verdict("degraded", "timeout", true);
+  if (sample.malformed || HEALTH_MALFORMED.test(message))
+    return verdict("dead", "malformed", false);
+  if (sample.configError || HEALTH_CONFIGURATION.test(message))
+    return verdict("dead", "configuration", false);
+  if (httpStatus === 429 || HEALTH_RATE.test(message))
+    return verdict("degraded", "rate-limited", true);
+  if ((httpStatus !== null && httpStatus >= 500) || HEALTH_SERVER.test(message))
+    return verdict("degraded", "server-error", true);
+  if (httpStatus !== null && httpStatus >= 400)
+    return verdict("dead", "refused", false);
+  if (HEALTH_REFUSED.test(message)) return verdict("dead", "refused", false);
+  if (sample.offline || sample.unavailable || message)
+    return verdict("degraded", "unavailable", true);
+  return verdict("healthy", "ok", false);
+}
+
+export function sourceHealthReport(entries = []) {
+  const sources = entries.map((entry) => ({
+    id: entry.id,
+    name: entry.name || entry.id,
+    source:
+      typeof entry.source === "string" ? sanitizeHealthMessage(entry.source) : "",
+    recordedAt: entry.recordedAt || null,
+    ...sourceHealthVerdict(entry.sample || {}),
+  }));
+  return {
+    report: "mochi-source-health/1",
+    summary: {
+      healthy: sources.filter((entry) => entry.state === "healthy").length,
+      degraded: sources.filter((entry) => entry.state === "degraded").length,
+      dead: sources.filter((entry) => entry.state === "dead").length,
+    },
+    sources,
+  };
+}
+
 export async function animeMapping(mal) {
   if (!/^[1-9]\d{0,8}$/.test(mal))
     throw Error("Invalid MyAnimeList identifier.");

@@ -18,6 +18,17 @@ import { readDiscussion, postComment, changeComment } from "./discussions.mjs";
 import { browserTorrent } from "./browser-torrents.mjs";
 import { mediaRelay } from "./media-relay.mjs";
 import { enhancedApi } from "./enhanced.mjs";
+import {
+  createMonitoring,
+  monitoringEnabled,
+  routeLabel,
+} from "./monitoring.mjs";
+// Enabled with MOCHI_MONITORING=1 (or when a runtime passes env.MONITORING).
+const monitor = createMonitoring({
+  enabled: typeof process !== "undefined" && monitoringEnabled(process.env),
+  service: "mochi-api",
+  version: "4.1",
+});
 const assets = typeof __ASSETS__ === "undefined" ? {} : __ASSETS__;
 const query =
   "SELECT t.id,t.media_id,t.media_title,t.title,t.body,t.author,t.category,t.spoiler,t.locked,t.created_at,t.channel,t.scope, (SELECT COUNT(*) FROM votes v WHERE v.thread_id=t.id) AS votes, (SELECT COUNT(*) FROM replies r WHERE r.thread_id=t.id) AS replies FROM threads t";
@@ -77,6 +88,7 @@ async function api(request, env) {
   const u = new URL(request.url),
     path = u.pathname,
     db = env.DB;
+  const metrics = env.MONITORING || monitor;
   const cross =
     request.headers.has("origin") && request.headers.get("origin") !== u.origin;
   const device =
@@ -146,6 +158,27 @@ async function api(request, env) {
   }
   if (path === "/api/openapi.json" && request.method === "GET")
     return json(openapi);
+  if (path === "/api/health") {
+    if (request.method !== "GET")
+      return json({ error: "Method not allowed." }, 405);
+    return json(metrics.health({}));
+  }
+  if (path === "/api/health/ready") {
+    if (request.method !== "GET")
+      return json({ error: "Method not allowed." }, 405);
+    let database = "not_configured";
+    if (db) {
+      try {
+        await db.prepare("SELECT 1").first();
+        database = "ok";
+      } catch {
+        database = "unavailable";
+      }
+    }
+    const report = metrics.health({ database });
+    if (database !== "ok") report.status = "degraded";
+    return json(report, report.status === "ok" ? 200 : 503);
+  }
   const custom = await customMangaApi(request);
   if (custom) return custom;
   const enhanced = await enhancedApi(request, env, user);
@@ -159,6 +192,9 @@ async function api(request, env) {
           "/api/search",
           "/api/community/settings",
           "/api/admin",
+          "/api/admin/metrics",
+          "/api/health",
+          "/api/health/ready",
         ].includes(path)
       ? ["GET"]
       : /^\/api\/forum\/[^/]+$/.test(path)
@@ -271,6 +307,8 @@ async function api(request, env) {
         { error: "Only the configured owner can access the dashboard." },
         403,
       );
+      if (path === "/api/admin/metrics" && request.method === "GET")
+      return json(metrics.snapshot());
     if (path === "/api/admin" && request.method === "GET") {
       const [profiles, threads, replies, reports] = await db.batch(
         ["profiles", "threads", "replies", "reports"].map((t) =>
@@ -479,8 +517,7 @@ async function api(request, env) {
   }
   return json({ error: "Page not found." }, 404);
 }
-export default {
-  async fetch(request, env) {
+async function handleRequest(request, env) {
     try {
       const u = new URL(request.url);
       if (u.pathname === "/addons/mochi/manifest.json")
@@ -568,9 +605,10 @@ export default {
                 ? "public, max-age=31536000, immutable"
                 : "public, max-age=86400",
           "X-Content-Type-Options": "nosniff",
+          "X-Frame-Options": "SAMEORIGIN",
           "Referrer-Policy": "strict-origin-when-cross-origin",
-          "Content-Security-Policy":
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' blob: https:; media-src 'self' blob: https:; frame-src 'self' blob: https:; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+            "Content-Security-Policy":
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' blob: https:; media-src 'self' blob: https:; frame-src 'self' blob: https:; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
         },
       });
     } catch (e) {
@@ -583,5 +621,22 @@ export default {
       );
       return withCors(request, new URL(request.url).pathname, response);
     }
+}
+
+export default {
+  async fetch(request, env) {
+    const metrics = env?.MONITORING || monitor;
+    const started = Date.now();
+    const response = await handleRequest(request, env);
+    const path = new URL(request.url).pathname;
+    const ms = Date.now() - started;
+    const route = metrics.request(request.method, path, response.status, ms);
+    metrics.log(response.status >= 500 ? "error" : "info", "request", {
+      method: request.method,
+      route: route || routeLabel(path),
+      status: response.status,
+      ms,
+    });
+    return response;
   },
 };

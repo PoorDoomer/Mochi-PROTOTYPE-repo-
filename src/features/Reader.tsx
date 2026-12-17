@@ -1146,6 +1146,19 @@ export function Reader({
             page={page}
             font={font}
             mediaId={media.id}
+              onPage={(next) => {
+                setPage(next);
+              // The anchor is refreshed by EpubBook as it opens the chapter;
+              // keep whatever reference is current here.
+              app.update(media.id, (latest) => ({
+                position: {
+                  ...latest.position,
+                  kind: "file",
+                  page: next,
+                  scroll: 0,
+                },
+              }));
+            }}
           />
         )}
         {text && (
@@ -1202,10 +1215,13 @@ export function Reader({
           <PdfBook
             url={blobUrl}
             page={page}
+            mediaId={media.id}
             onTotal={setPdfTotal}
-            onPage={(p) => {
+              onPage={(p) => {
               setPage(p);
-              app.update(media.id, { position: { kind: "file", page: p } });
+                app.update(media.id, (latest) => ({
+                  position: { ...latest.position, kind: "file", page: p },
+                }));
             }}
           />
         )}

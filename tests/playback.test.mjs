@@ -472,3 +472,263 @@ test("obsolete metadata and queued play events cannot consume resume or reverse 
     globalThis.document = oldDocument;
   }
 });
+
+test("network recovery restores the saved position, chosen audio track and playing intent in the same session", async (t) => {
+t.mock.timers.enable({ apis: ["setTimeout"] });
+const oldWindow = globalThis.window,
+  oldDocument = globalThis.document;
+globalThis.window = new EventTarget();
+globalThis.document = Object.assign(new EventTarget(), { hidden: false });
+class Video extends EventTarget {
+  currentTime = 0;
+  duration = 40;
+  readyState = 0;
+  paused = true;
+  error = null;
+  seeking = false;
+  src = "";
+  videoHeight = 720;
+  playCalls = 0;
+  buffered = ranges([]);
+  seekable = ranges([[0, 40]]);
+  audioTracks = Object.assign(new EventTarget(), {
+    0: { label: "English", language: "en", enabled: true },
+    1: { label: "French", language: "fr", enabled: false },
+    length: 2,
+  });
+  play() {
+    this.playCalls++;
+    this.paused = false;
+    this.dispatchEvent(new Event("play"));
+    this.dispatchEvent(new Event("playing"));
+    return Promise.resolve();
+  }
+  pause() {
+    this.paused = true;
+    this.dispatchEvent(new Event("pause"));
+  }
+  load() {
+    this.pause();
+    this.currentTime = 0;
+    this.readyState = 0;
+    this.audioTracks[0].enabled = true;
+    this.audioTracks[1].enabled = false;
+  }
+  removeAttribute() {
+    this.src = "";
+  }
+}
+try {
+  const video = new Video(),
+    positions = [];
+  const owner = new PlaybackSession(video, "https://video.test/a.mp4", {
+    quality: "auto",
+    timeline: "vod",
+    onState: () => {},
+    onPosition: (seconds, duration) => positions.push([seconds, duration]),
+    onError: () => {},
+  });
+  await owner.start();
+  video.readyState = 1;
+  video.dispatchEvent(new Event("loadedmetadata"));
+  assert.equal(owner.state.audioId, 0);
+  await owner.play();
+  video.readyState = 3;
+  video.currentTime = 18;
+  video.dispatchEvent(new Event("timeupdate"));
+  assert.deepEqual(positions.at(-1), [18, 40]);
+  owner.selectAudio(1);
+  assert.equal(video.audioTracks[1].enabled, true);
+  assert.equal(owner.state.audioId, 1);
+  video.error = { code: 2 };
+  video.dispatchEvent(new Event("error"));
+  assert.equal(owner.state.phase, "recovering");
+  assert.equal(owner.metrics.metrics.recoveries, 1);
+  t.mock.timers.tick(500);
+  assert.equal(video.src, "https://video.test/a.mp4");
+  assert.equal(owner.state.phase, "recovering");
+  video.readyState = 1;
+  video.dispatchEvent(new Event("loadedmetadata"));
+  assert.equal(video.currentTime, 18);
+  assert.equal(video.audioTracks[0].enabled, false);
+  assert.equal(video.audioTracks[1].enabled, true);
+  assert.equal(owner.state.audioId, 1);
+  video.readyState = 3;
+  video.dispatchEvent(new Event("canplay"));
+  assert.equal(video.currentTime, 18);
+  assert.equal(video.playCalls, 2);
+  assert.equal(owner.state.phase, "playing");
+  await owner.dispose();
+  assert.deepEqual(positions.at(-1), [18, 40]);
+} finally {
+  globalThis.window = oldWindow;
+  globalThis.document = oldDocument;
+  t.mock.timers.reset();
+}
+});
+
+test("audio selection without a matching track is a safe no-op and keeps the UI in sync", async () => {
+const oldWindow = globalThis.window,
+  oldDocument = globalThis.document;
+globalThis.window = new EventTarget();
+globalThis.document = Object.assign(new EventTarget(), { hidden: false });
+class Video extends EventTarget {
+  currentTime = 0;
+  duration = 40;
+  readyState = 0;
+  paused = true;
+  error = null;
+  seeking = false;
+  src = "";
+  videoHeight = 0;
+  buffered = ranges([]);
+  seekable = ranges([]);
+  pause() {
+    this.paused = true;
+    this.dispatchEvent(new Event("pause"));
+  }
+  load() {
+    this.currentTime = 0;
+    this.readyState = 0;
+  }
+  removeAttribute() {
+    this.src = "";
+  }
+}
+try {
+  const silent = new Video();
+  let states = 0;
+  const none = new PlaybackSession(silent, "https://video.test/a.mp4", {
+    quality: "auto",
+    onState: () => states++,
+    onPosition: () => {},
+    onError: () => {},
+  });
+  const before = states;
+  none.selectAudio(2);
+  none.selectAudio(NaN);
+  none.selectAudio(-1);
+  assert.equal(none.state.audioId, -1);
+  assert.deepEqual(none.state.audio, []);
+  assert.equal(states, before);
+  await none.dispose();
+
+  const video = new Video();
+  video.audioTracks = Object.assign(new EventTarget(), {
+    0: { label: "English", language: "en", enabled: true },
+    1: { label: "French", language: "fr", enabled: false },
+    length: 2,
+  });
+  const owner = new PlaybackSession(video, "https://video.test/a.mp4", {
+    quality: "auto",
+    onState: () => {},
+    onPosition: () => {},
+    onError: () => {},
+  });
+  await owner.start();
+  video.readyState = 1;
+  video.dispatchEvent(new Event("loadedmetadata"));
+  assert.equal(owner.state.audioId, 0);
+  owner.selectAudio(9);
+  assert.equal(video.audioTracks[0].enabled, true);
+  assert.equal(video.audioTracks[1].enabled, false);
+  assert.equal(owner.state.audioId, 0);
+  owner.selectAudio(1);
+  assert.equal(video.audioTracks[0].enabled, false);
+  assert.equal(video.audioTracks[1].enabled, true);
+  assert.equal(owner.state.audioId, 1);
+  owner.selectAudio(1.5);
+  assert.equal(owner.state.audioId, 1);
+  await owner.dispose();
+} finally {
+  globalThis.window = oldWindow;
+  globalThis.document = oldDocument;
+}
+});
+
+test("switching audio mid-playback keeps the position and never tears down the media element", async () => {
+const oldWindow = globalThis.window,
+  oldDocument = globalThis.document;
+globalThis.window = new EventTarget();
+globalThis.document = Object.assign(new EventTarget(), { hidden: false });
+class Video extends EventTarget {
+  currentTime = 0;
+  duration = 40;
+  readyState = 3;
+  paused = true;
+  error = null;
+  seeking = false;
+  src = "";
+  videoHeight = 720;
+  loadCalls = 0;
+  pauseCalls = 0;
+  removed = 0;
+  buffered = ranges([]);
+  seekable = ranges([[0, 40]]);
+  play() {
+    this.paused = false;
+    this.dispatchEvent(new Event("play"));
+    this.dispatchEvent(new Event("playing"));
+    return Promise.resolve();
+  }
+  pause() {
+    this.pauseCalls++;
+    this.paused = true;
+    this.dispatchEvent(new Event("pause"));
+  }
+  load() {
+    this.loadCalls++;
+    this.currentTime = 0;
+    this.readyState = 0;
+  }
+  removeAttribute() {
+    this.removed++;
+    this.src = "";
+  }
+}
+try {
+  const video = new Video();
+  video.audioTracks = Object.assign(new EventTarget(), {
+    0: { label: "English", language: "en", enabled: true },
+    1: { label: "Japanese", language: "ja", enabled: false },
+    length: 2,
+  });
+  const positions = [];
+  const owner = new PlaybackSession(video, "https://video.test/movie.mp4", {
+    quality: "auto",
+    timeline: "vod",
+    onState: () => {},
+    onPosition: (seconds, duration) => positions.push([seconds, duration]),
+    onError: () => {},
+  });
+  await owner.start();
+  video.dispatchEvent(new Event("loadedmetadata"));
+  await owner.play();
+  video.currentTime = 22.5;
+  video.dispatchEvent(new Event("timeupdate"));
+  const pauses = video.pauseCalls,
+    loads = video.loadCalls,
+    source = video.src;
+  owner.selectAudio(1);
+  video.audioTracks.dispatchEvent(new Event("change"));
+  assert.equal(video.currentTime, 22.5);
+  assert.equal(video.audioTracks[0].enabled, false);
+  assert.equal(video.audioTracks[1].enabled, true);
+  assert.equal(owner.state.audioId, 1);
+  assert.equal(owner.state.audio[1].name, "Japanese");
+  assert.equal(owner.state.audio[1].language, "ja");
+  assert.equal(video.src, source);
+  assert.equal(video.pauseCalls, pauses);
+  assert.equal(video.loadCalls, loads);
+  assert.equal(video.removed, 0);
+  assert.deepEqual(positions.at(-1), [22.5, 40]);
+  owner.selectAudio(0);
+  assert.equal(owner.state.audioId, 0);
+  assert.equal(video.currentTime, 22.5);
+  await owner.dispose();
+  assert.deepEqual(positions.at(-1), [22.5, 40]);
+} finally {
+  globalThis.window = oldWindow;
+  globalThis.document = oldDocument;
+}
+});

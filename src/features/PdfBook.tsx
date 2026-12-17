@@ -1,14 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../core/Store";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import {
+  acceptedPage,
+  anchorById,
+  createPdfAnchor,
+  resolveAnchor,
+  saveAnchor,
+  type AnchorCandidate,
+} from "../core/anchors";
 export function PdfBook({
   url,
   page,
+  mediaId,
   onPage,
   onTotal,
 }: {
   url: string;
   page: number;
+  mediaId?: string;
   onPage: (n: number) => void;
   onTotal: (n: number) => void;
 }) {
@@ -21,6 +31,11 @@ export function PdfBook({
     [text, setText] = useState(""),
     [loading, setLoading] = useState(true),
     [scale, setScale] = useState(1);
+  const [pending, setPending] = useState<{
+    candidates: AnchorCandidate[];
+    reason: string;
+  } | null>(null);
+  const entry = app.entries.find((e) => e.media.id === mediaId);
   useEffect(() => {
     let active = true,
       task: import("pdfjs-dist").PDFDocumentLoadingTask | undefined;
@@ -79,8 +94,20 @@ export function PdfBook({
           transform: [density, 0, 0, density, 0, 0],
         });
         const data = await p.getTextContent();
-        if (active)
-          setText(data.items.map((i) => ("str" in i ? i.str : "")).join(" "));
+        const pageText = data.items
+          .map((i) => ("str" in i ? i.str : ""))
+            .join(" ");
+        if (active) {
+          setText(pageText);
+          if (mediaId) {
+            const ref = saveAnchor(
+              createPdfAnchor({ mediaId, page, text: pageText }),
+            );
+            app.update(mediaId, (latest) => ({
+              position: { ...latest.position, kind: "file", page, anchor: ref },
+            }));
+          }
+        }
         await render.promise;
         if (active) setLoading(false);
       })
@@ -95,8 +122,74 @@ export function PdfBook({
       render?.cancel();
     };
   }, [doc, page, scale]);
+  // Opening a PDF resolves its durable anchor by reading only the bounded
+  // neighborhood around the saved page, then falls back to the saved number.
+  const anchorRef = entry?.position?.anchor;
+  const savedPage = entry?.position?.page ?? page;
+  useEffect(() => {
+    if (!doc || !anchorRef) return;
+    const anchor = anchorById(anchorRef.id);
+    if (!anchor || anchor.format !== "pdf") return;
+    let active = true;
+    void (async () => {
+      const radius = 3;
+      const from = Math.max(0, savedPage - radius);
+      const to = Math.min(doc.numPages - 1, savedPage + radius);
+      const pages: string[] = new Array(doc.numPages).fill("");
+      for (let index = from; index <= to; index++) {
+        const content = await (await doc.getPage(index + 1)).getTextContent();
+        pages[index] = content.items
+          .map((i) => ("str" in i ? i.str : ""))
+          .join(" ");
+      }
+      if (!active) return;
+      const resolution = resolveAnchor(anchor, {
+        format: "pdf",
+        pages,
+        page: savedPage,
+      });
+      if (resolution.needsApproval) {
+        setPending({
+          candidates: resolution.candidates,
+          reason: resolution.reason,
+        });
+        return;
+      }
+      const next = acceptedPage(resolution, savedPage);
+      if (next !== savedPage && next >= 0 && next < doc.numPages) onPage(next);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [doc, anchorRef?.id, mediaId]);
   return (
     <div className="pdf-book">
+      {pending && (
+        <div
+          className="reader-notice"
+          role="alertdialog"
+          aria-label="Choose where to continue"
+        >
+          <p>{pending.reason}</p>
+          <div className="row">
+            {pending.candidates.map((candidate) => (
+              <button
+                key={candidate.page}
+                className="button primary"
+                onClick={() => {
+                  setPending(null);
+                  onPage(candidate.page);
+                }}
+              >
+                Page {candidate.page + 1}
+              </button>
+            ))}
+            <button className="button" onClick={() => setPending(null)}>
+              Stay at saved position
+            </button>
+          </div>
+        </div>
+      )}
       <div className="filter-bar">
         <label>
           PDF page
