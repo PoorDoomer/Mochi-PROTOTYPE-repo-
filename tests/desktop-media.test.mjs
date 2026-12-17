@@ -1,0 +1,212 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { readFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { desktopMedia } from "../server/native/media.mjs";
+
+async function sourceServer() {
+  const bytes = await readFile("tests/fixtures/player-generated/audio-ac3.mkv");
+  const server = http.createServer((req, res) => {
+    const r = /bytes=(\d+)-(\d*)/.exec(req.headers.range || "");
+    const start = r ? Number(r[1]) : 0,
+      end = r?.[2]
+        ? Math.min(Number(r[2]), bytes.length - 1)
+        : bytes.length - 1;
+    res.writeHead(r ? 206 : 200, {
+      "Content-Type": "video/x-matroska",
+      "Content-Length": end - start + 1,
+      "Accept-Ranges": "bytes",
+      ...(r
+        ? { "Content-Range": `bytes ${start}-${end}/${bytes.length}` }
+        : {}),
+    });
+    res.end(bytes.subarray(start, end + 1));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    close: () => new Promise((r) => server.close(r)),
+  };
+}
+async function decode(bytes) {
+  const p = spawn(
+    "ffmpeg",
+    [
+      "-v",
+      "error",
+      "-i",
+      "pipe:0",
+      "-map",
+      "0:a:0",
+      "-t",
+      "1",
+      "-ac",
+      "1",
+      "-ar",
+      "8000",
+      "-f",
+      "f32le",
+      "pipe:1",
+    ],
+    { stdio: ["pipe", "pipe", "ignore"] },
+  );
+  const chunks = [];
+  p.stdout.on("data", (c) => chunks.push(c));
+  p.stdin.on("error", () => {});
+  p.stdin.end(bytes);
+  await new Promise((r, j) => {
+    p.on("error", j);
+    p.on("close", (c) => (c === 0 ? r() : j(Error("decode failed"))));
+  });
+  const data = Buffer.concat(chunks);
+  let energy = 0,
+    crossings = 0,
+    previous = 0;
+  for (let i = 0; i + 4 <= data.length; i += 4) {
+    const v = data.readFloatLE(i);
+    energy += v * v;
+    if (v >= 0 && previous < 0) crossings++;
+    previous = v;
+  }
+  return {
+    rms: Math.sqrt(energy / (data.length / 4)),
+    frequency: crossings / (data.length / 4 / 8000),
+  };
+}
+
+test("desktop converts real AC-3 tracks to audible AAC, selects languages and seeks at a keyframe", async (t) => {
+  try {
+    await readFile("tests/fixtures/player-generated/audio-ac3.mkv");
+  } catch {
+    t.skip("Generate original player fixtures first.");
+    return;
+  }
+  const server = await sourceServer();
+  const media = desktopMedia({
+    ffmpeg: "ffmpeg",
+    ffprobe: "ffprobe",
+    resolveInput: (url) => {
+      assert.equal(url, "owned-torrent");
+      return { url: server.url, headers: "x-mochi-native-token: test\r\n" };
+    },
+  });
+  try {
+    const first = await media.prepare({ url: "owned-torrent" });
+    assert.deepEqual(
+      first.audio.map((t) => t.language),
+      ["eng", "fra"],
+    );
+    assert.equal(first.converted, true);
+    assert.equal(first.videoCodec, "h264");
+    assert.ok(first.duration >= 39);
+    const denied = await media.handle(
+      new Request(server.url + first.path, {
+        headers: { origin: "https://untrusted.example" },
+      }),
+    );
+    assert.equal(denied.status, 403);
+    const response = await media.handle(new Request(server.url + first.path));
+    assert.equal(response.headers.get("content-type"), "video/mp4");
+    const audio = await decode(Buffer.from(await response.arrayBuffer()));
+    assert.ok(audio.rms > 0.02, JSON.stringify(audio));
+    assert.ok(Math.abs(audio.frequency - 440) < 10, JSON.stringify(audio));
+    const second = await media.prepare({
+      url: "owned-torrent",
+      audioId: first.audio[1].id,
+      seconds: 17,
+    });
+    assert.ok(
+      second.offset >= 14 && second.offset <= 18,
+      JSON.stringify(second),
+    );
+    assert.equal(second.audioId, first.audio[1].id);
+    assert.equal(
+      (await media.handle(new Request(server.url + first.path))).status,
+      403,
+    );
+    const next = await media.handle(new Request(server.url + second.path));
+    const alternate = await decode(Buffer.from(await next.arrayBuffer()));
+    assert.ok(alternate.rms > 0.02);
+    assert.ok(
+      Math.abs(alternate.frequency - 880) < 15,
+      JSON.stringify(alternate),
+    );
+    await assert.rejects(
+      media.prepare({ url: "owned-torrent", audioId: 999 }),
+      /Unknown audio/,
+    );
+    await assert.rejects(
+      media.prepare({ url: "owned-torrent", seconds: Infinity }),
+      /Invalid playback/,
+    );
+    assert.equal(
+      (await media.handle(new Request(server.url + second.path))).status,
+      403,
+    );
+  } finally {
+    media.stop();
+    await server.close();
+  }
+});
+
+test("superseded media preparation cannot resurrect its capability", async (t) => {
+  try {
+    await readFile("tests/fixtures/player-generated/audio-ac3.mkv");
+  } catch {
+    t.skip("Generate fixtures first.");
+    return;
+  }
+  const server = await sourceServer();
+  const media = desktopMedia({
+    ffmpeg: "ffmpeg",
+    ffprobe: "ffprobe",
+    resolveInput: () => ({ url: server.url, headers: "" }),
+  });
+  try {
+    const old = media.prepare({ url: "first" });
+    media.stop();
+    await assert.rejects(old, /cancelled|superseded/);
+    assert.equal(
+      (
+        await media.handle(
+          new Request(server.url + "/api/native-media/play?ticket=anything"),
+        )
+      ).status,
+      403,
+    );
+  } finally {
+    media.stop();
+    await server.close();
+  }
+});
+
+test("source codec descriptors preserve actual AVC/HEVC/AV1 profiles and reject guessed configurations", async () => {
+  const { codecIdentity } = await import("../server/native/codecs.mjs");
+  assert.equal(
+    codecIdentity({
+      codec_name: "h264",
+      extradata: "00000000: 0164 0028 ffe1 0000                      .d.(....",
+    }),
+    "avc1.640028",
+  );
+  assert.equal(
+    codecIdentity({
+      codec_name: "hevc",
+      extradata:
+        "00000000: 0102 2000 0000 b000 0000 0000 9900 0000  .. .............",
+    }),
+    "hvc1.2.4.L153.B0",
+  );
+  assert.equal(
+    codecIdentity({
+      codec_name: "av1",
+      extradata: "00000000: 8108 0000                                ....",
+    }),
+    "av01.0.08M.08",
+  );
+  assert.throws(
+    () => codecIdentity({ codec_name: "h264", extradata: "" }),
+    /configuration/,
+  );
+});

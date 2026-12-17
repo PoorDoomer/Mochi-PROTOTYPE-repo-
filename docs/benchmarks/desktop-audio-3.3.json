@@ -1,0 +1,39 @@
+{
+  "fixture": "Original H.264/AC-3 Matroska, 40 seconds, two synthetic language tracks at 440/880 Hz",
+  "platform": "Linux Electron, local TCP seed, software display",
+  "checks": [
+    "decoded PCM at 440Hz",
+    "alternate-language PCM at 880Hz",
+    "seek resumes intended playback",
+    "one media element",
+    "full-timeline checkpoint",
+    "refresh restores position",
+    "remembered audio language",
+    "rapid seek cancellation",
+    "subtitle timeline rebased after seek",
+    "35-second pause recovery",
+    "private URL rejection",
+    "navigation teardown"
+  ],
+  "before": {
+    "rms": 0
+  },
+  "after": {
+    "rms": 0.062496227945062426,
+    "frequency": 441.4306640625
+  },
+  "alternate": {
+    "rms": 0.05130119017698113,
+    "frequency": 882.861328125
+  },
+  "bufferAheadSeconds": 1.3973330000000002,
+  "pausedBufferAheadSeconds": 20.277333,
+  "longPauseSeconds": 35,
+  "subtitleClipStart": 0.5,
+  "saved": {
+    "kind": "video",
+    "seconds": 17,
+    "duration": 40,
+    "mediaKey": "imdb:tt0000001|work"
+  }
+}

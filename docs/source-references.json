@@ -1,0 +1,28 @@
+{
+  "retrieved": "2026-10-11",
+  "contract": "https://github.com/mihonapp/mihon/blob/main/source-api/src/main/kotlin/eu/kanade/tachiyomi/source/Source.kt",
+  "adapters": [
+    "https://github.com/keiyoushi/extensions-source/tree/main/src/all/mangadex",
+    "https://github.com/keiyoushi/extensions-source/tree/main/src/en/mangapill",
+    "https://github.com/keiyoushi/extensions-source/tree/main/src/en/weebcentral",
+    "https://github.com/keiyoushi/extensions-source/tree/main/src/en/mangafreak",
+    "https://github.com/keiyoushi/extensions-source/blob/main/src/en/mangakatana/src/eu/kanade/tachiyomi/extension/en/mangakatana/MangaKatana.kt",
+    "https://github.com/keiyoushi/extensions-source/blob/main/lib-multisrc/mangak/src/eu/kanade/tachiyomi/multisrc/mangak/MangaKSource.kt",
+    "https://github.com/keiyoushi/extensions-source/blob/main/src/en/asurascans/src/eu/kanade/tachiyomi/extension/en/asurascans/AsuraScans.kt"
+  ],
+  "implementation": "Independent web implementation of provider request/response contracts; no Kotlin code or APK bundled.",
+  "additional": [
+    "https://gutendex.com/",
+    "https://www.gutenberg.org/ebooks/search.opds/",
+    "https://docs.openalex.org/",
+    "https://anilist.gitbook.io/anilist-apiv2-docs/",
+    "https://myanimelist.net/apiconfig/references/api/v2",
+    "https://www.zotero.org/support/dev/web_api/v3/start",
+    "https://webtorrent.io/docs",
+    "https://standardebooks.org/feeds",
+    "https://openlibrary.org/dev/docs/api/books",
+    "https://archive.org/developers/md-read.html",
+    "https://info.arxiv.org/help/api/index.html",
+    "https://europepmc.org/RestfulWebService"
+  ]
+}

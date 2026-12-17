@@ -1,0 +1,80 @@
+{
+  "conditions": {
+    "browser": "156.0.8078.4",
+    "viewport": "1280x900",
+    "runsPerCase": 3,
+    "fixture": "Original 40s/24fps H.264; 180/360/720 HLS ladder; 360p MP4/DASH",
+    "limited": "1 Mbps / 70ms RTT via CDP; shaping enabled before navigation; TTFF clock starts at Play (source may preload while UI mounts); requested bytes include media preloads",
+    "limits": "Headless Chromium, software/runner-specific decode; JS heap is not total memory, TaskDuration is not GPU/decoder CPU. Bytes count requested response lengths, not guaranteed delivered bytes after cancellation."
+  },
+  "samples": [
+    {
+      "phase": "after",
+      "protocol": "dash",
+      "quality": "auto",
+      "network": "fast",
+      "run": 0,
+      "ttffMs": 97,
+      "seekMs": [
+        21.899999998509884,
+        14.299999997019768,
+        15.399999998509884,
+        48.599999997764826,
+        47.099999997764826
+      ],
+      "stalls": 0,
+      "stallMs": 0,
+      "playingMs": 2077.0000000037253,
+      "droppedFrames": 0,
+      "totalFrames": 75,
+      "decodedHeight": 360,
+      "steadyDroppedFrames": 0,
+      "steadyTotalFrames": 52,
+      "requestedBytes": 2160645,
+      "mediaRequests": 19,
+      "mainThreadTaskMs": 776.462,
+      "jsHeapBytes": 7621984,
+      "errors": [],
+      "success": true
+    },
+    {
+      "phase": "after",
+      "protocol": "dash",
+      "quality": "auto",
+      "network": "fast",
+      "run": 1,
+      "ttffMs": 158.39999999850988,
+      "seekMs": [
+        8.899999998509884,
+        13.399999998509884,
+        14.399999998509884,
+        48.5,
+        46.19999999925494
+      ],
+      "stalls": 0,
+      "stallMs": 0,
+      "playingMs": 2090.7999999932945,
+      "droppedFrames": 0,
+      "totalFrames": 74,
+      "decodedHeight": 360,
+      "steadyDroppedFrames": 0,
+      "steadyTotalFrames": 53,
+      "requestedBytes": 2286383,
+      "mediaRequests": 20,
+      "mainThreadTaskMs": 336.69,
+      "jsHeapBytes": 6971632,
+      "errors": [],
+      "success": true
+    },
+    {
+      "phase": "after",
+      "protocol": "dash",
+      "quality": "auto",
+      "network": "fast",
+      "run": 2,
+      "success": false,
+      "error": "page.evaluate: Error: Seek timeout\n    at eval (eval at evaluate (:370:30), <anonymous>:8:32)",
+      "errors": []
+    }
+  ]
+}

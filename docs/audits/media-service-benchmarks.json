@@ -1,0 +1,80 @@
+{
+  "conditions": {
+    "node": "v24.19.0",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "sourceSeconds": 24.021,
+    "sourceBytes": 22801861,
+    "source": "Original generated 720p/30fps MKV with two AAC audio tracks; only first audio encoded",
+    "output": "Same FFmpeg veryfast H.264 Main/720p, 2.6Mbps cap, 128kbps AAC, two encoder/decoder threads",
+    "runs": 3,
+    "limits": "Whole-file preparation versus one late requested four-second segment; different work completed, not a codec quality or frontend player superiority comparison. HTTP localhost, OS cache not flushed. I/O bytes count file reads, not verified delivered network bytes. RSS/CPU are measured for the FFmpeg child, not the whole service."
+  },
+  "samples": [
+    {
+      "variant": "whole-file",
+      "run": 0,
+      "wallMs": 5872.410893,
+      "childElapsedSeconds": 5.86,
+      "childCpuSeconds": 11.34,
+      "childPeakRssBytes": 178950144,
+      "outputBytes": 8777156,
+      "sourceReadBytes": 27388532,
+      "preparedSeconds": 24.021
+    },
+    {
+      "variant": "on-demand",
+      "run": 0,
+      "wallMs": 2338.0919480000002,
+      "childElapsedSeconds": 2.33,
+      "childCpuSeconds": 3.59,
+      "childPeakRssBytes": 178532352,
+      "outputBytes": 1538404,
+      "sourceReadBytes": 19333187,
+      "preparedSeconds": 4
+    },
+    {
+      "variant": "whole-file",
+      "run": 1,
+      "wallMs": 6765.86708,
+      "childElapsedSeconds": 6.76,
+      "childCpuSeconds": 13.19,
+      "childPeakRssBytes": 179007488,
+      "outputBytes": 8772644,
+      "sourceReadBytes": 27388532,
+      "preparedSeconds": 24.021
+    },
+    {
+      "variant": "on-demand",
+      "run": 1,
+      "wallMs": 1087.8731700000008,
+      "childElapsedSeconds": 1.08,
+      "childCpuSeconds": 2,
+      "childPeakRssBytes": 178405376,
+      "outputBytes": 1539344,
+      "sourceReadBytes": 20967608,
+      "preparedSeconds": 4
+    },
+    {
+      "variant": "whole-file",
+      "run": 2,
+      "wallMs": 7815.8806970000005,
+      "childElapsedSeconds": 7.81,
+      "childCpuSeconds": 15.120000000000001,
+      "childPeakRssBytes": 178950144,
+      "outputBytes": 8766816,
+      "sourceReadBytes": 27257460,
+      "preparedSeconds": 24.021
+    },
+    {
+      "variant": "on-demand",
+      "run": 2,
+      "wallMs": 1657.859456000002,
+      "childElapsedSeconds": 1.65,
+      "childCpuSeconds": 2.76,
+      "childPeakRssBytes": 178229248,
+      "outputBytes": 1537652,
+      "sourceReadBytes": 19067064,
+      "preparedSeconds": 4
+    }
+  ]
+}

@@ -1,0 +1,650 @@
+import { useState, useRef, useEffect, type CSSProperties } from "react";
+import {
+  PanelLeft,
+  House,
+  Compass,
+  Library,
+  MessageCircle,
+  Blocks,
+  Download,
+  Palette,
+  ShieldCheck,
+  Search,
+  Bell,
+  ChevronDown,
+  WifiOff,
+  ArrowUpRight,
+  Menu,
+  X,
+  HelpCircle,
+  Moon,
+  Sun,
+  Sparkles,
+  BookOpen,
+  BarChart3,
+} from "lucide-react";
+import { useViewState } from "../core/navigation";
+import { useApp } from "../core/Store";
+
+import { useFocusScope } from "../core/focus";
+import { routeInfo } from "../core/routes";
+import { Modal } from "./ui";
+function GlobalSearch({ open }: { open: () => void }) {
+  const app = useApp();
+  const [query, setQuery] = useViewState("quick-query", "");
+  return (
+    <form
+      className="global-search"
+      role="search"
+      onSubmit={(e) => {
+        e.preventDefault();
+        app.navigate(
+          "/search" +
+            (query.trim() ? "?q=" + encodeURIComponent(query.trim()) : ""),
+        );
+      }}
+    >
+      <button aria-label="Submit search">
+        <Search size={19} />
+      </button>
+      <input
+        type="search"
+        aria-label="Search all media"
+        maxLength={150}
+        placeholder="Search manga, books, movies…"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      <button
+        type="button"
+        aria-label="Open command palette"
+        title="Jump to… (Ctrl + K)"
+        onClick={open}
+      >
+        <kbd>⌘ K</kbd>
+      </button>
+    </form>
+  );
+}
+export function Shell({ children }: { children: React.ReactNode }) {
+  const app = useApp();
+  const [compact, setCompact] = useState(
+    () => localStorage.getItem("mochi.sidebar") === "compact",
+  );
+  const [palette, setPalette] = useState(false),
+    [term, setTerm] = useState("");
+  const [mobile, setMobile] = useState(false),
+    [notifications, setNotifications] = useState(false),
+    [profile, setProfile] = useState(false);
+  const [narrow, setNarrow] = useState(
+    () => matchMedia("(max-width:760px)").matches,
+  );
+  useEffect(() => {
+    const media = matchMedia("(max-width:760px)");
+    const resize = () => {
+      setNarrow(media.matches);
+      if (!media.matches) setMobile(false);
+    };
+    media.addEventListener("change", resize);
+    return () => media.removeEventListener("change", resize);
+  }, []);
+  useEffect(() => {
+    const shortcut = (e: KeyboardEvent) => {
+      if (
+        e.defaultPrevented ||
+        mobile ||
+        profile ||
+        document.querySelector('[role="dialog"]') ||
+        e.altKey ||
+        (e.target instanceof HTMLElement &&
+          e.target.closest("input,textarea,select,[contenteditable]"))
+      )
+        return;
+      if (
+        e.key !== "/" &&
+        !((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")
+      )
+        return;
+      if (e.key !== "/") {
+        e.preventDefault();
+        setTerm("");
+        setPalette(true);
+        return;
+      }
+      const field =
+        document.querySelector<HTMLInputElement>(".discover-search input") ||
+        document.querySelector<HTMLInputElement>(".global-search input");
+      if (field && field.getClientRects().length) {
+        e.preventDefault();
+        field.focus();
+        field.select();
+      } else {
+        e.preventDefault();
+        app.navigate("/search");
+      }
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [mobile, profile, app.selected]);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const drawer = useRef<HTMLElement>(null),
+    profilePanel = useRef<HTMLDivElement>(null);
+  useFocusScope(drawer, mobile, () => setMobile(false), menuButton);
+  useEffect(() => {
+    setProfile(false);
+    setPalette(false);
+    setMobile(false);
+  }, [app.navigationKey]);
+  useEffect(() => {
+    if (!profile) return;
+    const dismiss = (e: PointerEvent) => {
+      if (!profilePanel.current?.contains(e.target as Node)) setProfile(false);
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setProfile(false);
+        profilePanel.current
+          ?.querySelector<HTMLButtonElement>("button")
+          ?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [profile]);
+  const nav = [
+    ["/", "Home", House],
+    ["/explore", "Discover", Compass],
+    ["/manga", "Read manga", BookOpen],
+    ["/library", "My library", Library],
+    ["/community", "Community", MessageCircle],
+    ["/workbench", "Library tools", Blocks],
+    ["/sources", "Sources & addons", Blocks],
+    ["/downloads", "Offline downloads", Download],
+    ["/statistics", "Reading history", BarChart3],
+  ] as const;
+  const route = routeInfo(app.path);
+  const links = [
+    ["/", "Home", House],
+    ["/explore", "Discover", Compass],
+    ["/search", "Search", Search],
+    ["/library", "Library", Library],
+    ["/community", "Forum", MessageCircle],
+  ] as const;
+  const section = route.group === "/manga" ? "/explore" : route.group;
+  const activeIndex = links.findIndex(([url]) => url === section);
+  const night = app.prefs.theme === "midnight";
+  const day = useRef(night ? "sakura" : app.prefs.theme);
+  const home = app.path === "/";
+  const brand = (
+    <a
+      className="station-logo"
+      href="/"
+      aria-label="Mochi home"
+      onClick={(e) => {
+        if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+        e.preventDefault();
+        setMobile(false);
+        app.navigate("/");
+      }}
+    >
+      <img width="48" height="48" src="/assets/sprouts-0.webp" alt="" />
+      mochi
+    </a>
+  );
+  const jump = term.trim().toLowerCase();
+  return (
+    <div className={"app-shell station" + (compact ? " simple-nav" : "")}>
+      <aside
+        inert={!mobile}
+        ref={drawer}
+        role={mobile ? "dialog" : undefined}
+        aria-modal={mobile || undefined}
+        tabIndex={-1}
+        id="primary-navigation"
+        aria-label="Primary navigation"
+        className={"sidebar " + (mobile ? "mobile-open" : "")}
+      >
+        {brand}
+        <button
+          className="mobile-close icon-button"
+          onClick={() => setMobile(false)}
+          aria-label="Close navigation"
+        >
+          <X />
+        </button>
+        <div className="drawer-jumps">
+          <button
+            onClick={() => {
+              setMobile(false);
+              app.navigate("/search?kind=manga");
+            }}
+          >
+            <img src="/assets/sprouts-1.webp" width="56" height="56" alt="" />
+            Find manga
+          </button>
+          <button
+            onClick={() => {
+              setMobile(false);
+              app.navigate("/explore?kind=movie");
+            }}
+          >
+            <img src="/assets/sprouts-3.webp" width="56" height="56" alt="" />
+            Movies
+          </button>
+        </div>
+        <span className="nav-label">Your space</span>
+        <nav>
+          {nav.map(([path, label, Icon]) => (
+            <button
+              key={path}
+              aria-label={label}
+              title={label}
+              onClick={() => {
+                app.navigate(path);
+                setMobile(false);
+              }}
+              className={"nav-item " + (route.group === path ? "active" : "")}
+              aria-current={route.group === path ? "page" : undefined}
+            >
+              <Icon size={19} />
+              <span>{label}</span>
+              {path === "/library" && app.entries.length > 0 && (
+                <span className="nav-count">{app.entries.length}</span>
+              )}
+              {route.group === path && <span className="active-dot" />}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-bottom">
+          {!narrow && (
+            <button
+              className="nav-item"
+              aria-pressed={compact}
+              onClick={() => {
+                setCompact(!compact);
+                localStorage.setItem(
+                  "mochi.sidebar",
+                  compact ? "full" : "compact",
+                );
+              }}
+            >
+              <PanelLeft size={19} />
+              <span>Compact navigation</span>
+            </button>
+          )}
+          <button
+            aria-label="Make it yours"
+            title="Make it yours"
+            className={
+              "nav-item " + (app.path === "/appearance" ? "active" : "")
+            }
+            onClick={() => {
+              app.navigate("/appearance");
+              setMobile(false);
+            }}
+          >
+            <Palette size={19} />
+            <span>Make it yours</span>
+          </button>
+          <button
+            aria-label="Admin dashboard"
+            title="Admin dashboard"
+            className={"nav-item " + (app.path === "/admin" ? "active" : "")}
+            onClick={() => {
+              app.navigate("/admin");
+              setMobile(false);
+            }}
+          >
+            <ShieldCheck size={19} />
+            <span>Admin dashboard</span>
+          </button>
+          <button
+            className="sidebar-help"
+            aria-label="A little help"
+            title="A little help"
+            onClick={() => {
+              app.navigate("/guide");
+              setMobile(false);
+            }}
+          >
+            <HelpCircle size={15} /> A little help <ArrowUpRight size={13} />
+          </button>
+          <div className="sidebar-version">
+            <span>Made for your kind of magic</span>
+            <span>v4.0 ♡</span>
+          </div>
+        </div>
+      </aside>
+      {mobile && (
+        <button
+          className="mobile-backdrop"
+          aria-label="Close navigation"
+          onClick={() => setMobile(false)}
+        />
+      )}
+      <div className="main-shell" inert={mobile}>
+        <header className={"station-header" + (home ? " at-home" : "")}>
+          <div className="station-bar">
+            <button
+              className="icon-button"
+              ref={menuButton}
+              aria-label="Open navigation"
+              aria-expanded={mobile}
+              aria-controls="primary-navigation"
+              onClick={() => setMobile(true)}
+            >
+              <Menu size={22} />
+            </button>
+            {brand}
+            <nav className="station-nav" aria-label="Main">
+              {nav
+                .filter(([path]) =>
+                  ["/", "/explore", "/library", "/community"].includes(path),
+                )
+                .map(([path, label, Icon]) => {
+                  const active =
+                    route.group === path ||
+                    (path === "/explore" &&
+                      ["/search", "/manga"].includes(route.group));
+                  return (
+                    <button
+                      key={path}
+                      className={"nav-item" + (active ? " active" : "")}
+                      title={label}
+                      aria-label={label}
+                      aria-current={active ? "page" : undefined}
+                      onClick={() => app.navigate(path)}
+                    >
+                      <Icon size={18} />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+            </nav>
+            {route.group === "/search" ? (
+              <button
+                className="jump-button"
+                onClick={() => {
+                  setTerm("");
+                  setPalette(true);
+                }}
+              >
+                <Search size={17} />
+                Jump to…<kbd>Ctrl K</kbd>
+              </button>
+            ) : (
+              <GlobalSearch
+                key={app.navigationKey}
+                open={() => {
+                  setTerm("");
+                  setPalette(true);
+                }}
+              />
+            )}
+            <div className="station-actions">
+              {!home && route.group !== "/search" && (
+                <button
+                  aria-label="Search all media"
+                  className="icon-button mini-search"
+                  onClick={() => app.navigate("/search")}
+                >
+                  <Search size={19} />
+                </button>
+              )}
+              <button
+                className="icon-button"
+                aria-label={
+                  night ? "Switch to day theme" : "Switch to night theme"
+                }
+                onClick={() => {
+                  if (!night) day.current = app.prefs.theme;
+                  app.setPrefs({ theme: night ? day.current : "midnight" });
+                }}
+              >
+                {night ? <Sun size={20} /> : <Moon size={20} />}
+              </button>
+              <button
+                className="icon-button"
+                aria-label="What’s new"
+                onClick={() => setNotifications(true)}
+              >
+                <Bell size={19} />
+              </button>
+              <div className="profile-wrap" ref={profilePanel}>
+                <button
+                  aria-label="Open profile menu"
+                  className="profile-button"
+                  onClick={() => setProfile(!profile)}
+                  aria-expanded={profile}
+                  aria-controls="profile-panel"
+                >
+                  <span className="avatar">
+                    {app.user?.name?.slice(0, 1).toUpperCase() || (
+                      <img
+                        src="/assets/sprouts-5.webp"
+                        width={36}
+                        height={36}
+                        alt=""
+                      />
+                    )}
+                  </span>
+                  <span>{app.user?.name || "Guest"}</span>
+                  <ChevronDown size={14} />
+                </button>
+                {profile && (
+                  <div className="profile-menu" id="profile-panel">
+                    <strong>{app.user?.name || "Welcome, wanderer ♡"}</strong>
+                    <p>
+                      {app.user
+                        ? "Your forum account is connected."
+                        : "Your library stays on this device."}
+                    </p>
+                    {[
+                      ["/sources", "Sources & addons"],
+                      ["/appearance", "Make it yours"],
+                      ["/downloads", "Offline downloads"],
+                      ["/statistics", "Reading history"],
+                    ].map(([url, name]) => (
+                      <button
+                        key={url}
+                        onClick={() => {
+                          setProfile(false);
+                          app.navigate(url);
+                        }}
+                      >
+                        {name}
+                      </button>
+                    ))}
+                    <button
+                      onClick={() => {
+                        app.navigate("/accounts");
+                        setProfile(false);
+                      }}
+                    >
+                      Connected accounts
+                    </button>
+                    {app.user ? (
+                      <a href="/signout-with-chatgpt?return_to=/" target="_top">
+                        Sign out
+                      </a>
+                    ) : (
+                      <a href="/signin-with-chatgpt?return_to=/" target="_top">
+                        Sign in for the forum <ArrowUpRight size={14} />
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </header>
+        {!app.online && (
+          <div className="offline-banner">
+            <WifiOff size={16} /> You’re offline. Your downloaded files and
+            library are still here.
+          </div>
+        )}
+        <main id="main-content" tabIndex={-1} key={app.navigationKey}>
+          {home ? (
+            <h1 className="station-sr">{route.title}</h1>
+          ) : (
+            route.group !== "/title" && (
+              <div className="station-heading">
+                <h1>{route.label}</h1>
+                {["/manga", "/explore", "/search"].includes(route.group) && (
+                  <button
+                    className="text-link"
+                    onClick={() => app.navigate("/sources")}
+                  >
+                    <Blocks size={17} />
+                    Sources
+                  </button>
+                )}
+              </div>
+            )
+          )}
+          {children}
+          <footer className="page-footer">
+            <span>
+              mochi. <span>Little escapes. Big feelings.</span>
+            </span>
+            <div className="footer-links">
+              <button onClick={() => app.navigate("/guide")}>User guide</button>
+              <button onClick={() => app.navigate("/developers")}>
+                Developers
+              </button>
+              <a href="/mochi-source.zip" target="_blank" rel="noreferrer">
+                Open source ♡
+              </a>
+            </div>
+          </footer>
+        </main>
+      </div>
+      {narrow && !mobile && (
+        <nav
+          className="pocket-nav"
+          aria-label="Quick navigation"
+          style={{ "--active": Math.max(0, activeIndex) } as CSSProperties}
+        >
+          <i
+            className="nav-glide"
+            aria-hidden="true"
+            hidden={activeIndex < 0}
+          />
+          {links.map(([url, label, Icon]) => (
+            <a
+              key={url}
+              href={url}
+              aria-current={section === url ? "page" : undefined}
+              onClick={(e) => {
+                if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+                e.preventDefault();
+                app.navigate(url);
+              }}
+            >
+              <Icon size={21} />
+              <span>{label}</span>
+            </a>
+          ))}
+        </nav>
+      )}
+      {palette && (
+        <Modal title="Jump to…" onClose={() => setPalette(false)}>
+          <div className="modal-body jump-palette">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setPalette(false);
+                app.navigate(
+                  "/search" +
+                    (jump ? "?q=" + encodeURIComponent(term.trim()) : ""),
+                );
+              }}
+            >
+              <input
+                data-initial-focus
+                type="search"
+                aria-label="Search commands and library"
+                placeholder="A title, a shelf, or a page…"
+                maxLength={150}
+                value={term}
+                onChange={(e) => setTerm(e.target.value)}
+              />
+              <button className="button primary">
+                <Search size={18} />
+                Search all sources
+              </button>
+            </form>
+            {app.entries
+              .filter((e) => e.media.title.toLowerCase().includes(jump))
+              .slice(0, 4)
+              .map((e) => (
+                <button
+                  key={e.media.id}
+                  onClick={() => {
+                    setPalette(false);
+                    app.resume(e.media);
+                  }}
+                >
+                  <BookOpen size={17} />
+                  {e.media.title}
+                </button>
+              ))}
+            {nav
+              .filter(([, label]) => label.toLowerCase().includes(jump))
+              .map(([url, label, Icon]) => (
+                <button
+                  key={url}
+                  onClick={() => {
+                    setPalette(false);
+                    app.navigate(url);
+                  }}
+                >
+                  <Icon size={17} />
+                  {label}
+                </button>
+              ))}
+          </div>
+        </Modal>
+      )}
+      {app.notice && (
+        <div className="toast" role="status">
+          <Sparkles size={16} />
+          {app.notice}
+        </div>
+      )}
+      {notifications && (
+        <Modal
+          title="Fresh from the Mochi garden"
+          onClose={() => setNotifications(false)}
+        >
+          <div className="modal-body prose">
+            <span className="pill">VERSION 4.0</span>
+            <h3>Your media has a new home ✿</h3>
+            <p>
+              Read The Last Delivery from the home page, explore open films or
+              pick up a chapter on your library shelf.
+            </p>
+            <p>
+              Press / to search or Ctrl + K to jump to a title, shelf or page.
+            </p>
+            <button
+              className="button primary"
+              onClick={() => {
+                setNotifications(false);
+                app.navigate("/sources");
+              }}
+            >
+              Explore sources <ArrowUpRight size={16} />
+            </button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

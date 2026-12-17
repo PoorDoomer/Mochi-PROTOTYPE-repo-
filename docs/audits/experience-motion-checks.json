@@ -1,0 +1,29 @@
+[
+  {
+    "engine": "chromium",
+    "reducedMotion": {
+      "animation": "none",
+      "transition": "1e-05s"
+    },
+    "closedSidebarInert": true,
+    "dialogBackCloses": true
+  },
+  {
+    "engine": "firefox",
+    "reducedMotion": {
+      "animation": "none",
+      "transition": "0.00001s"
+    },
+    "closedSidebarInert": true,
+    "dialogBackCloses": true
+  },
+  {
+    "engine": "webkit",
+    "reducedMotion": {
+      "animation": "none",
+      "transition": "0.00001s"
+    },
+    "closedSidebarInert": true,
+    "dialogBackCloses": true
+  }
+]

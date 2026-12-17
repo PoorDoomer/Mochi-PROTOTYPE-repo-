@@ -1,0 +1,167 @@
+import {
+  BookOpen,
+  Bookmark,
+  BookmarkCheck,
+  ChevronLeft,
+  ChevronRight,
+  Clapperboard,
+  Mail,
+  Clock3,
+} from "lucide-react";
+import { useRef } from "react";
+import { useApp } from "../core/Store";
+import { useViewState } from "../core/navigation";
+import { catalog } from "../core/catalog";
+import { delivery } from "../core/originals";
+const stories = [
+  {
+    media: delivery,
+    label: "Mochi Original",
+    detail: "Manga · 2 chapters",
+    icon: Mail,
+    art: "mochi-journey",
+    title: delivery.title,
+    line: "A midnight letter, a missing platform and one tiny postal cat racing the sunrise.",
+  },
+  {
+    media: catalog.find((m) => m.id === "gutenberg:11")!,
+    label: "Book club",
+    detail: "Lewis Carroll",
+    icon: Clock3,
+    art: "rabbit",
+    title: "Alice in Wonderland",
+    line: "A pocket watch, a very late rabbit and a little girl who can’t resist following him.",
+  },
+  {
+    media: null,
+    label: "Open cinema",
+    detail: "Short films",
+    icon: Clapperboard,
+    art: "movietime",
+    title: "Movie night",
+    line: "Grab some popcorn and stream a short film from the Blender Studio collection.",
+  },
+];
+export function Hero() {
+  const app = useApp();
+  const [index, setIndex] = useViewState("spotlight", 0);
+  const { media, label, detail, icon: Icon, art, title, line } = stories[index];
+  const entry = app.entries.find((e) => e.media.id === media?.id);
+  const action = !media
+    ? "Browse films"
+    : entry?.reader || entry?.position
+      ? "Continue"
+      : "Read now";
+  const openFilms =
+    app.online &&
+    app.addons.some((a) => a.id === "org.mochi.open-cinema" && a.enabled);
+  const image =
+    index === 0 && app.prefs.theme === "midnight" ? "mochi-night" : art;
+  const turn = (step: number) =>
+    setIndex((i) => (i + step + stories.length) % stories.length);
+  const start = useRef<[number, number] | null>(null);
+  return (
+    <section
+      aria-roledescription="carousel"
+      aria-label="Featured stories"
+      className={"spotlight " + image}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          turn(e.key === "ArrowLeft" ? -1 : 1);
+        }
+      }}
+      onTouchStart={(e) => {
+        const touch = e.touches[0];
+        start.current =
+          e.touches.length === 1 ? [touch.clientX, touch.clientY] : null;
+      }}
+      onTouchEnd={(e) => {
+        if (!start.current) return;
+        const t = e.changedTouches[0],
+          dx = t.clientX - start.current[0],
+          dy = t.clientY - start.current[1];
+        start.current = null;
+        if (Math.abs(dx) > Math.max(55, Math.abs(dy) * 1.5))
+          turn(dx < 0 ? 1 : -1);
+      }}
+    >
+      <div className="scene" key={image}>
+        <img src={"/assets/" + image + ".webp"} fetchPriority="high" alt="" />
+        {index === 0 && (
+          <div className="petals" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+            <i />
+          </div>
+        )}
+      </div>
+      <div className="story-copy">
+        <div aria-live="polite" aria-atomic="true">
+          <div className="story-label">
+            <span>
+              <Icon size={16} />
+              {!media && !openFilms ? "Spotlight" : label}
+            </span>
+            {!media && !openFilms ? "Movies" : detail}
+          </div>
+          <h2>{title}</h2>
+          <p>
+            {!media && !openFilms
+              ? "Find your next film on the movie shelf, or revisit a favorite from your library."
+              : line}
+          </p>
+        </div>
+        <div className="story-actions">
+          <button
+            className="start-story"
+            aria-label={action + " " + title}
+            onClick={() =>
+              media
+                ? app.resume(media)
+                : app.navigate(
+                    openFilms
+                      ? "/explore?kind=movie&source=org.mochi.open-cinema"
+                      : "/explore?kind=movie",
+                  )
+            }
+          >
+            {media ? <BookOpen size={20} /> : <Clapperboard size={20} />}
+            {action}
+          </button>
+          {media && (
+            <button
+              className="save-story"
+              title={entry ? "View saved title" : "Save to library"}
+              aria-label={(entry ? "View saved " : "Save ") + title}
+              onClick={() => (entry ? app.setSelected(media) : app.add(media))}
+            >
+              {entry ? <BookmarkCheck size={20} /> : <Bookmark size={20} />}
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="story-dots">
+        {stories.map((s, i) => (
+          <button
+            key={s.title}
+            aria-label={"Show " + s.title}
+            aria-current={index === i ? "true" : undefined}
+            onClick={() => setIndex(i)}
+          >
+            <span />
+          </button>
+        ))}
+      </div>
+      <div className="scene-nav">
+        <button aria-label="Previous feature" onClick={() => turn(-1)}>
+          <ChevronLeft />
+        </button>
+        <button aria-label="Next feature" onClick={() => turn(1)}>
+          <ChevronRight />
+        </button>
+      </div>
+    </section>
+  );
+}

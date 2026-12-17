@@ -1,0 +1,272 @@
+import React, { useEffect, lazy, Suspense } from "react";
+import { createRoot } from "react-dom/client";
+import { catalog } from "./core/catalog";
+import { routeInfo } from "./core/routes";
+import { SyncService } from "./core/SyncService";
+import { Store, useApp } from "./core/Store";
+import { Shell } from "./components/Shell";
+import { Home } from "./features/Home";
+const Library = lazy(() =>
+  import("./features/Library").then((m) => ({ default: m.Library })),
+);
+const Discover = lazy(() =>
+  import("./features/Discover").then((m) => ({ default: m.Discover })),
+);
+const Sources = lazy(() =>
+  import("./features/Sources").then((m) => ({ default: m.Sources })),
+);
+const Community = lazy(() =>
+  import("./features/Community").then((m) => ({ default: m.Community })),
+);
+const Appearance = lazy(() =>
+  import("./features/Appearance").then((m) => ({ default: m.Appearance })),
+);
+const Accounts = lazy(() =>
+  import("./features/Accounts").then((m) => ({ default: m.Accounts })),
+);
+const Admin = lazy(() =>
+  import("./features/Admin").then((m) => ({ default: m.Admin })),
+);
+const Details = lazy(() =>
+  import("./features/Details").then((m) => ({ default: m.Details })),
+);
+import { Loading } from "./components/Loading";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+const Guide = lazy(() =>
+  import("./features/Guide").then((m) => ({ default: m.Guide })),
+);
+const Developers = lazy(() =>
+  import("./features/Guide").then((m) => ({ default: m.Developers })),
+);
+const LocalAuth = lazy(() =>
+  import("./features/LocalAuth").then((m) => ({ default: m.LocalAuth })),
+);
+const MangaBrowser = lazy(() =>
+  import("./features/Manga").then((m) => ({ default: m.MangaBrowser })),
+);
+const MangaEditionFinder = lazy(() =>
+  import("./features/MangaEditionFinder").then((m) => ({
+    default: m.MangaEditionFinder,
+  })),
+);
+const MangaTitle = lazy(() =>
+  import("./features/Manga").then((m) => ({ default: m.MangaTitle })),
+);
+const MangaReader = lazy(() =>
+  import("./features/MangaReader").then((m) => ({ default: m.MangaReader })),
+);
+const ReaderPage = lazy(() =>
+  import("./features/Reader").then((m) => ({ default: m.ReaderPage })),
+);
+const Statistics = lazy(() =>
+  import("./features/Statistics").then((m) => ({ default: m.Statistics })),
+);
+const Downloads = lazy(() =>
+  import("./features/Downloads").then((m) => ({ default: m.Downloads })),
+);
+import "./styles.css";
+import "./journeys.css";
+import "./studio.css";
+import "./motion.css";
+const ProviderHub = lazy(() =>
+  import("./features/ProviderHub").then((m) => ({ default: m.ProviderHub })),
+);
+const FederatedSearch = lazy(() =>
+  import("./features/FederatedSearch").then((m) => ({
+    default: m.FederatedSearch,
+  })),
+);
+function App() {
+  const app = useApp();
+  useEffect(() => {
+    document.title = routeInfo(app.path).label + " — Mochi";
+  }, [app.path]);
+  let page;
+  let validPath = app.path;
+  try {
+    decodeURIComponent(app.path);
+  } catch {
+    validPath = "/invalid-link";
+  }
+  const detailRoute = validPath.match(/^\/title\/([^/]+)$/);
+  const readerRoute = validPath.match(
+    /^\/read\/manga\/([^/]+)\/([^/]+)\/([^/]+)$/,
+  );
+  const titleRoute = validPath.match(/^\/manga\/title\/([^/]+)\/([^/]+)$/);
+  const searchRoute = validPath.match(/^\/search\/(.*)$/);
+  const mangaSearch = validPath.match(/^\/manga\/search\/(.*)$/);
+  const sourceRoute = validPath.match(/^\/manga\/source\/([^/]+)$/);
+  const fileReader = validPath.match(/^\/read\/([^/]+)$/);
+  const immersive = !!readerRoute || !!fileReader;
+  switch (validPath) {
+    case "/":
+      page = <Home />;
+      break;
+    case "/library":
+      page = <Library />;
+      break;
+    case "/downloads":
+      page = <Downloads />;
+      break;
+    case "/statistics":
+      page = <Statistics />;
+      break;
+    case "/explore":
+      page = <Discover />;
+      break;
+    case "/workbench":
+      page = <ProviderHub />;
+      break;
+    case "/search":
+      page = <FederatedSearch />;
+      break;
+    case "/sources":
+      page = <Sources />;
+      break;
+    case "/community":
+      page = <Community key={app.communityUser?.id || "guest"} />;
+      break;
+    case "/appearance":
+      page = <Appearance />;
+      break;
+    case "/accounts":
+      page = <Accounts />;
+      break;
+    case "/admin":
+      page = <Admin />;
+      break;
+    case "/guide":
+      page = <Guide />;
+      break;
+    case "/developers":
+    case "/dev":
+      page = <Developers />;
+      break;
+    case "/local-auth":
+      page = <LocalAuth />;
+      break;
+    case "/manga":
+      page = <MangaBrowser />;
+      break;
+    default:
+      if (searchRoute) {
+        page = <FederatedSearch initial={decodeURIComponent(searchRoute[1])} />;
+        break;
+      }
+      if (detailRoute) {
+        const id = decodeURIComponent(detailRoute[1]);
+        const media =
+          app.selected?.id === id
+            ? app.selected
+            : (app.entries.find((e) => e.media.id === id)?.media ??
+              catalog.find((m) => m.id === id));
+        page = media ? (
+          <Details
+            key={id}
+            media={media}
+            onClose={() => app.setSelected(null)}
+          />
+        ) : (
+          <div className="reader-notice">
+            <h2>This edition isn’t saved on this device</h2>
+            <p>Search the catalog to open it again.</p>
+            <button
+              className="button primary"
+              onClick={() => app.navigate("/search")}
+            >
+              Search all sources
+            </button>
+          </div>
+        );
+      } else if (readerRoute)
+        page = (
+          <MangaReader
+            key={app.path}
+            source={readerRoute[1]}
+            id={decodeURIComponent(readerRoute[2])}
+            chapter={decodeURIComponent(readerRoute[3])}
+          />
+        );
+      else if (titleRoute)
+        page = (
+          <MangaTitle
+            key={app.path}
+            source={titleRoute[1]}
+            id={decodeURIComponent(titleRoute[2])}
+          />
+        );
+      else if (sourceRoute)
+        page = <MangaBrowser key={app.path} initialSource={sourceRoute[1]} />;
+      else if (mangaSearch)
+        page = (
+          <MangaEditionFinder
+            key={app.path}
+            title={decodeURIComponent(mangaSearch[1])}
+          />
+        );
+      else if (fileReader)
+        page = (
+          <ReaderPage
+            key={app.path + app.search}
+            id={decodeURIComponent(fileReader[1])}
+          />
+        );
+      else
+        page = (
+          <div className="reader-notice">
+            <h2>This little path is uncharted</h2>
+            <p>Try the navigation to find your way home.</p>
+            <button
+              className="button primary"
+              onClick={() => app.navigate("/")}
+            >
+              Back to home
+            </button>
+          </div>
+        );
+  }
+  return (
+    <>
+      <a
+        className="skip-link"
+        href="#main-content"
+        onClick={(event) => {
+          event.preventDefault();
+          document
+            .getElementById("main-content")
+            ?.focus({ preventScroll: true });
+        }}
+      >
+        Skip to content
+      </a>
+      {immersive ? (
+        <ErrorBoundary key={app.navigationKey}>
+          <Suspense key={app.navigationKey} fallback={<Loading />}>
+            {page}
+          </Suspense>
+        </ErrorBoundary>
+      ) : (
+        <Shell>
+          <ErrorBoundary key={app.navigationKey}>
+            <Suspense key={app.navigationKey} fallback={<Loading />}>
+              {page}
+            </Suspense>
+          </ErrorBoundary>
+        </Shell>
+      )}
+      {immersive && app.notice && (
+        <div className="toast reader-toast" role="status">
+          {app.notice}
+        </div>
+      )}
+    </>
+  );
+}
+createRoot(document.getElementById("root")!).render(
+  <ErrorBoundary>
+    <Store>
+      <SyncService />
+      <App />
+    </Store>
+  </ErrorBoundary>,
+);

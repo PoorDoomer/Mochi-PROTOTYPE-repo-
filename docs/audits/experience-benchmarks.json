@@ -1,0 +1,307 @@
+{
+  "baselineCommit": "ce4ab3e",
+  "browser": "Chromium 156.0.8078.4",
+  "conditions": "7 fresh contexts per phase/width; built static clients on equivalent ephemeral HTTP servers; identical browser fixtures; service workers blocked. Return timing includes browser automation overhead; not user TTI or source latency. No other verification should run concurrently.",
+  "bundles": {
+    "before": {
+      "entrypoint": "/assets/index-DL50K_tT.js",
+      "sha256": "b2d9c9348326f65c69fbe3db85f27c291c2c4fe579c9d7022780591b3d790aa2",
+      "bytes": 281909,
+      "gzip": 87724
+    },
+    "after": {
+      "entrypoint": "/assets/index-DuAoYe5C.js",
+      "sha256": "15552b2373a4d3e81ba81cc331ad6d5b9f44e894456aebbabbf8fb0259ce6e25",
+      "bytes": 289132,
+      "gzip": 90229
+    }
+  },
+  "summary": [
+    {
+      "phase": "before",
+      "width": 390,
+      "p50": 33.61684000000014,
+      "p95": 35.821915999999874,
+      "requests": [2, 2, 2, 2, 2, 2, 2],
+      "scrollRestored": 0
+    },
+    {
+      "phase": "before",
+      "width": 1440,
+      "p50": 17.370904999999766,
+      "p95": 34.17229299999963,
+      "requests": [2, 2, 2, 2, 2, 2, 2],
+      "scrollRestored": 0
+    },
+    {
+      "phase": "after",
+      "width": 390,
+      "p50": 15.251226999997016,
+      "p95": 19.960682000000816,
+      "requests": [1, 1, 1, 1, 1, 1, 1],
+      "scrollRestored": 7
+    },
+    {
+      "phase": "after",
+      "width": 1440,
+      "p50": 16.12196799999947,
+      "p95": 18.83318700000018,
+      "requests": [1, 1, 1, 1, 1, 1, 1],
+      "scrollRestored": 7
+    }
+  ],
+  "samples": [
+    {
+      "phase": "before",
+      "width": 390,
+      "sample": 0,
+      "searchRequests": 2,
+      "returnMs": 21.579788000000008,
+      "beforeScroll": 3993,
+      "afterScroll": 0
+    },
+    {
+      "phase": "before",
+      "width": 390,
+      "sample": 1,
+      "searchRequests": 2,
+      "returnMs": 34.96446100000003,
+      "beforeScroll": 3993,
+      "afterScroll": 0
+    },
+    {
+      "phase": "before",
+      "width": 390,
+      "sample": 2,
+      "searchRequests": 2,
+      "returnMs": 33.61684000000014,
+      "beforeScroll": 3993,
+      "afterScroll": 0
+    },
+    {
+      "phase": "before",
+      "width": 390,
+      "sample": 3,
+      "searchRequests": 2,
+      "returnMs": 30.50415200000043,
+      "beforeScroll": 3993,
+      "afterScroll": 0
+    },
+    {
+      "phase": "before",
+      "width": 390,
+      "sample": 4,
+      "searchRequests": 2,
+      "returnMs": 33.16085800000019,
+      "beforeScroll": 3993,
+      "afterScroll": 0
+    },
+    {
+      "phase": "before",
+      "width": 390,
+      "sample": 5,
+      "searchRequests": 2,
+      "returnMs": 35.821915999999874,
+      "beforeScroll": 3993,
+      "afterScroll": 0
+    },
+    {
+      "phase": "before",
+      "width": 390,
+      "sample": 6,
+      "searchRequests": 2,
+      "returnMs": 34.836441999999806,
+      "beforeScroll": 3993,
+      "afterScroll": 0
+    },
+    {
+      "phase": "before",
+      "width": 1440,
+      "sample": 0,
+      "searchRequests": 2,
+      "returnMs": 18.024370000001,
+      "beforeScroll": 1931,
+      "afterScroll": 0
+    },
+    {
+      "phase": "before",
+      "width": 1440,
+      "sample": 1,
+      "searchRequests": 2,
+      "returnMs": 13.47490099999959,
+      "beforeScroll": 1931,
+      "afterScroll": 32
+    },
+    {
+      "phase": "before",
+      "width": 1440,
+      "sample": 2,
+      "searchRequests": 2,
+      "returnMs": 12.980282999998963,
+      "beforeScroll": 1931,
+      "afterScroll": 0
+    },
+    {
+      "phase": "before",
+      "width": 1440,
+      "sample": 3,
+      "searchRequests": 2,
+      "returnMs": 34.17229299999963,
+      "beforeScroll": 1931,
+      "afterScroll": 0
+    },
+    {
+      "phase": "before",
+      "width": 1440,
+      "sample": 4,
+      "searchRequests": 2,
+      "returnMs": 17.67127100000107,
+      "beforeScroll": 1931,
+      "afterScroll": 0
+    },
+    {
+      "phase": "before",
+      "width": 1440,
+      "sample": 5,
+      "searchRequests": 2,
+      "returnMs": 14.684081000001243,
+      "beforeScroll": 1931,
+      "afterScroll": 32
+    },
+    {
+      "phase": "before",
+      "width": 1440,
+      "sample": 6,
+      "searchRequests": 2,
+      "returnMs": 17.370904999999766,
+      "beforeScroll": 1931,
+      "afterScroll": 0
+    },
+    {
+      "phase": "after",
+      "width": 390,
+      "sample": 0,
+      "searchRequests": 1,
+      "returnMs": 14.995512000001327,
+      "beforeScroll": 3891,
+      "afterScroll": 3891
+    },
+    {
+      "phase": "after",
+      "width": 390,
+      "sample": 1,
+      "searchRequests": 1,
+      "returnMs": 16.070929000001343,
+      "beforeScroll": 3891,
+      "afterScroll": 3891
+    },
+    {
+      "phase": "after",
+      "width": 390,
+      "sample": 2,
+      "searchRequests": 1,
+      "returnMs": 13.319949999997334,
+      "beforeScroll": 3891,
+      "afterScroll": 3891
+    },
+    {
+      "phase": "after",
+      "width": 390,
+      "sample": 3,
+      "searchRequests": 1,
+      "returnMs": 15.251226999997016,
+      "beforeScroll": 3891,
+      "afterScroll": 3891
+    },
+    {
+      "phase": "after",
+      "width": 390,
+      "sample": 4,
+      "searchRequests": 1,
+      "returnMs": 17.662420000000566,
+      "beforeScroll": 3891,
+      "afterScroll": 3891
+    },
+    {
+      "phase": "after",
+      "width": 390,
+      "sample": 5,
+      "searchRequests": 1,
+      "returnMs": 14.563631000000896,
+      "beforeScroll": 3891,
+      "afterScroll": 3891
+    },
+    {
+      "phase": "after",
+      "width": 390,
+      "sample": 6,
+      "searchRequests": 1,
+      "returnMs": 19.960682000000816,
+      "beforeScroll": 3891,
+      "afterScroll": 3891
+    },
+    {
+      "phase": "after",
+      "width": 1440,
+      "sample": 0,
+      "searchRequests": 1,
+      "returnMs": 15.33855400000175,
+      "beforeScroll": 1935,
+      "afterScroll": 1935
+    },
+    {
+      "phase": "after",
+      "width": 1440,
+      "sample": 1,
+      "searchRequests": 1,
+      "returnMs": 15.696255000002566,
+      "beforeScroll": 1935,
+      "afterScroll": 1935
+    },
+    {
+      "phase": "after",
+      "width": 1440,
+      "sample": 2,
+      "searchRequests": 1,
+      "returnMs": 18.83318700000018,
+      "beforeScroll": 1935,
+      "afterScroll": 1935
+    },
+    {
+      "phase": "after",
+      "width": 1440,
+      "sample": 3,
+      "searchRequests": 1,
+      "returnMs": 16.93441900000107,
+      "beforeScroll": 1935,
+      "afterScroll": 1935
+    },
+    {
+      "phase": "after",
+      "width": 1440,
+      "sample": 4,
+      "searchRequests": 1,
+      "returnMs": 16.12196799999947,
+      "beforeScroll": 1935,
+      "afterScroll": 1935
+    },
+    {
+      "phase": "after",
+      "width": 1440,
+      "sample": 5,
+      "searchRequests": 1,
+      "returnMs": 15.262612999998964,
+      "beforeScroll": 1935,
+      "afterScroll": 1935
+    },
+    {
+      "phase": "after",
+      "width": 1440,
+      "sample": 6,
+      "searchRequests": 1,
+      "returnMs": 17.3767540000008,
+      "beforeScroll": 1935,
+      "afterScroll": 1935
+    }
+  ]
+}

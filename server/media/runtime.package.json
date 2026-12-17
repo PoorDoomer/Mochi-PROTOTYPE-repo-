@@ -1,0 +1,10 @@
+{
+  "name": "mochi-media-service",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=24" },
+  "dependencies": { "webtorrent": "3.0.21", "undici": "8.11.2" },
+  "overrides": { "ip": "file:./vendor/ip-compat", "uuid": "^11.1.1" }
+}

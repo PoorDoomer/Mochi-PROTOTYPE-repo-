@@ -1,0 +1,181 @@
+{
+  "measuredAt": "2026-10-11T14:36:52.526Z",
+  "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+  "reportedCores": 3,
+  "baselineCommit": "042e10437fa1680a3df09567f3c2572fb54a7bcd",
+  "limits": "Sequential isolated CPU/serialization benchmarks, two warmups and ten measurements; memory-backed localStorage, not network or disk latency. Ten samples do not establish P99.",
+  "mergeBefore": {
+    "node": "v24.19.0",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "reportedCores": 3,
+    "workload": "Fully overlapping libraries, changed video positions; two warmups, ten measured merges per size",
+    "results": [
+      {
+        "entriesPerDevice": 1000,
+        "samples": [
+          7.601242999999982, 7.776968000000011, 7.831900999999988, 7.935755,
+          8.016632000000016, 8.250587999999993, 8.750292000000002,
+          9.091299000000006, 9.270560000000003, 9.363110000000006
+        ],
+        "p50Ms": 8.016632000000016,
+        "p95Ms": 9.363110000000006
+      },
+      {
+        "entriesPerDevice": 10000,
+        "samples": [
+          423.9526100000003, 424.7264009999999, 428.26438899999994,
+          429.05834799999957, 760.4892150000005, 765.45397, 767.6213800000005,
+          768.0194039999997, 779.7572330000003, 793.7890630000002
+        ],
+        "p50Ms": 760.4892150000005,
+        "p95Ms": 793.7890630000002
+      }
+    ]
+  },
+  "mergeAfter": {
+    "node": "v24.19.0",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "reportedCores": 3,
+    "workload": "Fully overlapping libraries, changed video positions; two warmups, ten measured merges per size",
+    "results": [
+      {
+        "entriesPerDevice": 1000,
+        "samples": [
+          0.7617990000000106, 0.8365620000000007, 1.0159880000000072,
+          1.0475739999999973, 1.1224349999999959, 1.3914569999999884,
+          1.4619739999999979, 1.5365540000000095, 1.5418769999999995,
+          2.116230999999999
+        ],
+        "p50Ms": 1.1224349999999959,
+        "p95Ms": 2.116230999999999
+      },
+      {
+        "entriesPerDevice": 10000,
+        "samples": [
+          7.368547000000007, 7.757105999999993, 8.306238999999977,
+          9.550423999999992, 9.737302999999997, 13.390077999999988,
+          13.41345800000002, 13.552448999999996, 14.437857000000008,
+          16.80327300000002
+        ],
+        "p50Ms": 9.737302999999997,
+        "p95Ms": 16.80327300000002
+      }
+    ]
+  },
+  "queueBefore": {
+    "node": "v24.19.0",
+    "workload": "Queue 1,000 chapters while offline, same metadata, two warmups and ten measured batches; in-memory localStorage isolates serialization from disk",
+    "p50Ms": 542.3665369999999,
+    "p95Ms": 610.3573129999995,
+    "samples": [
+      {
+        "ms": 519.9907599999999,
+        "persistentWrites": 1000,
+        "serializedCharacters": 407593485
+      },
+      {
+        "ms": 519.522594,
+        "persistentWrites": 1000,
+        "serializedCharacters": 407593485
+      },
+      {
+        "ms": 508.36509000000024,
+        "persistentWrites": 1000,
+        "serializedCharacters": 407593485
+      },
+      {
+        "ms": 609.6354429999997,
+        "persistentWrites": 1000,
+        "serializedCharacters": 407593485
+      },
+      {
+        "ms": 573.698003,
+        "persistentWrites": 1000,
+        "serializedCharacters": 407593485
+      },
+      {
+        "ms": 544.2884489999997,
+        "persistentWrites": 1000,
+        "serializedCharacters": 407593485
+      },
+      {
+        "ms": 549.4267389999995,
+        "persistentWrites": 1000,
+        "serializedCharacters": 407593485
+      },
+      {
+        "ms": 536.7351660000004,
+        "persistentWrites": 1000,
+        "serializedCharacters": 407593485
+      },
+      {
+        "ms": 610.3573129999995,
+        "persistentWrites": 1000,
+        "serializedCharacters": 407593485
+      },
+      {
+        "ms": 542.3665369999999,
+        "persistentWrites": 1000,
+        "serializedCharacters": 407593485
+      }
+    ]
+  },
+  "queueAfter": {
+    "node": "v24.19.0",
+    "workload": "Queue 1,000 chapters while offline, same metadata, two warmups and ten measured batches; in-memory localStorage isolates serialization from disk",
+    "p50Ms": 3.255496000000008,
+    "p95Ms": 4.7873850000000004,
+    "samples": [
+      {
+        "ms": 3.255496000000008,
+        "persistentWrites": 1,
+        "serializedCharacters": 814671
+      },
+      {
+        "ms": 4.7873850000000004,
+        "persistentWrites": 1,
+        "serializedCharacters": 814671
+      },
+      {
+        "ms": 3.345039,
+        "persistentWrites": 1,
+        "serializedCharacters": 814671
+      },
+      {
+        "ms": 3.4500389999999896,
+        "persistentWrites": 1,
+        "serializedCharacters": 814671
+      },
+      {
+        "ms": 3.401219999999995,
+        "persistentWrites": 1,
+        "serializedCharacters": 814671
+      },
+      {
+        "ms": 2.9996110000000016,
+        "persistentWrites": 1,
+        "serializedCharacters": 814671
+      },
+      {
+        "ms": 2.874167,
+        "persistentWrites": 1,
+        "serializedCharacters": 814671
+      },
+      {
+        "ms": 3.0229439999999954,
+        "persistentWrites": 1,
+        "serializedCharacters": 814671
+      },
+      {
+        "ms": 2.9135539999999764,
+        "persistentWrites": 1,
+        "serializedCharacters": 814671
+      },
+      {
+        "ms": 3.4357720000000143,
+        "persistentWrites": 1,
+        "serializedCharacters": 814671
+      }
+    ]
+  }
+}

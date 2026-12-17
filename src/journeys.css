@@ -1,0 +1,750 @@
+/* Discovery and reading share the selected theme, type scale and motion settings. */
+:root {
+  --story-ink: color-mix(in srgb, var(--accent-dark), var(--text) 46%);
+}
+.discover-search input {
+  font: inherit;
+  font-size: 1rem;
+  min-width: 0;
+  color: var(--text);
+}
+.discover-search:focus-within {
+  outline: 3px solid var(--accent-dark);
+  outline-offset: 2px;
+}
+.comment-avatar {
+  display: grid;
+  place-items: center;
+  background: #fbe0ec;
+  color: #8e436d;
+  width: 40px;
+  height: 40px;
+  border-radius: 45% 55% 55% 45%;
+}
+.media-grid .media-card .card-title {
+  font-size: 0.98rem;
+  line-height: 1.35;
+}
+.media-card .card-creator,
+.media-card .progress-caption {
+  font-size: 0.81rem;
+}
+.media-card .card-creator {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.media-card .button.card-resume {
+  display: flex;
+  white-space: normal;
+  line-height: 1.2;
+  min-height: 44px;
+  padding: 8px 5px;
+  gap: 6px;
+  background: var(--tint);
+  color: var(--story-ink);
+  font-size: 0.9rem;
+}
+.media-card .button.card-resume:hover {
+  border-color: var(--accent);
+}
+.media-card .score {
+  font-size: 0.75rem;
+}
+.category-tabs button,
+.library-tabs button,
+.discover-search .button,
+.discover-search select,
+.shelf-options button,
+.search-feedback summary,
+.edition-result summary {
+  min-height: 44px;
+  font-size: 0.9rem;
+}
+.category-tabs button.active,
+.category-tabs button[aria-pressed="true"],
+.stream-filters button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--story-ink);
+  border-color: var(--accent);
+}
+.shelf-options,
+.search-feedback,
+.edition-choice,
+.edition-actions,
+.stream-filters,
+.book-jump {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.shelf-options,
+.search-feedback,
+.edition-choice {
+  justify-content: space-between;
+}
+.shelf-options,
+.search-feedback {
+  margin: 8px 0 16px;
+}
+.shelf-options h2,
+.stream-list .shelf-options h2 {
+  margin: 0;
+}
+.search-feedback,
+.stream-list .shelf-options span {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.search-feedback details[open] {
+  flex-basis: 100%;
+}
+.search-feedback summary,
+.edition-result summary {
+  font-weight: 700;
+  color: var(--story-ink);
+  gap: 6px;
+}
+.search-feedback summary::before,
+.edition-result summary::before {
+  content: "+";
+}
+.search-feedback details[open] summary::before,
+.edition-result details[open] summary::before {
+  content: "−";
+}
+.discover-search {
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow);
+}
+.discover-search input {
+  flex: 1 1 160px;
+  min-height: 44px;
+}
+.discover-search select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.edition-groups {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.edition-result {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.edition-result h3 {
+  font-size: 1.15rem;
+  line-height: 1.35;
+  margin-bottom: 6px;
+}
+.edition-choice {
+  font-size: 0.92rem;
+}
+.edition-choice p {
+  color: var(--muted);
+  line-height: 1.6;
+  margin: 3px 0;
+}
+.edition-result details .edition-choice {
+  padding-block: 14px;
+  border-top: 1px solid var(--line);
+}
+.edition-actions .button,
+.stream .button,
+.stream-filters .button,
+.manga-title .button,
+.media-comments .button,
+.file-reader .reader-footer .button {
+  font-size: 0.9rem;
+  min-height: 44px;
+  white-space: normal;
+}
+.manga-title .row,
+.chapter-heading,
+.media-comments .row {
+  flex-wrap: wrap;
+}
+.manga-title .description {
+  max-height: 7.5em;
+  overflow: auto;
+  line-height: 1.5;
+  max-width: 68ch;
+}
+.manga-title .button[hidden],
+.chapter-heading .button[hidden] {
+  display: none;
+}
+.manga-title .eyebrow,
+.chapter-row small,
+.reader-title span {
+  font-size: 0.82rem;
+}
+.manga-reader .chapter-end h2 {
+  margin-block: 10px 18px;
+}
+.book-jump {
+  margin: 12px auto;
+  width: min(100%, 780px);
+  justify-content: center;
+  font-weight: 700;
+}
+.book-jump select {
+  max-width: 75%;
+  min-height: 44px;
+}
+.file-reader .text-reader {
+  padding: clamp(18px, 4vw, 48px);
+  min-height: 42dvh;
+  max-height: 68dvh;
+  scrollbar-gutter: stable;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+.file-reader.chrome-hidden .text-reader {
+  max-height: 100dvh;
+  border: 0;
+}
+.file-reader .reader-footer {
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+}
+.media-comments {
+  border-radius: var(--radius-panel);
+  padding: clamp(12px, 2vw, 20px);
+  box-shadow: var(--shadow);
+}
+.comments-heading {
+  font-size: 1rem;
+}
+.comments-heading svg {
+  color: var(--story-ink);
+  flex: none;
+}
+.comments-heading svg:last-child {
+  margin-left: auto;
+  transition: transform var(--motion-fast) var(--ease-ui);
+}
+.comments-heading[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.comments-heading small,
+.media-comments .quiet-note,
+.media-comments .comment-identity {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+.media-comments .room-tabs {
+  margin: 12px 0 0;
+  border: 0;
+  padding: 0;
+}
+.media-comments .media-comment {
+  padding: 14px 0;
+  font-size: 1rem;
+  line-height: 1.55;
+}
+.media-comment p {
+  margin: 8px 0 0;
+}
+.media-comment time {
+  margin-left: auto;
+  font-size: 0.8rem;
+}
+.comment-avatar {
+  width: 32px;
+  height: 32px;
+  font-weight: 800;
+}
+.media-comments form {
+  background: var(--bg);
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  margin-block: 12px;
+}
+.media-comments textarea {
+  font-size: 1rem;
+  margin-top: 6px;
+  min-height: 88px;
+}
+.media-comments .checkbox-label {
+  min-height: 44px;
+  margin-right: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.stream-filters {
+  margin-bottom: 12px;
+}
+.stream-filters input {
+  flex: 1 1 180px;
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+}
+.stream-list {
+  padding: clamp(12px, 2vw, 24px);
+}
+.stream-list .stream {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  padding: 16px;
+  gap: 14px;
+  margin-bottom: 12px;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.stream-list .stream > div:first-child {
+  min-width: 0;
+}
+.stream-list .stream small {
+  display: block;
+  color: var(--story-ink);
+  margin-top: 4px;
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+.stream-list .stream p {
+  margin-top: 7px;
+  line-height: 1.5;
+  font-size: 0.9rem;
+  white-space: pre-line;
+}
+.stream-list .stream-actions {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduced"])
+    :is(
+      .comments-content,
+      .manga-settings,
+      .edition-result,
+      .stream-list .stream
+    ) {
+    animation: story-open var(--motion-normal) var(--ease-ui);
+  }
+  @keyframes story-open {
+    from {
+      opacity: 0.4;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+@media (max-width: 720px) {
+  .discover-search select {
+    max-width: 100%;
+    flex: 1 1 140px;
+  }
+  .edition-result {
+    grid-template-columns: 58px minmax(0, 1fr);
+    gap: 12px;
+    padding: 12px;
+  }
+  .edition-actions {
+    gap: 6px;
+  }
+  .edition-actions .button {
+    padding: 8px 10px;
+    font-size: 0.875rem;
+  }
+  .search-kinds {
+    flex-wrap: wrap;
+  }
+  .media-card .score {
+    font-size: 0.7rem;
+  }
+  .media-grid .media-card .card-title {
+    font-size: 0.93rem;
+  }
+  .stream-list .stream {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .stream-list .stream .button {
+    width: 100%;
+  }
+}
+@media (max-width: 420px) {
+  .media-grid .media-card .card-resume {
+    font-size: 0.83rem;
+  }
+  .media-grid .media-card .card-resume svg {
+    display: none;
+  }
+  .shelf-options,
+  .search-feedback {
+    gap: 4px;
+  }
+  .discover-search .button {
+    flex: 1 1 auto;
+  }
+  .discover-search select {
+    flex-basis: 100%;
+  }
+}
+
+/* A single reading room across the sunlit and midnight palettes. */
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduced"]) .title-page {
+    animation: story-open var(--motion-context) var(--ease-ui);
+  }
+}
+.sidebar {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.jump-palette {
+  display: grid;
+  gap: 4px;
+}
+.jump-palette form,
+.book-tools,
+.book-tools form,
+.episode-bar,
+.stream-facts,
+.comment-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.jump-palette form {
+  margin-bottom: 12px;
+}
+.jump-palette input,
+.book-tools input {
+  flex: 1 1 145px;
+  min-width: 0;
+  font-size: 1rem;
+  min-height: 44px;
+}
+.jump-palette > button,
+.related-title {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  color: var(--text);
+  border-radius: var(--radius-control);
+  gap: 12px;
+  padding: 12px;
+  background: transparent;
+  border: none;
+  overflow-wrap: anywhere;
+}
+.jump-palette > button:hover,
+.related-title:hover {
+  background: var(--hero);
+}
+.jump-palette > button svg {
+  flex: none;
+  color: var(--story-ink);
+}
+.title-page {
+  max-width: 1100px;
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+}
+.title-return {
+  min-height: 44px;
+  margin-bottom: 8px;
+}
+.title-page .detail-content,
+.community-connection,
+.similar-titles {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  margin-bottom: 22px;
+}
+.title-page .detail-cover {
+  align-self: start;
+}
+.title-page .description {
+  font-size: 1rem;
+  line-height: 1.7;
+  max-width: 70ch;
+}
+.title-page .source-pill,
+.title-page .detail-creator,
+.title-page .tags span,
+.title-page .button,
+.addon-check {
+  font-size: 0.9rem;
+}
+.title-page .button,
+.stream-filters select,
+.stream-facts + details summary,
+.book-tools .button,
+.episode-bar .button,
+.source-timing summary,
+.addon-check button {
+  min-height: 44px;
+}
+.title-page .media-comments {
+  max-width: none;
+  width: 100%;
+  margin: 22px 0;
+}
+.similar-titles,
+.community-connection {
+  padding: clamp(14px, 2vw, 24px);
+}
+.similar-titles > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 8px;
+}
+.similar-titles h2 {
+  font-size: 1.15rem;
+  margin-bottom: 10px;
+}
+.related-title .cover {
+  width: 58px;
+  aspect-ratio: 2/3;
+  flex: none;
+}
+.related-title small {
+  display: block;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.book-tools,
+.episode-bar {
+  margin: 12px auto;
+  max-width: 100%;
+  padding: 8px 0;
+}
+.book-tools form {
+  flex: 1;
+  flex-wrap: nowrap;
+  min-width: min(220px, 100%);
+}
+.book-tools span,
+.source-timing,
+.addon-check span,
+.community-connection p {
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+.community-connection p {
+  margin: 8px 0 12px;
+}
+.community-connection > .text-link {
+  display: block;
+  margin-top: 14px;
+}
+.episode-bar .field-label {
+  min-width: 0;
+  flex: 1 1 280px;
+}
+.episode-bar select,
+.stream-filters select {
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.episode-bar select {
+  width: 100%;
+  min-height: 46px;
+  font-size: 1rem;
+}
+.episode-bar {
+  align-items: flex-end;
+}
+.stream-filters label {
+  font-size: 0.925rem;
+  min-width: 0;
+}
+.stream-facts {
+  margin: 10px 0;
+}
+.stream-facts span {
+  background: var(--hero);
+  color: var(--story-ink);
+  border-radius: 12px;
+  padding: 5px 10px;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.stream-facts + details summary,
+.source-timing summary {
+  font-size: 0.9rem;
+  cursor: pointer;
+  line-height: 1.45;
+  color: var(--muted);
+  padding: 9px 0;
+}
+.stream-facts + details:not([open]) summary {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.source-timing {
+  margin-bottom: 12px;
+}
+.source-timing[open] {
+  background: var(--bg);
+  padding: 8px 14px 14px;
+  border-radius: var(--radius-control);
+}
+.page-map summary {
+  min-height: 44px;
+  cursor: pointer;
+  padding: 10px 0;
+}
+.page-map > div {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
+  max-height: 230px;
+  overflow: auto;
+}
+.page-map button {
+  min-height: 44px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  padding: 4px;
+}
+.page-map img {
+  width: 100%;
+  aspect-ratio: 2/3;
+  object-fit: contain;
+  display: block;
+}
+.page-map button[aria-current] {
+  background: var(--hero);
+  border-color: var(--accent-dark);
+}
+.chapter-heading {
+  flex-wrap: wrap;
+}
+.pocket-nav {
+  display: none;
+}
+@media (max-width: 760px) {
+  .main-shell {
+    padding-bottom: calc(74px + env(safe-area-inset-bottom));
+  }
+  .pocket-nav {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 23;
+    background: var(--surface);
+    box-shadow: 0 -6px 28px #3212360a;
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+  }
+  .pocket-nav a {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 54px;
+    font-size: 0.775rem;
+    font-weight: 650;
+    text-decoration: none;
+    color: var(--muted);
+    border-radius: 16px;
+  }
+  .pocket-nav [aria-current] {
+    background: var(--hero);
+    color: var(--story-ink);
+  }
+  .toast:not(.reader-toast) {
+    bottom: calc(85px + env(safe-area-inset-bottom));
+  }
+  .title-page .detail-content {
+    padding: 18px;
+    gap: 14px;
+  }
+  .title-page .detail-info {
+    min-width: 0;
+  }
+  .title-page .detail-info h1 {
+    font-size: 1.55rem;
+  }
+  .title-page .detail-actions {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .title-page .detail-actions > .primary {
+    flex-basis: 100%;
+  }
+  .episode-bar .button {
+    flex: auto;
+  }
+  .stream-facts + details:not([open]) summary {
+    white-space: normal;
+  }
+  .stream-list .stream > div:first-child {
+    width: 100%;
+  }
+  .book-tools input,
+  .stream-filters input,
+  .stream-filters select,
+  .book-jump select,
+  .media-comments textarea {
+    font-size: 1rem;
+  }
+}
+@media (max-width: 430px) {
+  .title-page .detail-content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .title-page .detail-cover {
+    max-width: 146px;
+    justify-self: center;
+  }
+}
+.comment-tools button {
+  min-height: 44px;
+  font-size: 0.88rem;
+}
+.comment-tools {
+  gap: 12px;
+  margin-top: 6px;
+}
+.comment-tools input {
+  font: inherit;
+  min-height: 44px;
+  flex: 1;
+  min-width: min(150px, 100%);
+}
+.media-comment p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.comments-content textarea {
+  font-size: 1rem;
+}
+.comments-content form {
+  scroll-margin-top: 86px;
+}

@@ -1,0 +1,266 @@
+import { actionLabel } from "../core/journeys";
+import { useRef, useState } from "react";
+import { coverCandidates } from "../core/covers";
+import { apiOrigin } from "../core/platform";
+import {
+  X,
+  Star,
+  ArrowUpRight,
+  Bookmark,
+  Play,
+  BookOpen,
+  FileText,
+  Download,
+} from "lucide-react";
+import { useModalHistory } from "../core/navigation";
+import { useFocusScope } from "../core/focus";
+import type { Media, Entry } from "../core/types";
+import { useApp } from "../core/Store";
+import { Mascot } from "./Mascot";
+export function Modal({
+  title,
+  children,
+  onClose,
+  wide = false,
+}: {
+  title: string;
+  children: React.ReactNode;
+  onClose: () => void;
+  wide?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useFocusScope(ref, true, onClose);
+  useModalHistory(onClose);
+  return (
+    <div
+      className="overlay"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={ref}
+        tabIndex={-1}
+        className={"modal " + (wide ? "wide" : "")}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+      >
+        <header className="modal-head">
+          <h2>{title}</h2>
+          <button
+            className="icon-button"
+            aria-label="Close dialog"
+            onClick={onClose}
+          >
+            <X size={20} />
+          </button>
+        </header>
+        {children}
+      </div>
+    </div>
+  );
+}
+export function Cover({ media }: { media: Media }) {
+  return <CoverArt key={media.id + "@" + media.cover} media={media} />;
+}
+
+function CoverArt({ media }: { media: Media }) {
+  const [attempt, setAttempt] = useState(0);
+  const [urls] = useState(() => coverCandidates(media.cover, apiOrigin));
+  const src = urls[attempt];
+  return (
+    <div className={"cover fallback " + media.kind}>
+      {src ? (
+        <img
+          key={src}
+          className="cover-art"
+          referrerPolicy="no-referrer"
+          src={src}
+          alt={media.title + " cover"}
+          loading="lazy"
+          decoding="async"
+          onLoad={(e) => {
+            e.currentTarget.dataset.ready = "true";
+          }}
+          onError={() => setAttempt(attempt + 1)}
+        />
+      ) : (
+        <div
+          className="cover-missing"
+          role="img"
+          aria-label={"No cover available for " + media.title}
+        >
+          <FormatStamp kind={media.kind} />
+          <span>{media.title}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+export const kindLabels = {
+  anime: "Anime",
+  manga: "Manga",
+  book: "Books",
+  movie: "Movies",
+  paper: "Research",
+  series: "Series",
+};
+export function FormatStamp({ kind }: { kind: string }) {
+  const slot = ["manga", "book", "movie", "series", "anime", "paper"].indexOf(
+    kind,
+  );
+  return slot < 0 ? null : (
+    <img
+      className="stamp"
+      src={"/assets/mochi-stamps-" + slot + ".webp"}
+      width={32}
+      height={32}
+      alt=""
+    />
+  );
+}
+export function MediaCard({
+  media,
+  entry,
+  onOpen,
+  onAdd,
+}: {
+  media: Media;
+  entry?: Entry;
+  onOpen: (m: Media) => void;
+  onAdd?: (m: Media) => void;
+}) {
+  const app = useApp();
+  const action = actionLabel(media, entry);
+  const percent =
+    entry && media.total > 0
+      ? Math.max(0, Math.min(100, (entry.progress / media.total) * 100))
+      : 0;
+  return (
+    <article className="media-card">
+      <button
+        className="cover-button"
+        data-title-id={media.id}
+        onClick={() => onOpen(media)}
+        aria-label={"Open " + media.title}
+      >
+        <Cover media={media} />
+        {media.score && (
+          <span className="score">
+            <Star size={11} fill="currentColor" />
+            {media.score}
+          </span>
+        )}
+
+        {entry?.offline && (
+          <span className="offline-cover">
+            <Download size={13} />
+          </span>
+        )}
+      </button>
+      <div className="card-title-row">
+        <button
+          className="text-button card-title"
+          title={media.title}
+          onClick={() => onOpen(media)}
+        >
+          {media.title}
+        </button>
+        {onAdd && (
+          <button
+            className={"icon-button add-bookmark " + (entry ? "saved" : "")}
+            onClick={() => (entry ? onOpen(media) : onAdd(media))}
+            aria-label={(entry ? "Saved " : "Save ") + media.title}
+          >
+            <Bookmark size={16} fill={entry ? "currentColor" : "none"} />
+          </button>
+        )}
+      </div>
+      <p className="card-creator">
+        {kindLabels[media.kind]} · {media.creator}
+      </p>
+      <button
+        className="button card-resume"
+        aria-label={action + " " + media.title}
+        onClick={() => app.resume(media)}
+      >
+        {["movie", "series", "anime"].includes(media.kind) ? (
+          <Play size={15} />
+        ) : (
+          <BookOpen size={15} />
+        )}
+        {action}
+      </button>
+      {entry ? (
+        <>
+          <div className="progress-track">
+            <span
+              style={{
+                width: percent + "%",
+              }}
+            />
+          </div>
+          <div className="progress-caption">
+            <span>
+              {media.unit === "%"
+                ? "Read"
+                : entry.progress + " / " + media.total + " " + media.unit}
+            </span>
+            <span>{Math.round(percent)}%</span>
+          </div>
+        </>
+      ) : null}
+    </article>
+  );
+}
+export function Empty({
+  icon: Icon = BookOpen,
+  title,
+  body,
+  children,
+}: {
+  icon?: typeof BookOpen;
+  title: string;
+  body: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="empty">
+      <div className="empty-illustration" aria-hidden="true">
+        <Mascot />
+      </div>
+      <div className="empty-icon">
+        <Icon size={30} />
+      </div>
+      <h3>{title}</h3>
+      <p>{body}</p>
+      {children}
+    </div>
+  );
+}
+export function SignIn({
+  message = "Sign in to join the conversation.",
+}: {
+  message?: string;
+}) {
+  return (
+    <div className="signin-note">
+      <span>♡</span>
+      <div>
+        <strong>A little hello goes a long way</strong>
+        <p>{message} Your library is always yours, account or not.</p>
+      </div>
+      <a
+        className="button primary"
+        href={
+          "/signin-with-chatgpt?return_to=" +
+          encodeURIComponent(location.pathname + location.search)
+        }
+        target="_top"
+      >
+        Sign in <ArrowUpRight size={16} />
+      </a>
+    </div>
+  );
+}

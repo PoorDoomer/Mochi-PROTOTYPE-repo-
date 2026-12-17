@@ -1,0 +1,1149 @@
+import { memo, useCallback, useEffect, useRef, useState, useMemo } from "react";
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Maximize,
+  Settings2,
+  ScrollText,
+  X,
+  BookOpen,
+  Check,
+} from "lucide-react";
+import { pageAnchor } from "../core/journeys";
+import { useApp } from "../core/Store";
+import { MediaComments } from "../components/MediaComments";
+import { chapterScope } from "../../shared/media-identity";
+import { Mascot } from "../components/Mascot";
+import { Loading } from "../components/Loading";
+import { getFile } from "../core/storage";
+import {
+  mangaApi,
+  mangaDetails,
+  chapterWindow,
+  differentChapter,
+  mangaPath,
+  chapterPath,
+  pageProxy,
+  chapterKey,
+  cachedJson,
+  downloadChapter,
+  readPosition,
+  savePosition,
+  type MangaPage,
+  type DownloadedChapter,
+  type Chapter,
+} from "../providers/manga";
+import type { Media } from "../core/types";
+import { ZoomSurface } from "../components/ZoomSurface";
+import { useReadingSession } from "../core/reading";
+type ReaderPrefs = {
+  autoLayout?: boolean;
+  spread?: boolean;
+  mode: "paged" | "vertical" | "webtoon";
+  direction: "rtl" | "ltr";
+  fit: "height" | "width";
+  quality: "saver" | "original";
+  background: "ink" | "paper";
+  width: number;
+};
+const defaultPrefs: ReaderPrefs = {
+  mode: "paged",
+  direction: "rtl",
+  fit: "height",
+  quality: "saver",
+  background: "ink",
+  width: 900,
+};
+function loadPrefs(): ReaderPrefs {
+  try {
+    const p = JSON.parse(localStorage.getItem("mochi.manga.reader") || "{}");
+    return {
+      spread: p.spread === true,
+      autoLayout: p.autoLayout === true || !p.mode,
+      mode:
+        p.mode === "webtoon"
+          ? "webtoon"
+          : p.mode === "vertical"
+            ? "vertical"
+            : "paged",
+      direction: p.direction === "ltr" ? "ltr" : "rtl",
+      fit: p.fit === "width" ? "width" : "height",
+      quality: p.quality === "original" ? "original" : "saver",
+      background: p.background === "paper" ? "paper" : "ink",
+      width: Number.isFinite(p.width)
+        ? Math.max(400, Math.min(1400, p.width))
+        : 900,
+    };
+  } catch {
+    return defaultPrefs;
+  }
+}
+
+const PageImage = memo(function PageImage({
+  url,
+  index,
+  active,
+  aspect,
+}: {
+  url: string;
+  index: number;
+  active: boolean;
+  aspect?: number;
+}) {
+  // Callers key this state by resource URL. A passive reset could overwrite
+  // a cached image's load event; retries reset before replacing the image.
+  const [state, setState] = useState<"loading" | "ready" | "error">("loading"),
+    [attempt, setAttempt] = useState(0),
+    [ratio, setRatio] = useState(aspect || 0.7);
+  return (
+    <figure
+      className="manga-page"
+      data-page={index}
+      style={{ aspectRatio: ratio }}
+    >
+      {active && (
+        <>
+          <img
+            key={attempt}
+            src={
+              url +
+              (attempt && !url.startsWith("blob:")
+                ? (url.includes("?") ? "&" : "?") + "retry=" + attempt
+                : "")
+            }
+            alt={"Manga page " + (index + 1)}
+            decoding="async"
+            fetchPriority="high"
+            onLoad={(e) => {
+              const image = e.currentTarget;
+              setRatio(image.naturalWidth / image.naturalHeight);
+              // A successful load already gives the browser a renderable image.
+              // Some engines reject a second decode() after a cached retry.
+              setState(image.naturalWidth > 0 ? "ready" : "error");
+            }}
+            onError={() => setState("error")}
+          />
+          {state === "loading" && (
+            <div className="page-placeholder" role="status">
+              <span className="page-mascot" aria-hidden="true">
+                <Mascot />
+              </span>
+              <span>Preparing page {index + 1}…</span>
+            </div>
+          )}
+          {state === "error" && (
+            <div className="page-placeholder" role="alert">
+              <BookOpen size={30} />
+              <strong>Page {index + 1} couldn’t load</strong>
+              <p>The source may be unavailable.</p>
+              <button
+                className="button"
+                onClick={() => {
+                  setState("loading");
+                  setAttempt((v) => v + 1);
+                }}
+              >
+                Retry page {index + 1}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </figure>
+  );
+});
+
+export function MangaReader({
+  source,
+  id,
+  chapter,
+}: {
+  source: string;
+  id: string;
+  chapter: string;
+}) {
+  const app = useApp();
+  const [prefs, setPrefs] = useState(loadPrefs),
+    [settings, setSettings] = useState(false),
+    [chrome, setChrome] = useState(true),
+    [cleanMode, setCleanMode] = useState(false),
+    [media, setMedia] = useState<Media>(),
+    [chapters, setChapters] = useState<Chapter[]>([]),
+    [pages, setPages] = useState<MangaPage[]>([]),
+    [urls, setUrls] = useState<string[]>([]),
+    [position, setPage] = useState(() => readPosition(source, chapter)),
+    [loading, setLoading] = useState(true),
+    [error, setError] = useState(""),
+    [retry, setRetry] = useState(0),
+    [saved, setSaved] = useState(false),
+    [downloaded, setDownloaded] = useState(0),
+    [downloading, setDownloading] = useState(false);
+  const automaticLayout = useRef(prefs.autoLayout);
+  automaticLayout.current = prefs.autoLayout;
+  const [nextSaved, setNextSaved] = useState(false);
+  const [zoom, setZoom] = useState(1),
+    [wide, setWide] = useState(() => matchMedia("(min-width:700px)").matches);
+  const step = prefs.spread && wide && prefs.mode === "paged" ? 2 : 1;
+  const page = pageAnchor(position, pages.length, step);
+  const end = page + step >= pages.length;
+  const lastVisible = useRef(0);
+  if (pages.length) lastVisible.current = page + step;
+  useReadingSession(!loading && pages.length ? media : undefined);
+  useEffect(() => {
+    const m = matchMedia("(min-width:700px)"),
+      f = () => setWide(m.matches);
+    m.addEventListener("change", f);
+    return () => m.removeEventListener("change", f);
+  }, []);
+  useEffect(() => {
+    const changed = () => {
+      if (!document.fullscreenElement) {
+        setChrome(true);
+        setCleanMode(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", changed);
+    return () => document.removeEventListener("fullscreenchange", changed);
+  }, []);
+  const abortDownload = useRef<AbortController | null>(null),
+    pageRef = useRef(page),
+    mediaRef = useRef(media),
+    resume = useRef(false),
+    jumpTarget = useRef<number | null>(null),
+    reader = useRef<HTMLElement>(null);
+  if (pages.length) pageRef.current = page;
+  mediaRef.current = media;
+  useEffect(() => {
+    try {
+      localStorage.setItem("mochi.manga.reader", JSON.stringify(prefs));
+    } catch {}
+  }, [prefs]);
+  useEffect(() => {
+    const c = new AbortController();
+    mangaDetails(source, id, c.signal)
+      .then((m) => {
+        if (c.signal.aborted) return;
+        setMedia(m);
+        if (automaticLayout.current)
+          setPrefs((p) => ({
+            ...p,
+            mode: m.format === "manhwa" ? "webtoon" : "paged",
+            direction: m.format === "manhwa" ? "ltr" : "rtl",
+            fit: m.format === "manhwa" ? "width" : "height",
+          }));
+      })
+      .catch(() => {});
+    chapterWindow(source, id, chapter, c.signal)
+      .then((d) => {
+        if (!c.signal.aborted) setChapters(d.chapters);
+      })
+      .catch(() => {});
+    return () => c.abort();
+  }, [source, id]);
+  useEffect(() => {
+    const c = new AbortController();
+    let created: string[] = [];
+    setLoading(true);
+    setError("");
+    setPages([]);
+    setUrls([]);
+    resume.current = false;
+    jumpTarget.current = null;
+    async function load() {
+      try {
+        const offline =
+          source === "mochi"
+            ? undefined
+            : await cachedJson<DownloadedChapter>(
+                chapterKey(source, chapter),
+              ).catch(() => undefined);
+        if (offline) {
+          const blobs = await Promise.all(
+            offline.pages.map((_, i) =>
+              getFile(chapterKey(source, chapter) + ":" + i),
+            ),
+          );
+          if (blobs.length && blobs.every(Boolean)) {
+            created = blobs.map((b) => URL.createObjectURL(b!));
+            if (c.signal.aborted) {
+              created.forEach((u) => URL.revokeObjectURL(u));
+              return;
+            }
+            setPages(offline.pages);
+            setUrls(created);
+            setSaved(true);
+            setPage(
+              Math.min(readPosition(source, chapter), created.length - 1),
+            );
+            return;
+          }
+        }
+        if (!navigator.onLine && source !== "mochi")
+          throw new Error(
+            "This chapter isn’t downloaded on this device. Open a saved chapter from its chapter list.",
+          );
+        const d = await mangaApi<{ pages: MangaPage[] }>(
+          source,
+          "pages",
+          {
+            id: chapter,
+            quality: prefs.quality === "original" ? "original" : "saver",
+          },
+          c.signal,
+        );
+        if (!d.pages.length)
+          throw new Error(
+            "This edition has no readable pages. Choose another chapter or source.",
+          );
+        if (c.signal.aborted) return;
+        setPages(d.pages);
+        setUrls(d.pages.map((p) => pageProxy(p.url, source)));
+        setSaved(source === "mochi");
+        setPage(Math.min(readPosition(source, chapter), d.pages.length - 1));
+      } catch (e) {
+        if (!c.signal.aborted) setError((e as Error).message);
+      } finally {
+        if (!c.signal.aborted) setLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      c.abort();
+      created.forEach((u) => URL.revokeObjectURL(u));
+      abortDownload.current?.abort();
+    };
+  }, [source, chapter, prefs.quality, retry]);
+  useEffect(() => {
+    if (loading || !pages.length) return;
+    savePosition(source, chapter, page);
+  }, [page, source, chapter, pages.length, loading]);
+  // Deep links also need a library entry, but only once the chapter exists.
+  useEffect(() => {
+    if (
+      !loading &&
+      pages.length &&
+      media &&
+      !app.entries.some((e) => e.media.id === media.id)
+    ) {
+      app.add(media);
+      app.toast("");
+    }
+  }, [loading, pages.length, media?.id]);
+  // Write library progress at navigation, not at every image intersection.
+  useEffect(
+    () => () => {
+      const m = mediaRef.current;
+      if (m && pages.length)
+        app.update(m.id, {
+          progress: Math.round(
+            (Math.min(pages.length, lastVisible.current) / pages.length) *
+              m.total,
+          ),
+          shelf: "In progress",
+          reader: {
+            source,
+            mangaId: id,
+            chapterId: chapter,
+            page: pageRef.current,
+          },
+        });
+    },
+    [chapter, pages.length],
+  );
+  useEffect(() => {
+    if (prefs.mode === "paged" || loading || !reader.current) return;
+    // One observer owns the reading anchor. Independent page callbacks can
+    // arrive out of order after a jump or image resize and undo progress.
+    const visible = new Set<HTMLElement>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) visible.add(entry.target as HTMLElement);
+          else visible.delete(entry.target as HTMLElement);
+        }
+        if (!resume.current || jumpTarget.current !== null) return;
+        const anchor = innerHeight * 0.2;
+        let selected: HTMLElement | undefined,
+          distance = Infinity;
+        for (const element of visible) {
+          const rect = element.getBoundingClientRect();
+          const gap =
+            rect.top > anchor
+              ? rect.top - anchor
+              : rect.bottom < anchor
+                ? anchor - rect.bottom
+                : 0;
+          if (gap < distance) {
+            selected = element;
+            distance = gap;
+          }
+        }
+        if (selected) setPage(Number(selected.dataset.page));
+      },
+      { rootMargin: "-15% 0px -60% 0px", threshold: 0 },
+    );
+    reader.current
+      .querySelectorAll(".manga-page")
+      .forEach((element) => observer.observe(element));
+    return () => observer.disconnect();
+  }, [prefs.mode, loading, urls.length]);
+  const scrollPage = useCallback((target: number) => {
+    jumpTarget.current = target;
+    requestAnimationFrame(() => {
+      if (jumpTarget.current !== target) return;
+      reader.current
+        ?.querySelector('[data-page="' + target + '"]')
+        ?.scrollIntoView({ block: "start" });
+    });
+  }, []);
+  const move = useCallback(
+    (delta: number) => {
+      if (loading || !pages.length) return;
+      const target = pageAnchor(
+        pageRef.current + delta * step,
+        pages.length,
+        step,
+      );
+      pageRef.current = target;
+      setPage(target);
+      if (prefs.mode !== "paged") scrollPage(target);
+    },
+    [pages.length, prefs.mode, step, app.prefs.reducedMotion, loading],
+  );
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSettings(false);
+        setChrome(true);
+        setCleanMode(false);
+        reader.current
+          ?.querySelector<HTMLButtonElement>('[aria-label="Reader settings"]')
+          ?.focus();
+        return;
+      }
+      if (
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        (e.target instanceof HTMLElement &&
+          e.target.closest("input,select,textarea,button"))
+      )
+        return;
+      let d = 0;
+      if (e.key === "ArrowLeft") d = prefs.direction === "rtl" ? 1 : -1;
+      if (e.key === "ArrowRight") d = prefs.direction === "rtl" ? -1 : 1;
+      if (e.key === "ArrowDown" || e.key === "PageDown" || e.key === " ") d = 1;
+      if (e.key === "ArrowUp" || e.key === "PageUp") d = -1;
+      if (d) {
+        e.preventDefault();
+        move(d);
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [move, prefs.direction]);
+  useEffect(() => {
+    if (prefs.mode === "paged") {
+      resume.current = false;
+      return;
+    }
+    if (!loading && !resume.current && urls.length) {
+      const target = pageRef.current;
+      jumpTarget.current = target;
+      requestAnimationFrame(() => {
+        if (jumpTarget.current === target)
+          reader.current
+            ?.querySelector('[data-page="' + target + '"]')
+            ?.scrollIntoView({ block: "start" });
+        resume.current = true;
+      });
+    }
+  }, [prefs.mode, loading, urls.length]);
+  // Prefetch only the next page. The vertical window keeps at most seven images mounted.
+  useEffect(() => {
+    if (prefs.mode === "paged" && urls[page + step]) {
+      const im = new Image();
+      im.fetchPriority = "low";
+      im.src = urls[page + step];
+    }
+  }, [page, step, urls, prefs.mode]);
+  const { current, nextChapter, previousChapter, editions } = useMemo(() => {
+    const index = chapters.findIndex((c) => c.id === chapter);
+    const current = chapters[index];
+    if (!current) return { editions: [] };
+    const editions = chapters.filter((c) => !differentChapter(current, c));
+    const nextChapter = chapters.find(
+      (c, i) => i > index && differentChapter(current, c),
+    );
+    let previousChapter;
+    for (let i = index - 1; i >= 0; i--)
+      if (differentChapter(current, chapters[i])) {
+        previousChapter = chapters[i];
+        break;
+      }
+    return { current, nextChapter, previousChapter, editions };
+  }, [chapter, chapters]);
+  useEffect(() => {
+    let active = true;
+    if (source === "mochi") {
+      setNextSaved(true);
+      return;
+    }
+    setNextSaved(false);
+    if (!app.online && nextChapter)
+      cachedJson<DownloadedChapter>(chapterKey(source, nextChapter.id))
+        .then((d) => {
+          if (active) setNextSaved(Boolean(d));
+        })
+        .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [app.online, source, nextChapter?.id]);
+  function back() {
+    app.back(mangaPath(source, id), mangaPath(source, id));
+  }
+  async function save() {
+    const c = new AbortController();
+    abortDownload.current = c;
+    setDownloading(true);
+    setDownloaded(0);
+    try {
+      await downloadChapter(
+        source,
+        chapter,
+        pages,
+        media?.title || "Manga",
+        setDownloaded,
+        c.signal,
+        media?.id || source + ":" + id,
+      );
+      setSaved(true);
+      if (media) app.update(media.id, { offline: true });
+      app.toast("Chapter saved for offline reading ♡");
+    } catch (e) {
+      if (!c.signal.aborted) app.toast((e as Error).message);
+    } finally {
+      setDownloading(false);
+    }
+  }
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  return (
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className={
+        "immersive-reader manga-reader " +
+        (!chrome ? "chrome-hidden " : "") +
+        prefs.background +
+        " mode-" +
+        prefs.mode +
+        " fit-" +
+        prefs.fit
+      }
+      ref={reader}
+      onWheel={() => {
+        jumpTarget.current = null;
+      }}
+      onTouchStart={() => {
+        jumpTarget.current = null;
+      }}
+      style={{ "--manga-width": prefs.width + "px" } as React.CSSProperties}
+    >
+      <header
+        className={
+          "immersive-header " + (!chrome ? "reader-chrome-hidden" : "")
+        }
+      >
+        <button
+          className="icon-button"
+          aria-label="Back to chapters"
+          onClick={back}
+        >
+          <ArrowLeft size={21} />
+        </button>
+        <div className="reader-title">
+          <h1>{media?.title || "Your manga"}</h1>
+          <span>
+            {current
+              ? "Chapter " +
+                current.number +
+                (current.title ? " · " + current.title : "")
+              : "Manga reader"}{" "}
+            · {page + 1} / {pages.length || "…"}
+          </span>
+        </div>
+        <div
+          className="layout-quick"
+          role="group"
+          aria-label="Quick reading layout"
+        >
+          <button
+            aria-pressed={prefs.mode === "paged"}
+            onClick={() =>
+              setPrefs((v) => ({
+                ...v,
+                autoLayout: false,
+                mode: "paged",
+                fit: "height",
+              }))
+            }
+          >
+            <BookOpen size={17} />
+            Pages
+          </button>
+          <button
+            aria-pressed={prefs.mode === "webtoon"}
+            onClick={() =>
+              setPrefs((v) => ({
+                ...v,
+                autoLayout: false,
+                mode: "webtoon",
+                fit: "width",
+              }))
+            }
+          >
+            <ScrollText size={17} />
+            Long strip
+          </button>
+        </div>
+        <select
+          aria-label="Choose chapter"
+          value={chapter}
+          onChange={(e) =>
+            app.navigate(chapterPath(source, id, e.target.value))
+          }
+        >
+          {!current && <option value={chapter}>Current chapter</option>}
+          {chapters.map((c) => (
+            <option key={c.id} value={c.id}>
+              Chapter {c.number} · {c.group || c.title || c.language}
+            </option>
+          ))}
+        </select>
+        <button
+          className="icon-button"
+          aria-label="Reader settings"
+          aria-expanded={settings}
+          onClick={() => setSettings((v) => !v)}
+        >
+          <Settings2 size={21} />
+        </button>
+        <button
+          className="icon-button fullscreen-button"
+          aria-label="Fullscreen reader"
+          onClick={() => {
+            setSettings(false);
+            setChrome(false);
+            setCleanMode(true);
+            reader.current?.focus();
+            if (document.fullscreenElement) void document.exitFullscreen();
+            else if (reader.current?.requestFullscreen)
+              void reader.current
+                ?.requestFullscreen()
+                .catch(() =>
+                  app.toast(
+                    "Immersive mode is on. Tap the center or press Escape to show controls.",
+                  ),
+                );
+          }}
+        >
+          <Maximize size={20} />
+        </button>
+      </header>
+      {settings && (
+        <aside className="manga-settings" aria-label="Reader settings panel">
+          <div className="row">
+            <h2>Make this corner yours ♡</h2>
+            <button
+              className="icon-button"
+              aria-label="Close reader settings"
+              onClick={() => setSettings(false)}
+            >
+              <X size={20} />
+            </button>
+          </div>
+          {urls.length > 1 && (
+            <details className="page-map">
+              <summary>
+                Jump to a page · {page + 1} / {urls.length}
+              </summary>
+              <div>
+                {urls.map((url, i) => (
+                  <button
+                    key={i}
+                    aria-label={"Jump to page " + (i + 1)}
+                    aria-current={i === page ? "page" : undefined}
+                    onClick={() => {
+                      const n = pageAnchor(i, pages.length, step);
+                      pageRef.current = n;
+                      setPage(n);
+                      setSettings(false);
+                      if (prefs.mode !== "paged") scrollPage(n);
+                    }}
+                  >
+                    {saved && (
+                      <img src={url} alt="" loading="lazy" decoding="async" />
+                    )}
+                    {i + 1}
+                  </button>
+                ))}
+              </div>
+            </details>
+          )}
+          <label>
+            Reading mode
+            <select
+              aria-label="Reading mode"
+              value={prefs.autoLayout ? "auto" : prefs.mode}
+              onChange={(e) =>
+                setPrefs((v) => ({
+                  ...v,
+                  autoLayout: e.target.value === "auto",
+                  mode:
+                    e.target.value === "auto"
+                      ? media?.format === "manhwa"
+                        ? "webtoon"
+                        : "paged"
+                      : (e.target.value as ReaderPrefs["mode"]),
+                  ...(e.target.value === "webtoon" ||
+                  (e.target.value === "auto" && media?.format === "manhwa")
+                    ? { direction: "ltr", fit: "width" }
+                    : {}),
+                }))
+              }
+            >
+              <option value="auto">
+                Automatic · manga pages / manhwa strips
+              </option>
+              <option value="paged">One page at a time</option>
+              <option value="vertical">
+                Continuous vertical scroll · spaced pages
+              </option>
+              <option value="webtoon">
+                Webtoon / manhwa · seamless long strips
+              </option>
+            </select>
+          </label>
+          <label>
+            Reading direction
+            <select
+              aria-label="Reading direction"
+              value={prefs.direction}
+              onChange={(e) =>
+                setPrefs((v) => ({
+                  ...v,
+                  autoLayout: false,
+                  direction: e.target.value as ReaderPrefs["direction"],
+                }))
+              }
+            >
+              <option value="rtl">Right to left · manga</option>
+              <option value="ltr">Left to right · comics</option>
+            </select>
+          </label>
+          <label className="row">
+            <input
+              type="checkbox"
+              checked={!!prefs.spread}
+              onChange={(e) =>
+                setPrefs((p) => ({ ...p, spread: e.target.checked }))
+              }
+            />{" "}
+            Double-page spreads on wide screens
+          </label>
+          {editions.length > 1 && (
+            <label>
+              Translation group
+              <select
+                aria-label="Translation group"
+                value={chapter}
+                onChange={(e) =>
+                  app.navigate(chapterPath(source, id, e.target.value))
+                }
+              >
+                {editions.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.group || "Uncredited"} · {c.language}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <p>
+            Pinch or double-tap to zoom. Drag a zoomed page to pan. Swipe or use
+            the arrow keys to turn pages.
+          </p>
+          <label>
+            Page fit
+            <select
+              aria-label="Page fit"
+              value={prefs.fit}
+              onChange={(e) =>
+                setPrefs((v) => ({
+                  ...v,
+                  autoLayout: false,
+                  fit: e.target.value as ReaderPrefs["fit"],
+                }))
+              }
+            >
+              <option value="height">Fit to screen</option>
+              <option value="width">Fit width</option>
+            </select>
+          </label>
+          <label>
+            Image quality
+            <select
+              aria-label="Image quality"
+              value={prefs.quality}
+              disabled={saved}
+              onChange={(e) =>
+                setPrefs((v) => ({
+                  ...v,
+                  quality: e.target.value as ReaderPrefs["quality"],
+                }))
+              }
+            >
+              <option value="saver">Data saver · faster loading</option>
+              <option value="original">Original quality</option>
+            </select>
+          </label>
+          <label>
+            Reading background
+            <select
+              aria-label="Reading background"
+              value={prefs.background}
+              onChange={(e) =>
+                setPrefs((v) => ({
+                  ...v,
+                  background: e.target.value as ReaderPrefs["background"],
+                }))
+              }
+            >
+              <option value="ink">Ink · dark</option>
+              <option value="paper">Paper · light</option>
+            </select>
+          </label>
+          <label>
+            Maximum page width
+            <input
+              type="range"
+              min="400"
+              max="1400"
+              step="50"
+              value={prefs.width}
+              onChange={(e) =>
+                setPrefs((v) => ({ ...v, width: Number(e.target.value) }))
+              }
+            />
+          </label>
+          <p>
+            ← / → turn pages. Space goes forward. Tap the page to tuck the
+            controls away.
+          </p>
+          <button
+            className="button"
+            disabled={saved || downloading || !pages.length}
+            onClick={() => void save()}
+          >
+            {saved ? (
+              <>
+                <Check size={16} />
+                Saved offline
+              </>
+            ) : (
+              <>
+                <Download size={16} />
+                {downloading
+                  ? "Saving " + downloaded + " / " + pages.length
+                  : "Download chapter"}
+              </>
+            )}
+          </button>
+          {downloading && (
+            <button
+              className="button"
+              onClick={() => abortDownload.current?.abort()}
+            >
+              Cancel download
+            </button>
+          )}
+          <button
+            className="text-link"
+            onClick={() =>
+              app.navigate(
+                "/manga/search/" + encodeURIComponent(media?.title || ""),
+              )
+            }
+          >
+            Find another source / edition
+          </button>
+          {!saved && (
+            <button
+              className="text-link"
+              onClick={() => {
+                setRetry((v) => v + 1);
+                setSettings(false);
+              }}
+            >
+              Refresh chapter image links
+            </button>
+          )}
+        </aside>
+      )}
+      {loading && (
+        <div className="reader-loading">
+          <Loading label="Preparing this chapter’s pages…" />
+        </div>
+      )}
+      {error && (
+        <div className="reader-notice manga-error" role="alert">
+          <BookOpen size={35} />
+          <h2>A pause between chapters</h2>
+          <p>{error}</p>
+          <div className="row">
+            <button
+              className="button"
+              onClick={() => {
+                setError("");
+                setRetry((v) => v + 1);
+              }}
+            >
+              Retry chapter
+            </button>
+            <button className="button" onClick={back}>
+              Choose another chapter
+            </button>
+            <button
+              className="button"
+              onClick={() =>
+                app.navigate(
+                  "/manga/search/" + encodeURIComponent(media?.title || ""),
+                )
+              }
+            >
+              Find another edition
+            </button>
+          </div>
+        </div>
+      )}
+      {!loading && urls.length > 0 && (
+        <div
+          className="manga-canvas"
+          onClick={(e) => {
+            if (zoom > 1 || (e.target as HTMLElement).closest("button")) return;
+            const rect = e.currentTarget.getBoundingClientRect(),
+              x = (e.clientX - rect.left) / rect.width;
+            if (prefs.mode === "paged" && (x < 0.25 || x > 0.75))
+              move((x < 0.25 ? 1 : -1) * (prefs.direction === "rtl" ? 1 : -1));
+            else {
+              setChrome((v) => !v);
+              setCleanMode(false);
+            }
+          }}
+          onTouchStart={(e) => {
+            if (e.touches.length !== 1 || zoom > 1) {
+              touch.current = null;
+              return;
+            }
+            touch.current = {
+              x: e.touches[0].clientX,
+              y: e.touches[0].clientY,
+            };
+          }}
+          onTouchEnd={(e) => {
+            if (!touch.current || prefs.mode !== "paged" || zoom > 1) return;
+            const dx = e.changedTouches[0].clientX - touch.current.x,
+              dy = e.changedTouches[0].clientY - touch.current.y;
+            if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5)
+              move((dx > 0 ? 1 : -1) * (prefs.direction === "rtl" ? 1 : -1));
+            touch.current = null;
+          }}
+        >
+          {prefs.mode === "paged" ? (
+            <ZoomSurface
+              pageKey={chapter + ":" + page}
+              onZoom={setZoom}
+              controls={chrome}
+            >
+              <div
+                className={
+                  "manga-spread " + (prefs.direction === "rtl" ? "rtl" : "")
+                }
+              >
+                <PageImage
+                  key={chapter + ":" + page + ":" + urls[page]}
+                  url={urls[page]}
+                  index={page}
+                  active
+                />
+                {prefs.spread && wide && urls[page + 1] && (
+                  <PageImage
+                    key={chapter + ":" + (page + 1) + ":" + urls[page + 1]}
+                    url={urls[page + 1]}
+                    index={page + 1}
+                    active
+                  />
+                )}
+              </div>
+            </ZoomSurface>
+          ) : (
+            urls.map((u, i) => (
+              <PageImage
+                key={chapter + ":" + i + ":" + u}
+                url={u}
+                index={i}
+                active={
+                  Math.abs(page - i) <= (prefs.mode === "webtoon" ? 1 : 3)
+                }
+                aspect={
+                  pages[i]?.width && pages[i]?.height
+                    ? pages[i].width! / pages[i].height!
+                    : undefined
+                }
+              />
+            ))
+          )}
+        </div>
+      )}
+      {!loading && pages.length > 0 && end && (
+        <section className="chapter-end">
+          <span aria-hidden="true">🌸</span>
+          <h2>A chapter well spent</h2>
+
+          {nextChapter ? (
+            <button
+              className="button primary"
+              disabled={!app.online && !nextSaved}
+              onClick={() =>
+                app.navigate(chapterPath(source, id, nextChapter.id))
+              }
+            >
+              Continue to chapter {nextChapter.number}
+            </button>
+          ) : (
+            <button className="button" onClick={back}>
+              Back to all chapters
+            </button>
+          )}
+          {media && current && chapterScope(current.number) && (
+            <MediaComments
+              media={media}
+              scope={chapterScope(
+                current.number,
+                chapters.some(
+                  (c) =>
+                    c.number === current.number &&
+                    c.volume &&
+                    current.volume &&
+                    c.volume !== current.volume,
+                )
+                  ? current.volume
+                  : undefined,
+              )}
+            />
+          )}
+        </section>
+      )}
+      <footer
+        className={
+          "immersive-footer " + (!chrome ? "reader-chrome-hidden" : "")
+        }
+      >
+        {previousChapter && (
+          <button
+            className="button previous-chapter"
+            onClick={() =>
+              app.navigate(chapterPath(source, id, previousChapter.id))
+            }
+          >
+            Previous chapter
+          </button>
+        )}
+        <button
+          className="icon-button"
+          aria-label="Previous page"
+          disabled={loading || !pages.length || page === 0}
+          onClick={() => move(-1)}
+        >
+          {prefs.direction === "rtl" ? (
+            <ChevronRight size={22} />
+          ) : (
+            <ChevronLeft size={22} />
+          )}
+        </button>
+        <label className="reader-page-slider">
+          <span>
+            Page {page + 1}
+            {step === 2 && page + 1 < pages.length
+              ? "–" + (page + 2)
+              : ""} of {pages.length || "…"}
+          </span>
+          <input
+            aria-label="Go to manga page"
+            type="range"
+            min="1"
+            step={step}
+            max={pageAnchor(pages.length - 1, pages.length, step) + 1}
+            value={Math.min(page + 1, pages.length || 1)}
+            disabled={loading || !pages.length}
+            onChange={(e) => {
+              const n = pageAnchor(
+                Number(e.target.value) - 1,
+                pages.length,
+                step,
+              );
+              pageRef.current = n;
+              setPage(n);
+              if (prefs.mode !== "paged") scrollPage(n);
+            }}
+          />
+        </label>
+        <button
+          className="icon-button"
+          aria-label="Next page"
+          disabled={loading || !pages.length || end}
+          onClick={() => move(1)}
+        >
+          {prefs.direction === "rtl" ? (
+            <ChevronLeft size={22} />
+          ) : (
+            <ChevronRight size={22} />
+          )}
+        </button>
+        {nextChapter && (
+          <button
+            className="button next-chapter"
+            disabled={!app.online && !nextSaved}
+            title={
+              !app.online && !nextSaved
+                ? "Download this chapter while online to read it offline."
+                : undefined
+            }
+            onClick={() =>
+              app.navigate(chapterPath(source, id, nextChapter.id))
+            }
+          >
+            Next chapter
+          </button>
+        )}
+      </footer>
+      {!chrome && (
+        <button
+          className={
+            "reader-show-controls" + (cleanMode ? " reader-focus-controls" : "")
+          }
+          aria-label="Show reader controls"
+          onClick={() => {
+            setChrome(true);
+            setCleanMode(false);
+          }}
+        >
+          <Settings2 size={19} />
+        </button>
+      )}
+    </main>
+  );
+}

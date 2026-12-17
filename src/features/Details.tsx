@@ -1,0 +1,307 @@
+import { useState, useEffect } from "react";
+import {
+  Heart,
+  Plus,
+  Check,
+  Play,
+  BookOpen,
+  ExternalLink,
+  Download,
+  MessageCircle,
+  Trash2,
+  Star,
+} from "lucide-react";
+import { useApp } from "../core/Store";
+import type { Media, Entry } from "../core/types";
+import { discussionWork } from "../../shared/media-identity";
+import { workId } from "../core/workspace";
+import { enqueue } from "../core/downloads";
+import { MediaComments } from "../components/MediaComments";
+import { catalog } from "../core/catalog";
+import { Cover, kindLabels } from "../components/ui";
+export function Details({
+  media,
+  onClose,
+}: {
+  media: Media;
+  onClose: () => void;
+}) {
+  const app = useApp();
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => {
+      if (
+        e.key === "Escape" &&
+        !e.defaultPrevented &&
+        !document.querySelector('[role="dialog"]') &&
+        !(e.target as HTMLElement).closest("select,input,textarea")
+      )
+        onClose();
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [onClose]);
+  const related = catalog
+    .filter((m) => m.id !== media.id)
+    .map((m) => ({ m, shared: m.tags.filter((t) => media.tags.includes(t)) }))
+    .filter((x) => x.shared.length)
+    .sort((a, b) => b.shared.length - a.shared.length)
+    .slice(0, 3);
+  const entry = app.entries.find((e) => e.media.id === media.id);
+  const [downloading, setDownloading] = useState(false),
+    [progress, setProgress] = useState(String(entry?.progress || 0)),
+    [confirm, setConfirm] = useState(false);
+  const e =
+    entry ||
+    ({
+      media,
+      progress: 0,
+      shelf: "Planned",
+      favorite: false,
+      addedAt: new Date().toISOString(),
+    } as Entry);
+  useEffect(() => {
+    setProgress(String(entry?.progress || 0));
+  }, [entry?.progress]);
+  async function download() {
+    setDownloading(true);
+    try {
+      if (!entry) app.add(media);
+      enqueue(media);
+      app.toast("Added to your download queue ♡");
+    } catch (err) {
+      app.toast((err as Error).message);
+    } finally {
+      setDownloading(false);
+    }
+  }
+  return (
+    <section className="title-page" aria-label="Edition details">
+      <button className="text-link title-return" onClick={onClose}>
+        ← {app.backLabel || "Back to discover"}
+      </button>
+      <div className="detail-content">
+        <div className="detail-cover">
+          <Cover media={media} />
+          <span className="source-pill">{media.source}</span>
+        </div>
+        <div className="detail-info">
+          <div className="row">
+            <span className={"pill " + media.kind}>
+              {kindLabels[media.kind]}
+            </span>
+            <span className="muted">{media.year || "Unknown year"}</span>
+            {media.score && (
+              <span className="rating">
+                <Star size={14} />
+                {media.score}
+              </span>
+            )}
+          </div>
+          <h1>{media.title}</h1>
+          <p className="detail-creator">{media.creator}</p>
+          <div className="tags">
+            {media.tags.map((t) => (
+              <span key={t}>{t}</span>
+            ))}
+          </div>
+          <p className="description">{media.description}</p>
+          <div className="detail-actions">
+            <button
+              className="button primary"
+              onClick={() => {
+                app.resume(media);
+              }}
+            >
+              {["anime", "movie", "series"].includes(media.kind) ? (
+                <Play size={16} />
+              ) : (
+                <BookOpen size={16} />
+              )}{" "}
+              {["anime", "movie", "series"].includes(media.kind)
+                ? "Watch / find streams"
+                : !media.textUrl &&
+                    !media.localFile &&
+                    !entry?.offline &&
+                    media.kind !== "manga"
+                  ? "Find reading editions"
+                  : "Read / open edition"}
+            </button>
+            <button className="button" onClick={() => app.add(media)}>
+              {entry ? <Check size={16} /> : <Plus size={16} />}{" "}
+              {entry ? "In your library" : "Add to library"}
+            </button>
+            {entry && (
+              <button
+                className={"button " + (entry.favorite ? "favorite" : "")}
+                aria-label="Toggle favorite"
+                onClick={() =>
+                  app.update(media.id, { favorite: !entry.favorite })
+                }
+              >
+                <Heart
+                  size={17}
+                  fill={entry.favorite ? "currentColor" : "none"}
+                />
+              </button>
+            )}
+          </div>
+          {entry && (
+            <div className="progress-editor">
+              <label>
+                Your shelf
+                <select
+                  value={entry.shelf}
+                  onChange={(ev) =>
+                    app.update(media.id, {
+                      shelf: ev.target.value as Entry["shelf"],
+                    })
+                  }
+                >
+                  {["Planned", "In progress", "Completed", "On hold"].map(
+                    (s) => (
+                      <option key={s}>{s}</option>
+                    ),
+                  )}
+                </select>
+              </label>
+              <label>
+                Progress · {media.unit}
+                <div className="row">
+                  <input
+                    aria-label="Progress"
+                    type="number"
+                    min="0"
+                    max={media.total}
+                    value={progress}
+                    onChange={(ev) => setProgress(ev.target.value)}
+                  />
+                  <span>/ {media.total}</span>
+                  <button
+                    className="button small"
+                    onClick={() => {
+                      const p = Math.min(
+                        media.total,
+                        Math.max(0, Number(progress) || 0),
+                      );
+                      setProgress(String(p));
+                      app.update(media.id, {
+                        progress: p,
+                        shelf:
+                          p >= media.total
+                            ? "Completed"
+                            : p > 0
+                              ? "In progress"
+                              : entry.shelf,
+                      });
+                      app.toast("Progress saved ♡");
+                    }}
+                  >
+                    Save
+                  </button>
+                </div>
+              </label>
+            </div>
+          )}
+          <div className="detail-links">
+            {media.textUrl && !entry?.offline && (
+              <button
+                className="text-link"
+                disabled={downloading}
+                onClick={download}
+              >
+                <Download size={16} />
+                {downloading ? "Saving…" : "Save for offline"}
+              </button>
+            )}
+            {entry?.offline && (
+              <span className="offline-ready">
+                <Check size={15} />
+                Available offline
+              </span>
+            )}
+            {media.url && /^https:\/\//i.test(media.url) && (
+              <a
+                className="text-link"
+                href={media.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open source
+                <ExternalLink size={14} />
+              </a>
+            )}
+            <button
+              className="text-link"
+              onClick={() => {
+                app.navigate(
+                  "/community?media=" +
+                    encodeURIComponent(
+                      discussionWork(media, app.workspace.editionLinks),
+                    ) +
+                    "&title=" +
+                    encodeURIComponent(media.title),
+                );
+              }}
+            >
+              <MessageCircle size={16} />
+              Discuss this media
+            </button>
+          </div>
+          <p className="quiet-note small-note">
+            Discussions follow this title across sources. Downloads depend on
+            the source and file availability.
+          </p>
+          {entry && (
+            <button
+              className="text-link danger-text"
+              onClick={() => setConfirm(true)}
+            >
+              <Trash2 size={13} />
+              Remove from library
+            </button>
+          )}
+          {confirm && (
+            <div className="confirm-inline">
+              <p>Remove this title and any downloaded file from this device?</p>
+              <button className="button" onClick={() => setConfirm(false)}>
+                Keep it
+              </button>
+              <button
+                className="button danger"
+                onClick={() => {
+                  app.remove(media.id);
+                  onClose();
+                }}
+              >
+                Remove
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+      <MediaComments media={media} />
+      {!!related.length && (
+        <section className="similar-titles">
+          <h2>More stories to explore</h2>
+          <div>
+            {related.map(({ m, shared }) => (
+              <button
+                className="related-title"
+                key={m.id}
+                onClick={() => app.setSelected(m)}
+              >
+                <Cover media={m} />
+                <span>
+                  <strong>{m.title}</strong>
+                  <small>
+                    {kindLabels[m.kind]} · Also {shared[0].toLowerCase()}
+                  </small>
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+    </section>
+  );
+}

@@ -1,0 +1,320 @@
+import { delivery, deliveryPages, deliveryChapters } from "../core/originals";
+import { api } from "./index";
+import { apiOrigin } from "../core/platform";
+import {
+  getFile,
+  saveFile,
+  removeFile,
+  removeFilesWithPrefix,
+} from "../core/storage";
+import type { Media } from "../core/types";
+export const mangaSources = [
+  { id: "mangakatana", name: "MangaKatana" },
+  { id: "mangak", name: "MangaK (MangaBuddy)" },
+  { id: "asura", name: "Asura" },
+  { id: "mangafreak", name: "MangaFreak" },
+  { id: "mangadex", name: "MangaDex" },
+  { id: "mangapill", name: "MangaPill" },
+  { id: "weebcentral", name: "Weeb Central" },
+];
+export interface Chapter {
+  id: string;
+  number: string;
+  title: string;
+  volume?: string;
+  language: string;
+  group: string;
+  pages?: number;
+}
+export interface MangaPage {
+  index: number;
+  url: string;
+  width?: number;
+  height?: number;
+}
+export function mangaApi<T>(
+  source: string,
+  action: string,
+  params: Record<string, string> = {},
+  signal?: AbortSignal,
+) {
+  if (source === "mochi" && action === "pages")
+    return Promise.resolve().then(() => {
+      signal?.throwIfAborted();
+      return { pages: deliveryPages(params.id) } as T;
+    });
+  let addon;
+  try {
+    addon = JSON.parse(
+      localStorage.getItem("mochi.workspace") || "{}",
+    ).mangaAddons?.find((a: any) => a.id === source && a.enabled);
+  } catch {}
+  return api<T>(
+    (addon ? "/manga/custom?" : "/manga?") +
+      new URLSearchParams({
+        source,
+        action,
+        ...params,
+        ...(addon ? { endpoint: addon.endpoint } : {}),
+      }),
+    { signal },
+  );
+}
+export const mangaPath = (source: string, id: string) =>
+  "/manga/title/" + source + "/" + encodeURIComponent(id);
+export const chapterPath = (source: string, id: string, chapter: string) =>
+  "/read/manga/" +
+  source +
+  "/" +
+  encodeURIComponent(id) +
+  "/" +
+  encodeURIComponent(chapter);
+export const pageProxy = (url: string, source?: string) => {
+  if (source === "mochi" && /^\/assets\/delivery-[1-6]\.svg$/.test(url))
+    return url;
+  const params = new URLSearchParams({ url });
+  try {
+    const a = JSON.parse(
+      localStorage.getItem("mochi.workspace") || "{}",
+    ).mangaAddons?.find((a: any) => a.id === source && a.enabled);
+    if (a) params.set("endpoint", a.endpoint);
+  } catch {}
+  return apiOrigin() + "/api/manga/image?" + params;
+};
+const key = (source: string, id: string) => "manga:" + source + ":" + id;
+export async function cacheJson(id: string, data: unknown) {
+  await saveFile(
+    id,
+    new Blob([JSON.stringify(data)], { type: "application/json" }),
+  );
+}
+export async function cachedJson<T>(id: string): Promise<T | undefined> {
+  const b = await getFile(id);
+  if (!b) return;
+  try {
+    return JSON.parse(await b.text());
+  } catch {
+    return;
+  }
+}
+export async function mangaDetails(
+  source: string,
+  id: string,
+  signal?: AbortSignal,
+): Promise<Media> {
+  if (source === "mochi" && id === delivery.sourceId) return delivery;
+  const k = key(source, id) + ":details";
+  if (!navigator.onLine) {
+    const m = await cachedJson<Media>(k);
+    if (m) return m;
+    throw new Error("This title has not been saved on this device yet.");
+  }
+  try {
+    const { media } = await mangaApi<{ media: Media }>(
+      source,
+      "details",
+      { id },
+      signal,
+    );
+    await cacheJson(k, media).catch(() => {});
+    return media;
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    const m = await cachedJson<Media>(k);
+    if (m) return m;
+    throw e;
+  }
+}
+export async function chapterList(
+  source: string,
+  id: string,
+  language: string,
+  offset = 0,
+  signal?: AbortSignal,
+): Promise<{ chapters: Chapter[]; next: number | null }> {
+  if (source === "mochi" && id === delivery.sourceId)
+    return {
+      chapters: language === "en" ? deliveryChapters.slice(offset) : [],
+      next: null,
+    };
+  const k = key(source, id) + ":chapters:" + language + ":" + offset;
+  if (!navigator.onLine) {
+    const c = await cachedJson<{ chapters: Chapter[]; next: number | null }>(k);
+    if (c) return c;
+    throw new Error(
+      "Open this chapter list once online to keep it available offline.",
+    );
+  }
+  try {
+    const d = await mangaApi<{ chapters: Chapter[]; next: number | null }>(
+      source,
+      "chapters",
+      { id, language, offset: String(offset) },
+      signal,
+    );
+    await cacheJson(k, d).catch(() => {});
+    return d;
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    const c = await cachedJson<{ chapters: Chapter[]; next: number | null }>(k);
+    if (c) return c;
+    throw e;
+  }
+}
+export const chapterKey = (source: string, chapter: string) =>
+  key(source, chapter) + ":download";
+export interface ChapterWindow {
+  chapters: Chapter[];
+  next: number | null;
+}
+export const windowKey = (source: string, id: string, language: string) =>
+  key(source, id) + ":window:" + language;
+export function preferredLanguage(source: string, id: string) {
+  try {
+    const l = localStorage.getItem(key(source, id) + ":language") || "en";
+    return /^[a-z]{2}(?:-[a-z]{2})?$/.test(l) ? l : "en";
+  } catch {
+    return "en";
+  }
+}
+export function saveLanguage(source: string, id: string, language: string) {
+  try {
+    localStorage.setItem(key(source, id) + ":language", language);
+  } catch {}
+}
+export function differentChapter(a: Chapter, b: Chapter) {
+  return (
+    !a.number ||
+    a.number !== b.number ||
+    Boolean(a.volume && b.volume && a.volume !== b.volume)
+  );
+}
+export async function chapterWindow(
+  source: string,
+  id: string,
+  chapter: string,
+  signal: AbortSignal,
+): Promise<ChapterWindow> {
+  if (source === "mochi" && id === delivery.sourceId)
+    return { chapters: deliveryChapters, next: null };
+  const language = preferredLanguage(source, id),
+    k = windowKey(source, id, language);
+  let list: ChapterWindow =
+    (await cachedJson<ChapterWindow>(k)) ||
+    (await chapterList(source, id, language, 0, signal));
+  if (navigator.onLine && !list.chapters.some((c) => c.id === chapter))
+    list = await chapterList(source, id, language, 0, signal);
+  // Normal navigation reuses the chapter list selected by the user. At a batch
+  // boundary, fetch the next batch without delaying page-image rendering.
+  for (let batches = 0; batches < 100; batches++) {
+    signal.throwIfAborted();
+    const index: number = list.chapters.findIndex((c) => c.id === chapter);
+    if (
+      navigator.onLine &&
+      index >= 0 &&
+      list.chapters
+        .slice(index + 1)
+        .some((c) => differentChapter(list.chapters[index], c))
+    )
+      break;
+    if (list.next === null || list.next > 9900) break;
+    const offset: number = list.next;
+    let next: ChapterWindow | undefined;
+    try {
+      next = navigator.onLine
+        ? await chapterList(source, id, language, offset, signal)
+        : await cachedJson<ChapterWindow>(
+            key(source, id) + ":chapters:" + language + ":" + offset,
+          );
+    } catch (e) {
+      if (signal.aborted) throw e;
+      break;
+    }
+    if (!next) break;
+    const seen = new Set(list.chapters.map((c) => c.id));
+    list = {
+      chapters: [
+        ...list.chapters,
+        ...next.chapters.filter((c) => !seen.has(c.id)),
+      ],
+      next: next.next !== null && next.next <= offset ? null : next.next,
+    };
+  }
+  await cacheJson(k, list).catch(() => {});
+  return list;
+}
+export interface DownloadedChapter {
+  pages: MangaPage[];
+  savedAt: string;
+  bytes: number;
+  title: string;
+  mediaId?: string;
+}
+export async function downloadChapter(
+  source: string,
+  chapter: string,
+  pages: MangaPage[],
+  title: string,
+  onProgress: (n: number) => void,
+  signal: AbortSignal,
+  mediaId: string,
+) {
+  if (pages.length > 300)
+    throw new Error("This chapter exceeds the 300 page download limit.");
+  let bytes = 0;
+  const k = chapterKey(source, chapter);
+  const signature = pages.map((p) => new URL(p.url).pathname).join("|");
+  const pending = await cachedJson<{ signature: string }>(k + ":pending");
+  if (pending && pending.signature !== signature)
+    await removeFilesWithPrefix(k);
+  await cacheJson(k + ":pending", { mediaId, signature });
+  // Two requests in flight; sequential pairs avoid flooding source hosts.
+  for (let i = 0; i < pages.length; i += 2) {
+    await Promise.all(
+      pages.slice(i, i + 2).map(async (p, j) => {
+        signal.throwIfAborted();
+        let blob = await getFile(k + ":" + (i + j));
+        if (!blob) {
+          const r = await fetch(pageProxy(p.url, source), { signal });
+          if (!r.ok)
+            throw new Error(
+              "Page " +
+                (i + j + 1) +
+                " could not be downloaded. Retry to continue.",
+            );
+          blob = await r.blob();
+          if (!blob.type.startsWith("image/"))
+            throw new Error("The source did not provide an image.");
+        }
+        bytes += blob.size;
+        if (bytes > 200 * 1024 * 1024)
+          throw new Error("This chapter exceeds the 200 MB offline limit.");
+        signal.throwIfAborted();
+        await saveFile(k + ":" + (i + j), blob);
+      }),
+    );
+    onProgress(Math.min(i + 2, pages.length));
+  }
+  signal.throwIfAborted();
+  await cacheJson(k, {
+    pages,
+    savedAt: new Date().toISOString(),
+    bytes,
+    title,
+    mediaId,
+  } satisfies DownloadedChapter);
+  await removeFile(k + ":pending");
+}
+export function readPosition(source: string, chapter: string) {
+  try {
+    const n = Number(localStorage.getItem(key(source, chapter) + ":position"));
+    return Number.isFinite(n) ? Math.max(0, n) : 0;
+  } catch {
+    return 0;
+  }
+}
+export function savePosition(source: string, chapter: string, page: number) {
+  try {
+    localStorage.setItem(key(source, chapter) + ":position", String(page));
+  } catch {}
+}

@@ -1,0 +1,13 @@
+{
+  "name": "mochi-manga-addon-starter",
+  "version": "1.0.0",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node index.mjs",
+    "validate": "node validate.mjs"
+  }
+}

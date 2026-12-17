@@ -1,0 +1,35 @@
+const names: Record<string, [string, string]> = {
+  "/title": ["Story details", "Title details"],
+  "/": ["Home sweet home", "Home"],
+  "/explore": ["Discover your next favorite", "Discover"],
+  "/search": ["Search your worlds", "Search"],
+  "/manga": ["Your manga corner", "Read manga"],
+  "/library": ["Your little collection", "My library"],
+  "/community": ["The community corner", "Community"],
+  "/workbench": ["Tools for your collection", "Library tools"],
+  "/sources": ["Connect your worlds", "Sources & addons"],
+  "/downloads": ["Your offline companions", "Offline downloads"],
+  "/statistics": ["Your story over time", "Reading history"],
+  "/appearance": ["Make yourself at home", "Make it yours"],
+  "/accounts": ["Connected accounts", "Accounts"],
+  "/admin": ["Owner dashboard", "Admin dashboard"],
+  "/guide": ["Your little guide", "User guide"],
+  "/developers": ["The developer garden", "Developers"],
+  "/dev": ["The developer garden", "Developers"],
+  "/local-auth": ["A cozy hello", "Sign in"],
+};
+export function routeInfo(path: string) {
+  const group = path.startsWith("/title/")
+    ? "/title"
+    : path.startsWith("/manga/")
+      ? "/manga"
+      : path.startsWith("/search/")
+        ? "/search"
+        : path;
+  const [title, label] =
+    names[group] ||
+    (path.startsWith("/read/")
+      ? ["Your reading corner", "Reader"]
+      : ["An uncharted path", "Unknown page"]);
+  return { title, label, group };
+}

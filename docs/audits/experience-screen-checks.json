@@ -1,0 +1,952 @@
+[
+  {
+    "width": 320,
+    "route": "/",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/explore",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/manga",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/library",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/search",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/sources",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/community",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/downloads",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/statistics",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/appearance",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/accounts",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/workbench",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/admin",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/guide",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/developers",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/local-auth",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/read/missing",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/not-found",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/manga/title/mangadex/garden",
+    "theme": "sakura",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/read/manga/mangadex/garden/one",
+    "theme": "sakura",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/manga/title/mangadex/garden",
+    "theme": "matcha",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/read/manga/mangadex/garden/one",
+    "theme": "matcha",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/manga/title/mangadex/garden",
+    "theme": "lavender",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/read/manga/mangadex/garden/one",
+    "theme": "lavender",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/manga/title/mangadex/garden",
+    "theme": "midnight",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 320,
+    "route": "/read/manga/mangadex/garden/one",
+    "theme": "midnight",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/explore",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/manga",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/library",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/search",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/sources",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/community",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/downloads",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/statistics",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/appearance",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/accounts",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/workbench",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/admin",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/guide",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/developers",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/local-auth",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/read/missing",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/not-found",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/manga/title/mangadex/garden",
+    "theme": "sakura",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/read/manga/mangadex/garden/one",
+    "theme": "sakura",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/manga/title/mangadex/garden",
+    "theme": "matcha",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/read/manga/mangadex/garden/one",
+    "theme": "matcha",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/manga/title/mangadex/garden",
+    "theme": "lavender",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/read/manga/mangadex/garden/one",
+    "theme": "lavender",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/manga/title/mangadex/garden",
+    "theme": "midnight",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 390,
+    "route": "/read/manga/mangadex/garden/one",
+    "theme": "midnight",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/explore",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/manga",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/library",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/search",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/sources",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/community",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/downloads",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/statistics",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/appearance",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/accounts",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/workbench",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/admin",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/guide",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/developers",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/local-auth",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/read/missing",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/not-found",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/manga/title/mangadex/garden",
+    "theme": "sakura",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/read/manga/mangadex/garden/one",
+    "theme": "sakura",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/manga/title/mangadex/garden",
+    "theme": "matcha",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/read/manga/mangadex/garden/one",
+    "theme": "matcha",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/manga/title/mangadex/garden",
+    "theme": "lavender",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/read/manga/mangadex/garden/one",
+    "theme": "lavender",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/manga/title/mangadex/garden",
+    "theme": "midnight",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 768,
+    "route": "/read/manga/mangadex/garden/one",
+    "theme": "midnight",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/explore",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/manga",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/library",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/search",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/sources",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/community",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/downloads",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/statistics",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/appearance",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/accounts",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/workbench",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/admin",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/guide",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/developers",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/local-auth",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/read/missing",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/not-found",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/manga/title/mangadex/garden",
+    "theme": "sakura",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/read/manga/mangadex/garden/one",
+    "theme": "sakura",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/manga/title/mangadex/garden",
+    "theme": "matcha",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/read/manga/mangadex/garden/one",
+    "theme": "matcha",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/manga/title/mangadex/garden",
+    "theme": "lavender",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/read/manga/mangadex/garden/one",
+    "theme": "lavender",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/manga/title/mangadex/garden",
+    "theme": "midnight",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1440,
+    "route": "/read/manga/mangadex/garden/one",
+    "theme": "midnight",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/explore",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/manga",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/library",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/search",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/sources",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/community",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/downloads",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/statistics",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/appearance",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/accounts",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/workbench",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/admin",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/guide",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/developers",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/local-auth",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/read/missing",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/not-found",
+    "theme": "sakura",
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/manga/title/mangadex/garden",
+    "theme": "sakura",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/read/manga/mangadex/garden/one",
+    "theme": "sakura",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/manga/title/mangadex/garden",
+    "theme": "matcha",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/read/manga/mangadex/garden/one",
+    "theme": "matcha",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/manga/title/mangadex/garden",
+    "theme": "lavender",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/read/manga/mangadex/garden/one",
+    "theme": "lavender",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/manga/title/mangadex/garden",
+    "theme": "midnight",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "width": 1920,
+    "route": "/read/manga/mangadex/garden/one",
+    "theme": "midnight",
+    "fixture": true,
+    "overflow": false,
+    "violations": []
+  }
+]

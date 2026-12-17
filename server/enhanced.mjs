@@ -1,0 +1,367 @@
+import { parseHTML } from "linkedom";
+import {
+  body,
+  json,
+  remote,
+  safeUrl,
+  clean,
+  readLimited,
+} from "./security.mjs";
+import { publicCatalog, bookFile } from "./catalogs.mjs";
+import { integrationApi, opdsAuthorization } from "./integrations.mjs";
+import { portableSnapshot } from "../shared/portable.ts";
+import { validateSnapshot } from "../shared/workspace.ts";
+export async function enhancedApi(request, env, user) {
+  const u = new URL(request.url),
+    path = u.pathname;
+  const connection = await integrationApi(request, env, user);
+  if (connection) return connection;
+  if (path === "/api/sync") {
+    if (!user) return json({ error: "Sign in to sync your workspace." }, 401);
+    if (!env.DB) return json({ error: "Sync storage unavailable." }, 503);
+    const db = env.DB;
+    if (request.method === "GET") {
+      const r = await db
+        .prepare("SELECT version,payload FROM workspaces WHERE user_id=?")
+        .bind(user.id)
+        .first();
+      return json(
+        r
+          ? {
+              version: r.version,
+              snapshot: portableSnapshot(JSON.parse(r.payload)),
+            }
+          : { version: 0, snapshot: null },
+      );
+    }
+    if (request.method !== "POST")
+      return json({ error: "Method not allowed." }, 405);
+    const p = JSON.parse(await readLimited(request, 1024 * 1024));
+    if (
+      !p ||
+      typeof p !== "object" ||
+      Array.isArray(p) ||
+      !Number.isSafeInteger(p.version) ||
+      p.version < 0 ||
+      p.version === Number.MAX_SAFE_INTEGER
+    )
+      throw Error("Invalid sync snapshot.");
+    const payload = JSON.stringify(
+      portableSnapshot(validateSnapshot(p.snapshot)),
+    );
+    if (new TextEncoder().encode(payload).byteLength > 900000)
+      throw Error("Workspace exceeds the 900 KB sync limit.");
+    // RETURNING observes this write, not a later writer's value. Equal payloads
+    // still have exactly one winner for a revision.
+    const written = await db
+      .prepare(
+        p.version === 0
+          ? "INSERT OR IGNORE INTO workspaces(user_id,version,payload,updated_at) VALUES(?,1,?,?) RETURNING version"
+          : "UPDATE workspaces SET version=version+1,payload=?,updated_at=? WHERE user_id=? AND version=? RETURNING version",
+      )
+      .bind(
+        ...(p.version === 0
+          ? [user.id, payload, new Date().toISOString()]
+          : [payload, new Date().toISOString(), user.id, p.version]),
+      )
+      .first();
+    if (written) return json({ version: written.version });
+    const r = await db
+      .prepare("SELECT version,payload FROM workspaces WHERE user_id=?")
+      .bind(user.id)
+      .first();
+    return json(
+      {
+        error: "Another device updated this workspace.",
+        version: r?.version || 0,
+        snapshot: r ? portableSnapshot(JSON.parse(r.payload)) : null,
+      },
+      409,
+    );
+  }
+  if (path === "/api/source-health" && request.method === "POST") {
+    const p = await body(request),
+      start = Date.now();
+    let status = "available",
+      message = "";
+    try {
+      await remote(safeUrl(p.endpoint).href, 8000);
+    } catch (e) {
+      status = "unavailable";
+      message = e.message;
+    }
+    return json({
+      status,
+      message,
+      checkedAt: new Date().toISOString(),
+      latencyMs: Date.now() - start,
+    });
+  }
+  if (path === "/api/papers/doi" && request.method === "GET") {
+    const doi = clean(u.searchParams.get("doi"), 250).replace(
+      /^https?:\/\/(?:dx\.)?doi.org\//,
+      "",
+    );
+    if (!/^10\.\d{4,9}\/\S+$/i.test(doi)) throw Error("Enter a valid DOI.");
+    const { message: m } = JSON.parse(
+      await remote("https://api.crossref.org/works/" + encodeURIComponent(doi)),
+    );
+    let pdf;
+    try {
+      const oa = JSON.parse(
+        await remote(
+          "https://api.openalex.org/works/https://doi.org/" +
+            encodeURIComponent(doi),
+          8000,
+        ),
+      );
+      pdf = oa.best_oa_location?.pdf_url;
+    } catch {}
+    return json({
+      item: {
+        id: "doi:" + doi.toLowerCase(),
+        canonicalId: "doi:" + doi.toLowerCase(),
+        identifiers: { doi },
+        title: m.title?.[0] || doi,
+        creator: (m.author || [])
+          .map((a) => [a.given, a.family].filter(Boolean).join(" "))
+          .join(", "),
+        kind: "paper",
+        cover: "",
+        year: m.published?.["date-parts"]?.[0]?.[0] || 0,
+        description: (m.abstract || "").replace(/<[^>]*>/g, ""),
+        tags: m.subject || [],
+        source: "Crossref",
+        total: 100,
+        unit: "%",
+        url: "https://doi.org/" + doi,
+        ...(pdf
+          ? {
+              textUrl:
+                u.origin +
+                "/api/opds/file?url=" +
+                encodeURIComponent(safeUrl(pdf).href),
+              fileType: "pdf",
+            }
+          : {}),
+      },
+    });
+  }
+  if (path === "/api/catalogs" && request.method === "GET")
+    return json({
+      items: await publicCatalog(
+        u.searchParams.get("source"),
+        clean(u.searchParams.get("q"), 150),
+        u.origin,
+      ),
+    });
+  if (path === "/api/books/file" && request.method === "GET")
+    return bookFile(u.searchParams.get("source"), u.searchParams.get("id"));
+  if (path === "/api/papers/fulltext" && request.method === "GET") {
+    const id = u.searchParams.get("id");
+    if (!/^PMC\d{1,12}$/.test(id || "")) throw Error("Invalid paper identity.");
+    const { document } = parseHTML(
+      await remote(
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/" +
+          id +
+          "/fullTextXML",
+        15000,
+        "application/xml",
+      ),
+    );
+    const sections = [
+      ...document.querySelectorAll(
+        "article-title,abstract p,body title,body p,ref-list title,ref-list mixed-citation",
+      ),
+    ]
+      .map((n) => n.textContent.trim())
+      .filter(Boolean);
+    if (!sections.length)
+      throw Error("Full text is unavailable for this paper.");
+    return new Response(sections.join("\n\n"), {
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "public, max-age=3600",
+      },
+    });
+  }
+  if (path === "/api/books/public" && request.method === "GET") {
+    const q = clean(u.searchParams.get("q"), 150);
+    let results = [];
+    try {
+      const d = JSON.parse(
+        await remote(
+          "https://gutendex.com/books/?search=" + encodeURIComponent(q),
+          6000,
+        ),
+      );
+      results = (d.results || [])
+        .filter((m) => m.copyright === false)
+        .slice(0, 24)
+        .map((m) => ({
+          id: m.id,
+          title: m.title,
+          creator: m.authors.map((a) => a.name).join(", "),
+          cover: m.formats["image/jpeg"] || "",
+          tags: m.subjects.slice(0, 8),
+        }));
+    } catch {
+      const { document } = parseHTML(
+        await remote(
+          "https://www.gutenberg.org/ebooks/search.opds/?query=" +
+            encodeURIComponent(q),
+          12000,
+        ),
+      );
+      results = [...document.querySelectorAll("entry")]
+        .slice(0, 24)
+        .flatMap((e) => {
+          const id = e
+            .querySelector("id")
+            ?.textContent?.match(/ebooks\/(\d+)/)?.[1];
+          return id
+            ? [
+                {
+                  id,
+                  title: e.querySelector("title")?.textContent || "Untitled",
+                  creator:
+                    e.querySelector("author name")?.textContent ||
+                    "Project Gutenberg",
+                  cover:
+                    "https://www.gutenberg.org/cache/epub/" +
+                    id +
+                    "/pg" +
+                    id +
+                    ".cover.medium.jpg",
+                  tags: ["Public domain in the USA"],
+                },
+              ]
+            : [];
+        });
+    }
+    return json({
+      items: results.map((m) => ({
+        id: "gutenberg:" + m.id,
+        title: m.title,
+        kind: "book",
+        creator: m.creator,
+        cover: m.cover,
+        year: 0,
+        description:
+          "Project Gutenberg text edition. Public-domain status can differ by country.",
+        tags: m.tags,
+        source: "Project Gutenberg",
+        total: 100,
+        unit: "%",
+        textUrl:
+          u.origin +
+          "/api/opds/file?url=" +
+          encodeURIComponent(
+            "https://www.gutenberg.org/cache/epub/" +
+              m.id +
+              "/pg" +
+              m.id +
+              ".txt",
+          ),
+        fileType: "txt",
+        url: "https://www.gutenberg.org/ebooks/" + m.id,
+      })),
+    });
+  }
+  if (path === "/api/papers/zotero" && request.method === "GET") {
+    const library = u.searchParams.get("library");
+    if (!/^\d{1,15}$/.test(library || ""))
+      throw Error("Use a numeric public Zotero library ID.");
+    return json({
+      items: JSON.parse(
+        await remote(
+          "https://api.zotero.org/users/" +
+            library +
+            "/items/top?limit=100&v=3",
+        ),
+      ),
+    });
+  }
+  if (path === "/api/opds/v2" && request.method === "POST") {
+    const p = await body(request),
+      url = safeUrl(p.endpoint).href;
+    const r = await fetch(url, {
+      headers: {
+        Accept: "application/opds+json, application/atom+xml",
+        ...(await opdsAuthorization(env, user, url)),
+      },
+      redirect: "manual",
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!r.ok)
+      throw Error(
+        "Library returned " +
+          r.status +
+          ". Check the URL or connect library credentials in Accounts.",
+      );
+    return json({ content: await readLimited(r, 4 * 1024 * 1024), url });
+  }
+  if (path === "/api/opds/file" && request.method === "GET") {
+    const url = safeUrl(u.searchParams.get("url")).href,
+      r = await fetch(url, {
+        headers: await opdsAuthorization(env, user, url),
+        redirect: "manual",
+        signal: AbortSignal.timeout(60000),
+      });
+    if (!r.ok || r.status >= 300)
+      throw Error("Library download returned " + r.status);
+    const type = r.headers.get("content-type") || "application/octet-stream";
+    if (
+      !/^(application\/(epub\+zip|pdf|zip|x-cbz|octet-stream)|text\/plain)/i.test(
+        type,
+      )
+    )
+      throw Error("Unsupported library download.");
+    if (Number(r.headers.get("content-length")) > 100 * 1024 * 1024)
+      throw Error("File exceeds 100 MB.");
+    let count = 0;
+    return new Response(
+      r.body.pipeThrough(
+        new TransformStream({
+          transform(chunk, c) {
+            count += chunk.length;
+            if (count > 100 * 1024 * 1024) throw Error("File exceeds 100 MB.");
+            c.enqueue(chunk);
+          },
+        }),
+      ),
+      { headers: { "Content-Type": type, "Cache-Control": "no-store" } },
+    );
+  }
+  if (path === "/api/forum/subscriptions") {
+    if (!user) return json({ error: "Sign in to follow discussions." }, 401);
+    if (request.method === "GET") {
+      const r = await env.DB.prepare(
+        "SELECT thread_id FROM subscriptions WHERE user_id=?",
+      )
+        .bind(user.id)
+        .all();
+      return json({ ids: r.results.map((x) => x.thread_id) });
+    }
+    if (request.method === "POST") {
+      const p = await body(request),
+        id = clean(p.id, 100);
+      if (p.follow) {
+        const followed = await env.DB.prepare(
+          "INSERT INTO subscriptions(id,user_id,thread_id) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM threads WHERE id=?) ON CONFLICT(id) DO UPDATE SET id=excluded.id RETURNING thread_id",
+        )
+          .bind(user.id + ":" + id, user.id, id, id)
+          .first();
+        if (!followed) return json({ error: "Discussion not found." }, 404);
+      } else
+        await env.DB.prepare(
+          "DELETE FROM subscriptions WHERE user_id=? AND thread_id=?",
+        )
+          .bind(user.id, id)
+          .run();
+      return json({ ok: true });
+    }
+    return json({ error: "Method not allowed." }, 405);
+  }
+  return null;
+}

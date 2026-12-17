@@ -1,0 +1,85 @@
+# Testing Mochi
+
+Use Node 24+, `npm ci`, and Chromium installed through `npx playwright install chromium` (or `--with-deps` on a supported system). No account is required for the guest reader.
+
+```sh
+npm run typecheck
+npm run test:coverage
+npm run build
+npm run test:e2e:deterministic
+npm audit --audit-level=moderate
+npm run db:generate
+```
+
+The deterministic runner is portable across shells. It sets `MOCHI_QA_OFFLINE=1` and excludes `@live` stories; the QA Worker's outbound seam returns only explicit fixtures and rejects other outbound requests. Playwright always starts its own Worker and refuses an occupied QA port, preventing stale builds or the wrong outbound mode from passing unnoticed. Stop a manually started audit Worker before running suites. CI pins actions by commit, uses read-only repository permissions and saves traces/screenshots on failures. The workflow must be executed in the repository's own GitHub environment before claiming hosted CI success.
+
+`npm run test:e2e` includes live sources. To run only those checks: `npm run test:e2e -- --grep @live`. Source downtime is a live integration failure and should remain visible without making every contributor's deterministic checks depend on it.
+
+## Boundaries
+
+- Node regressions exercise real functions. Worker concurrency tests use real temporary SQLite and the actual handlers; their identity headers represent the trusted transport seam, not a hosted-header spoofing test. Hosted authentication is checked separately.
+- Playwright starts `scripts/dev-worker.mjs` at `127.0.0.1:8787`, applies actual SQL migrations to a QA D1 database, and traverses browser → Worker → D1 → response. DEV_AUTH and test keys belong only to this runner. Neither is a production default.
+- Tests are sequential with isolated browser contexts at 1440px and 390px. Provider fixtures cover exact contracts, failures, media bytes and private-account operations. They do not prove a real OAuth grant works.
+- Live manga journeys decode real first/second chapter images, change pages and reload resume state. The live paper test resolves an actual DOI and opens its OA PDF. Name live tests `@live` and describe fixture substitutions explicitly.
+- The queue harness bundles the actual queue and replaces browser/provider I/O only. It checks cancellation, persistence cadence, declared lengths, compressed transfers, capacity and durable completion without exposing test hooks in production.
+- Node coverage measures instrumented imported modules, including test helpers; esbuild-generated/data-URL modules and React UI are not a complete application coverage denominator. Browser stories provide separate behavioral evidence. Do not label Node's aggregate as whole-project coverage.
+
+## Accessibility and native verification
+
+With the QA Worker running, execute `node scripts/audit-workspace.mjs` and `node scripts/audit-interactions.mjs`. `node scripts/audit-readers.mjs` owns a temporary local runtime. These scan four themes at two widths; interaction checks include a long conflicting title and an active cancellable search. Axe and overflow checks complement keyboard/touch stories and screenshot inspection. EPUB chapter markup is audited separately outside its script-free sandbox; frame title/isolation is checked in the real reader. Human screen-reader testing remains necessary.
+
+`npm run desktop:prepare` copies the built client and server/shared schema into the shell. `npm run test:desktop` requires a working display or Xvfb and exercises isolation, IPC rejection, imported MP4/fullscreen and a real seeded torrent. Set `MOCHI_ELECTRON_BINARY=/absolute/path/to/packaged/mochi-desktop` to test packaged resources. The container test uses `--no-sandbox`; the launcher does not. Android build success and mobile browser tests do not certify Android native UI. iOS requires Xcode.
+
+## Reproducing optimization evidence
+
+```sh
+npm run benchmark:compare
+```
+
+This runs frozen benchmark-only reference implementations from commit `042e10437fa1680a3df09567f3c2572fb54a7bcd` and current production algorithms sequentially with identical inputs. References stay outside production imports, so ZIP users can reproduce the comparison without private Git history. The report includes raw samples, workload, Node/CPU and limitations. Stop browsers/builds before measuring. `MOCHI_BENCH_OUTPUT` selects the JSON destination. See [the engineering report](audits/engineering-2026-10-11.md) for recorded results.
+
+Use small, adversarial tests for invariants and full journeys for user behavior. Add regression tests before risky changes; avoid tests that simply restate a reversible visual edit. Concurrency, offline recovery, malformed imports, quota failure and real reader progress deserve explicit failure-path coverage.
+
+## Complete product journeys
+
+```sh
+npx playwright install --with-deps chromium firefox webkit
+npm run build
+MOCHI_QA_OFFLINE=1 npm run test:e2e:experience
+```
+
+The experience configuration runs the same connected stories at 320, 390, 768, 1440 and 1920 pixels in Chromium, plus Firefox desktop and WebKit mobile. Stories cover list → detail → reader → Back/Forward, URL filters and pagination, refresh/deep links, more than 32 chapter switches, slow obsolete responses, missing content, image retries, early cached-image loads, frame-sampled theme contrast, keyboard focus, transient dialogs and forum context. File/provider mocks explicitly block service workers to prevent intercepted requests being bypassed; existing offline stories use the real worker instead.
+
+A separate audit Worker can use `MOCHI_QA_PORT=8791 MOCHI_QA_STORE=.wrangler/audit-d1 MOCHI_QA_OFFLINE=1 node scripts/dev-worker.mjs`; point the scanner at it with `MOCHI_AUDIT_URL=http://127.0.0.1:8791 npm run audit:experience`. Its lifetime and database are independent of the browser suite. Default suite behavior still uses port 8787.
+
+With a freshly built QA Worker running, `npm run audit:experience` scans every route at five widths, adds four-theme chapter/reader states, and saves screenshots plus raw axe/overflow results under `audit-reports/experience`. These checks do not replace human screen-reader, real-device gesture or extended-session profiling.
+
+For an equivalent before/after navigation benchmark, build commit `ce4ab3e` in a separate checkout and run `MOCHI_BASELINE_CLIENT=/absolute/baseline/dist/client npm run benchmark:experience`. Both builds receive identical controlled responses on equivalent local static servers. Seven fresh contexts per width/phase measure repeat search requests, restored scroll and return timing; automation timing includes Playwright overhead. Stop other test/build jobs before measuring. Raw samples live in `docs/audits/experience-benchmarks.json`.
+
+## Playback gates and benchmarks
+
+Install FFmpeg and the three Playwright engines, then generate original test content:
+
+```sh
+npx playwright install --with-deps chromium firefox webkit
+npm run fixtures:player
+npm run build
+npm run test:player
+npm run benchmark:player -- --before
+npm run benchmark:player -- --reference
+npm run benchmark:player
+```
+
+`playwright.player.config.ts` uses its own Worker/D1 port and blocks service workers to isolate media fixtures. The suite covers real MP4/HLS/DASH decoding, selected episodes, history/refresh/resume, transient segments, expired URLs, manual retry, keyboard/fullscreen and five layout widths. Torrentio transport checks use declared fixtures; they do not prove the external provider permits a real user. The ordinary deterministic suite retains service-worker/offline coverage. CI generates fixtures with FFmpeg, which is a test prerequisite only.
+
+Seek presentation accepts a frame within 0.5 seconds of the requested timestamp because playback advances after seeking; it is not a frame-accuracy test. An earlier 0.2-second harness window could miss an already resumed frame and falsely time out; all final variants use the same corrected condition.
+
+The benchmark preserves the old component under `tests/benchmarks/`, also exercises unconfigured hls.js/Shaka references, and reports actual presented-frame startup and seeking. Its three samples per case are exploratory, not statistically conclusive. Main-thread task duration and JS heap are narrower than total decoder/GPU CPU and memory. See [measured results and conditions](player.md).
+
+## Own media-service gates
+
+Install FFmpeg before `npm test`. `npm run test:media` covers private capabilities, original file indices, cancellation, state waits, codec policy and an actually seeded MKV. `npm run test:e2e:media` starts a real Worker, isolated local torrent peer and FFmpeg service; only discovery metadata is mocked. It covers decoded HLS, a cold seek, audio switches while playing/paused, data saving, network recovery and refresh on desktop/WebKit. Automation teardown explicitly deletes fixture leases because abrupt browser termination can skip page-hide events. Production crash recovery relies on idle expiry.
+
+Run `npm run benchmark:media` and `node scripts/benchmark-media-startup.mjs` only after other tests/builds finish; the generated source is prepared by the media E2E harness. The media benchmark requires GNU time at `/usr/bin/time`, or a path supplied in `MOCHI_BENCH_TIME`. They compare equivalent codec settings with different amounts of prepared video, and one-second polling versus state waits. Neither measures GPU use or public-peer performance.
+
+The player harness also supports `MOCHI_BENCH_PROTOCOLS`, `MOCHI_BENCH_NETWORKS`, `MOCHI_BENCH_RUNS` and `MOCHI_BENCH_LABEL` for focused, named runs. [The frozen v14 player source and commands](../tests/benchmarks/apex-v14/README.md) preserve VideoPlayer, PlaybackSession and core/playback together from commit `59774c17699238eda817adc0149bff944e580c7d`. A native codec reference is a narrower workload than Mochi's UI/state layer. Failed presented-frame seeks remain in the raw results.

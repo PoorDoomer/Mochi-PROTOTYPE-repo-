@@ -1,0 +1,8 @@
+{
+  "name": "@mochi/ip-compat",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "index.mjs",
+  "license": "MIT",
+  "description": "Narrow IP decoding compatibility for bittorrent-tracker; no address classification APIs"
+}

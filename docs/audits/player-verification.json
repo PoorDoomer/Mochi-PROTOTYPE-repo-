@@ -1,0 +1,25 @@
+{
+  "date": "2026-10-12",
+  "deterministicPlayerStories": 72,
+  "projects": [
+    "Chromium desktop",
+    "Chromium mobile",
+    "Firefox desktop",
+    "Linux WebKit mobile"
+  ],
+  "widths": [
+    320,
+    390,
+    768,
+    1440,
+    1920
+  ],
+  "decodeVerified": {
+    "MP4": "all four projects",
+    "HLS": "all four projects",
+    "DASH": "Chromium desktop/mobile and Firefox"
+  },
+  "gracefulFailureVerified": "Linux WebKit DASH fixture unsupported (Shaka 4032)",
+  "fixturePolicy": "Original FFmpeg generated video, mocked addon resources, real browser decoding; no real Torrentio service token or stream verified",
+  "physicalAppleAndroidPlaybackVerified": false
+}

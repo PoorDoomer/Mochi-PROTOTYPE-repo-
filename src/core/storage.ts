@@ -1,0 +1,264 @@
+import type { Entry, Preferences, Addon } from "./types";
+import { catalog } from "./catalog";
+import { apiOrigin } from "./platform";
+import bundled from "../providers/bundled.json";
+import { TORRENTIO_ID } from "../providers/stremio";
+const read = <T>(key: string, fallback: T): T => {
+  try {
+    return JSON.parse(localStorage.getItem(key) || "null") ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
+export const defaults: Preferences = {
+  theme: "sakura",
+  density: "comfortable",
+  layout: "grid",
+  reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  hero: true,
+  mascot: true,
+  fontSize: 16,
+  accent: "",
+  roundness: 22,
+  player: "mochi",
+  cardSize: "medium",
+  comicSpreads: false,
+  homeOrder: ["continue", "picks", "community", "sources"],
+  hiddenHome: [],
+  mascotStyle: "cat",
+  readingFont: "serif",
+  readingSize: 19,
+  readingLineHeight: 1.9,
+  readingWidth: 780,
+  videoVolume: 1,
+  videoSpeed: 1,
+  subtitleOffset: 0,
+  videoQuality: "auto",
+};
+export const storage = {
+  entries: () => read<Entry[]>("mochi.library", []),
+  prefs: () => ({
+    ...defaults,
+    ...read<Partial<Preferences>>("mochi.preferences", {}),
+  }),
+  addons: () => {
+    const defaults = bundled.map((a) => ({
+      ...a,
+      endpoint:
+        a.endpoint === "@mochi"
+          ? apiOrigin() + "/addons/mochi/manifest.json"
+          : a.endpoint,
+    })) as Addon[];
+    const saved = read<Addon[]>("mochi.addons", []);
+    if (localStorage.getItem("mochi.bundled.v3")) return saved;
+    // Existing users receive only the new addon. Never resurrect removed
+    // older addons, overwrite a configured URL, or reset a disabled addon.
+    const additions = localStorage.getItem("mochi.bundled.v2")
+      ? defaults.filter((a) => a.id === TORRENTIO_ID)
+      : defaults;
+    const result = [
+      ...saved,
+      ...additions.filter((a) => !saved.some((s) => s.id === a.id)),
+    ];
+    try {
+      localStorage.setItem("mochi.addons", JSON.stringify(result));
+      localStorage.setItem("mochi.bundled.v2", "1");
+      localStorage.setItem("mochi.bundled.v3", "1");
+    } catch {}
+    return result;
+  },
+  save: (key: string, value: unknown) => {
+    try {
+      localStorage.setItem("mochi." + key, JSON.stringify(value));
+    } catch {
+      throw new Error(
+        "Browser storage is full or unavailable. Export your library and free some space.",
+      );
+    }
+  },
+};
+export const starterEntries = () =>
+  [0, 2, 4, 8].map((i, index) => ({
+    media: catalog[i],
+    progress: [7, 120, 4, 15][index],
+    shelf: "In progress" as const,
+    favorite: false,
+    addedAt: new Date().toISOString(),
+  }));
+let connection: Promise<IDBDatabase> | undefined;
+export function database(): Promise<IDBDatabase> {
+  if (connection) return connection;
+  connection = new Promise((resolve, reject) => {
+    const request = indexedDB.open("mochi-files", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("files");
+    request.onsuccess = () => {
+      request.result.onversionchange = () => {
+        request.result.close();
+        connection = undefined;
+      };
+      resolve(request.result);
+    };
+    request.onerror = () => {
+      connection = undefined;
+      reject(request.error);
+    };
+  });
+  return connection;
+}
+let binaryRecords = false;
+export function storedBlob(value: unknown): Blob | undefined {
+  if (value === undefined || value instanceof Blob) return value;
+  const record = value as {
+    format?: string;
+    bytes?: ArrayBuffer;
+    type?: string;
+  };
+  if (
+    record?.format === "mochi-binary-v1" &&
+    record.bytes instanceof ArrayBuffer &&
+    typeof record.type === "string"
+  )
+    return new Blob([record.bytes], { type: record.type });
+  throw new Error(
+    "This stored file is unreadable. Restore a backup or import it again.",
+  );
+}
+export async function saveFiles(files: { id: string; blob: Blob }[]) {
+  if (!files.length) return;
+  const db = await database();
+  const write = (records: { id: string; value: unknown }[]) =>
+    new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("files", "readwrite");
+      tx.oncomplete = () => resolve();
+      // Request errors bubble before WebKit assigns transaction.error.
+      // Wait for the abort outcome instead of rejecting with a null error.
+      tx.onerror = () => {};
+      tx.onabort = () => reject(tx.error);
+      try {
+        for (const record of records)
+          tx.objectStore("files").put(record.value, record.id);
+      } catch (error) {
+        tx.abort();
+        reject(error);
+      }
+    });
+  if (!binaryRecords) {
+    try {
+      await write(files.map(({ id, blob }) => ({ id, value: blob })));
+      return;
+    } catch (error) {
+      // Some WebKit data stores reject Blob/File persistence. Retry the same
+      // atomic write as bytes; other failures (including quota) still surface.
+      if (
+        !(error instanceof DOMException) ||
+        !["UnknownError", "DataCloneError"].includes(error.name)
+      )
+        throw error;
+      binaryRecords = true;
+    }
+  }
+  const records = [];
+  for (const file of files)
+    records.push({
+      id: file.id,
+      value: {
+        format: "mochi-binary-v1",
+        bytes: await file.blob.arrayBuffer(),
+        type: file.blob.type,
+      },
+    });
+  await write(records);
+}
+export async function saveFile(id: string, file: Blob) {
+  await saveFiles([{ id, blob: file }]);
+}
+export async function getFile(id: string): Promise<Blob | undefined> {
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("files");
+    const request = tx.objectStore("files").get(id);
+    request.onsuccess = () => {
+      try {
+        resolve(storedBlob(request.result));
+      } catch (error) {
+        reject(error);
+      }
+    };
+    request.onerror = () => reject(request.error);
+  });
+}
+export async function removeFile(id: string) {
+  const db = await database();
+  const tx = db.transaction("files", "readwrite");
+  tx.objectStore("files").delete(id);
+  await new Promise<void>((r, j) => {
+    tx.oncomplete = () => r();
+    tx.onerror = tx.onabort = () => j(tx.error);
+  });
+}
+export async function removeFilesWithPrefix(prefix: string) {
+  const db = await database();
+  const tx = db.transaction("files", "readwrite");
+  const cursor = tx
+    .objectStore("files")
+    .openCursor(IDBKeyRange.bound(prefix, prefix + "\uffff"));
+  cursor.onsuccess = () => {
+    const item = cursor.result;
+    if (item) {
+      item.delete();
+      item.continue();
+    }
+  };
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = tx.onabort = () => reject(tx.error);
+  });
+}
+export async function fileKeys(prefix = "") {
+  const db = await database();
+  const tx = db.transaction("files");
+  const range = prefix
+    ? IDBKeyRange.bound(prefix, prefix + "\uffff")
+    : undefined;
+  const r = tx.objectStore("files").getAllKeys(range);
+  return new Promise<IDBValidKey[]>((resolve, reject) => {
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+export async function removeAssociatedDownloads(mediaId: string) {
+  const keys = await fileKeys();
+  for (const key of keys) {
+    if (typeof key !== "string" || !/:download(?::pending)?$/.test(key))
+      continue;
+    const file = await getFile(key);
+    if (!file) continue;
+    let data;
+    try {
+      data = JSON.parse(await file.text());
+    } catch {
+      continue;
+    }
+    if (data.mediaId === mediaId)
+      await removeFilesWithPrefix(key.replace(/:pending$/, ""));
+  }
+}
+export async function downloadMedia(entry: Entry) {
+  if (!entry.media.textUrl)
+    throw new Error(
+      "This source doesn’t offer a downloadable file. Import a DRM-free file to read offline.",
+    );
+  const r = await fetch(entry.media.textUrl);
+  if (!r.ok) throw new Error("The source could not provide this download.");
+  const blob = await r.blob();
+  if (blob.size > 100 * 1024 * 1024)
+    throw new Error("This download is over the 100 MB web limit.");
+  await saveFile(entry.media.id, blob);
+  return blob.size;
+}
+export function canonicalId(kind: string, id: string) {
+  if (id.startsWith("tt")) return "imdb:" + id;
+  if (kind === "anime" || kind === "manga") return "mal:" + id;
+  if (id.startsWith("10.")) return "doi:" + id.toLowerCase();
+  return id;
+}

@@ -1,0 +1,56 @@
+{
+  "commit": "ce4ab3e",
+  "fixtures": true,
+  "results": [
+    {
+      "width": 320,
+      "query": "",
+      "results": 0,
+      "beforeScroll": 3993,
+      "afterScroll": 0,
+      "searchRequests": 1,
+      "overflow": false,
+      "escapeClosesSettings": false
+    },
+    {
+      "width": 390,
+      "query": "",
+      "results": 0,
+      "beforeScroll": 3993,
+      "afterScroll": 0,
+      "searchRequests": 1,
+      "overflow": false,
+      "escapeClosesSettings": false
+    },
+    {
+      "width": 768,
+      "query": "",
+      "results": 0,
+      "beforeScroll": 2103,
+      "afterScroll": 0,
+      "searchRequests": 1,
+      "overflow": false,
+      "escapeClosesSettings": false
+    },
+    {
+      "width": 1440,
+      "query": "",
+      "results": 0,
+      "beforeScroll": 1931,
+      "afterScroll": 0,
+      "searchRequests": 1,
+      "overflow": false,
+      "escapeClosesSettings": false
+    },
+    {
+      "width": 1920,
+      "query": "",
+      "results": 0,
+      "beforeScroll": 1931,
+      "afterScroll": 0,
+      "searchRequests": 1,
+      "overflow": false,
+      "escapeClosesSettings": false
+    }
+  ]
+}

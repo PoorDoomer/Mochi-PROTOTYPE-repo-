@@ -1,0 +1,339 @@
+{
+  "environment": {
+    "node": "v24.19.0",
+    "platform": "linux",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "cores": 3,
+    "clipBytes": 25491104,
+    "resolution": "1920×1080 / H.264 / 30 fps / 18 seconds",
+    "samples": 5,
+    "hardwareAcceleration": "Headless Chromium; hardware decoding not asserted",
+    "chromium": "156.0.8078.4"
+  },
+  "playback": {
+    "mochi": [
+      {
+        "firstFrameMs": 14.700000000186265,
+        "seekMs": [280, 254.59999999962747, 191.6000000005588],
+        "droppedFrames": 0,
+        "totalFrames": 397
+      },
+      {
+        "firstFrameMs": 20.200000000186265,
+        "seekMs": [241.6000000005588, 254.8999999994412, 100],
+        "droppedFrames": 0,
+        "totalFrames": 397
+      },
+      {
+        "firstFrameMs": 36.60000000055879,
+        "seekMs": [309.5, 285.8999999994412, 101],
+        "droppedFrames": 0,
+        "totalFrames": 398
+      },
+      {
+        "firstFrameMs": 20.5,
+        "seekMs": [268.30000000074506, 200, 83.09999999962747],
+        "droppedFrames": 0,
+        "totalFrames": 398
+      },
+      {
+        "firstFrameMs": 16.5,
+        "seekMs": [634.5999999996275, 467.29999999981374, 359.6000000005588],
+        "droppedFrames": 1,
+        "totalFrames": 397
+      }
+    ],
+    "native": [
+      {
+        "firstFrameMs": 45.09999999962747,
+        "seekMs": [519.5999999996275, 481.90000000037253, 130.70000000018626],
+        "droppedFrames": 0,
+        "totalFrames": 398
+      },
+      {
+        "firstFrameMs": 38.299999999813735,
+        "seekMs": [283.79999999981374, 458.30000000074506, 228.09999999962747],
+        "droppedFrames": 0,
+        "totalFrames": 397
+      },
+      {
+        "firstFrameMs": 22.899999999441206,
+        "seekMs": [231.09999999962747, 220.40000000037253, 133.29999999981374],
+        "droppedFrames": 0,
+        "totalFrames": 397
+      },
+      {
+        "firstFrameMs": 27.09999999962747,
+        "seekMs": [279.20000000018626, 312.59999999962747, 176.70000000018626],
+        "droppedFrames": 0,
+        "totalFrames": 397
+      },
+      {
+        "firstFrameMs": 6.400000000372529,
+        "seekMs": [414, 389.40000000037253, 196.8999999994412],
+        "droppedFrames": 0,
+        "totalFrames": 397
+      }
+    ]
+  },
+  "page": [
+    {
+      "domContentLoadedMs": 78.8999999994412,
+      "fcpMs": 432,
+      "lcpMs": 432
+    },
+    {
+      "domContentLoadedMs": 134.40000000037253,
+      "fcpMs": 332,
+      "lcpMs": 332
+    },
+    {
+      "domContentLoadedMs": 76.40000000037253,
+      "fcpMs": 276,
+      "lcpMs": 276
+    },
+    {
+      "domContentLoadedMs": 70.79999999981374,
+      "fcpMs": 252,
+      "lcpMs": 252
+    },
+    {
+      "domContentLoadedMs": 107.1000000005588,
+      "fcpMs": 272,
+      "lcpMs": 388
+    }
+  ],
+  "bundles": [
+    {
+      "file": "Accounts-Di_RMA6F.js",
+      "bytes": 24551,
+      "gzipBytes": 8628
+    },
+    {
+      "file": "Admin-D8CdWXaI.js",
+      "bytes": 6761,
+      "gzipBytes": 2576
+    },
+    {
+      "file": "Appearance-CoYAbsR5.js",
+      "bytes": 10832,
+      "gzipBytes": 3567
+    },
+    {
+      "file": "Community-DAfHf1aI.js",
+      "bytes": 12243,
+      "gzipBytes": 3875
+    },
+    {
+      "file": "Details-B742lzC4.js",
+      "bytes": 4348,
+      "gzipBytes": 1706
+    },
+    {
+      "file": "Discover-CPfiJG-b.js",
+      "bytes": 3263,
+      "gzipBytes": 1556
+    },
+    {
+      "file": "Downloads-1BsstqxD.js",
+      "bytes": 2473,
+      "gzipBytes": 1140
+    },
+    {
+      "file": "FederatedSearch-DoeOwO-O.js",
+      "bytes": 4073,
+      "gzipBytes": 1904
+    },
+    {
+      "file": "Guide-CoRT3AQ6.js",
+      "bytes": 14626,
+      "gzipBytes": 5770
+    },
+    {
+      "file": "Library-D1PHH6ct.js",
+      "bytes": 10274,
+      "gzipBytes": 3397
+    },
+    {
+      "file": "LocalAuth-Bu9sPeYi.js",
+      "bytes": 2790,
+      "gzipBytes": 1230
+    },
+    {
+      "file": "Manga-vJHBEjov.js",
+      "bytes": 7400,
+      "gzipBytes": 2719
+    },
+    {
+      "file": "MangaReader-BnRwBqY5.js",
+      "bytes": 14726,
+      "gzipBytes": 5119
+    },
+    {
+      "file": "ProviderHub-BJBv6tdZ.js",
+      "bytes": 11775,
+      "gzipBytes": 4221
+    },
+    {
+      "file": "Reader-DhuI4sHy.js",
+      "bytes": 62479,
+      "gzipBytes": 22553
+    },
+    {
+      "file": "Sources-BvEEeMr-.js",
+      "bytes": 9985,
+      "gzipBytes": 3633
+    },
+    {
+      "file": "Statistics-BDVHjywH.js",
+      "bytes": 4056,
+      "gzipBytes": 1630
+    },
+    {
+      "file": "browser-BzBbrBKd.js",
+      "bytes": 32140,
+      "gzipBytes": 12333
+    },
+    {
+      "file": "check-CpgYB_5y.js",
+      "bytes": 288,
+      "gzipBytes": 240
+    },
+    {
+      "file": "chevron-right-DWyjnscr.js",
+      "bytes": 582,
+      "gzipBytes": 306
+    },
+    {
+      "file": "external-link-B5YRKcxi.js",
+      "bytes": 419,
+      "gzipBytes": 299
+    },
+    {
+      "file": "heart-DiLFh9tz.js",
+      "bytes": 414,
+      "gzipBytes": 313
+    },
+    {
+      "file": "hls-bsuTaLC4.js",
+      "bytes": 595074,
+      "gzipBytes": 185870
+    },
+    {
+      "file": "index-BFHPgyn9.js",
+      "bytes": 48995,
+      "gzipBytes": 17902
+    },
+    {
+      "file": "index-BaL76H3b.js",
+      "bytes": 67186,
+      "gzipBytes": 19928
+    },
+    {
+      "file": "index-CDWfVHQY.js",
+      "bytes": 4193,
+      "gzipBytes": 1882
+    },
+    {
+      "file": "index-CVjBti6W.js",
+      "bytes": 52233,
+      "gzipBytes": 7400
+    },
+    {
+      "file": "index-S2KEuNgf.js",
+      "bytes": 280085,
+      "gzipBytes": 87128
+    },
+    {
+      "file": "list-Jqh2tODX.js",
+      "bytes": 812,
+      "gzipBytes": 370
+    },
+    {
+      "file": "lock-Bb9Ed4Tz.js",
+      "bytes": 709,
+      "gzipBytes": 389
+    },
+    {
+      "file": "pdf-BtCWNl9F.js",
+      "bytes": 483739,
+      "gzipBytes": 144802
+    },
+    {
+      "file": "plus-CuBr5CAB.js",
+      "bytes": 317,
+      "gzipBytes": 250
+    },
+    {
+      "file": "reading-Cdj-U_OQ.js",
+      "bytes": 3605,
+      "gzipBytes": 1517
+    },
+    {
+      "file": "refresh-cw-Bx_DtfLG.js",
+      "bytes": 484,
+      "gzipBytes": 322
+    },
+    {
+      "file": "rotate-ccw-BiIgh1Ia.js",
+      "bytes": 363,
+      "gzipBytes": 282
+    },
+    {
+      "file": "trash-2-DfgbPsjt.js",
+      "bytes": 521,
+      "gzipBytes": 349
+    },
+    {
+      "file": "upload-Pu0gBfpE.js",
+      "bytes": 421,
+      "gzipBytes": 315
+    }
+  ],
+  "database": {
+    "rows": 10000,
+    "iterations": 100,
+    "medianMs": 0.19987299999775132,
+    "p95Ms": 1.9335570000039297,
+    "plan": [
+      {
+        "id": 5,
+        "parent": 0,
+        "notused": 223,
+        "detail": "SCAN t USING INDEX threads_created"
+      },
+      {
+        "id": 21,
+        "parent": 0,
+        "notused": 0,
+        "detail": "CORRELATED SCALAR SUBQUERY 1"
+      },
+      {
+        "id": 26,
+        "parent": 21,
+        "notused": 54,
+        "detail": "SEARCH v USING COVERING INDEX votes_thread (thread_id=?)"
+      },
+      {
+        "id": 38,
+        "parent": 0,
+        "notused": 0,
+        "detail": "CORRELATED SCALAR SUBQUERY 2"
+      },
+      {
+        "id": 43,
+        "parent": 38,
+        "notused": 54,
+        "detail": "SEARCH r USING COVERING INDEX replies_thread_created (thread_id=?)"
+      }
+    ]
+  },
+  "summary": {
+    "mochiFirstFrameMedianMs": 20.200000000186265,
+    "nativeFirstFrameMedianMs": 27.09999999962747,
+    "mochiSeekMedianMs": 254.8999999994412,
+    "nativeSeekMedianMs": 279.20000000018626,
+    "fcpMedianMs": 276,
+    "lcpMedianMs": 332
+  }
+}

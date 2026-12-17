@@ -1,0 +1,622 @@
+import { useEffect, useState, useRef } from "react";
+import {
+  ArrowLeft,
+  BookOpen,
+  ChevronRight,
+  LayoutGrid,
+  List,
+  RefreshCw,
+  Search,
+} from "lucide-react";
+import { discussionWork } from "../../shared/media-identity";
+import { fileKeys } from "../core/storage";
+import { delivery } from "../core/originals";
+import { enqueueMany } from "../core/downloads";
+import { useViewState, withParams } from "../core/navigation";
+import { useApp } from "../core/Store";
+import { Cover } from "../components/ui";
+import { Loading } from "../components/Loading";
+import {
+  mangaSources,
+  mangaApi,
+  mangaDetails,
+  chapterList,
+  mangaPath,
+  chapterPath,
+  chapterKey,
+  cacheJson,
+  windowKey,
+  preferredLanguage,
+  chapterWindow,
+  saveLanguage,
+  type Chapter,
+} from "../providers/manga";
+import type { Media } from "../core/types";
+
+export function MangaBrowser({
+  initial = "",
+  initialSource = "mangafreak",
+}: {
+  initial?: string;
+  initialSource?: string;
+}) {
+  const app = useApp();
+  const params = new URLSearchParams(app.search);
+  const request = useRef<AbortController | null>(null);
+  const [source, setSource] = useViewState(
+      "manga-source",
+      params.get("source") || initialSource,
+    ),
+    [search, setSearch] = useViewState(
+      "manga-query",
+      params.get("q") || initial,
+    ),
+    [items, setItems] = useViewState<Media[]>("manga-items", []),
+    [loading, setLoading] = useState(false),
+    [error, setError] = useViewState("manga-error", ""),
+    [next, setNext] = useViewState<number | null>("manga-next", null),
+    [searched, setSearched] = useViewState("manga-searched", false);
+  const [complete, setComplete] = useViewState("manga-complete", false);
+  const [failedOffset, setFailedOffset] = useViewState(
+    "manga-failed-offset",
+    0,
+  );
+  const [layout, setLayout] = useViewState<"grid" | "list">(
+    "manga-layout",
+    app.prefs.layout,
+  );
+  const mangaCatalogs = [
+    ...mangaSources
+      .slice()
+      .sort(
+        (a, b) =>
+          Number(b.id === initialSource) - Number(a.id === initialSource),
+      ),
+    ...app.workspace.mangaAddons.filter((a) => a.enabled),
+  ];
+  async function run(s = source, q = search, offset = 0) {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setLoading(true);
+    setError("");
+    setComplete(false);
+    setFailedOffset(offset);
+    if (!offset) {
+      setItems([]);
+      setNext(null);
+    }
+    app.navigate(withParams(app.path, { source: s, q: q.trim() }), {
+      replace: true,
+    });
+    setSearched(true);
+    try {
+      const r = await mangaApi<{ items: Media[]; next: number | null }>(
+        s,
+        "search",
+        { q, offset: String(offset) },
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      setItems((v) => [
+        ...new Map(
+          (offset ? [...v, ...r.items] : r.items).map((m) => [m.id, m]),
+        ).values(),
+      ]);
+      setNext(r.next);
+    } catch (e) {
+      if (!controller.signal.aborted) setError((e as Error).message);
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoading(false);
+        setComplete(true);
+      }
+    }
+  }
+  useEffect(() => {
+    if (!complete) void run(source, search);
+    return () => request.current?.abort();
+  }, [initial, initialSource]);
+  return (
+    <>
+      <form
+        className="discover-search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          app.navigate(
+            withParams("/search", { kind: "manga", q: search.trim() }),
+          );
+        }}
+      >
+        <Search size={20} />
+        <input
+          aria-label="Search manga to read"
+          placeholder="Which manga are you looking for?"
+          value={search}
+          maxLength={150}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <button
+          className="button"
+          aria-busy={loading}
+          aria-label="Search manga"
+          type="button"
+          onClick={() => void run()}
+        >
+          Search {mangaCatalogs.find((s) => s.id === source)?.name || "manga"}
+        </button>
+        <button className="button primary" type="submit">
+          Search all manga sources
+        </button>
+      </form>
+      <div className="browse-heading">
+        <h2>Browse by source</h2>
+        <div className="view-switch" role="group" aria-label="Manga view">
+          <button
+            aria-pressed={layout === "grid"}
+            aria-label="Cover grid"
+            onClick={() => setLayout("grid")}
+          >
+            <LayoutGrid size={18} />
+          </button>
+          <button
+            aria-pressed={layout === "list"}
+            aria-label="Detailed list"
+            onClick={() => setLayout("list")}
+          >
+            <List size={19} />
+          </button>
+        </div>
+      </div>
+      <div className="library-tabs" aria-label="Manga sources">
+        {mangaCatalogs.map((s) => (
+          <button
+            key={s.id}
+            className={source === s.id ? "active" : ""}
+            aria-pressed={source === s.id}
+            onClick={() => {
+              setSource(s.id);
+              setItems([]);
+              setNext(null);
+              void run(s.id);
+            }}
+          >
+            {s.name}
+          </button>
+        ))}
+      </div>
+      {error && (
+        <div className="reader-notice" role="alert">
+          <p>{error}</p>
+          <button
+            className="button"
+            onClick={() => void run(source, search, failedOffset)}
+          >
+            Retry search
+          </button>
+          <p>Try another installed source if this one is unavailable.</p>
+        </div>
+      )}
+      {loading && !items.length && (
+        <Loading label="Finding manga from your selected source…" />
+      )}
+      {!search && (
+        <button className="delivery-strip" onClick={() => app.resume(delivery)}>
+          <img src="/assets/sprouts-4.webp" width="46" height="46" alt="" />
+          <span>
+            <strong>The Last Delivery</strong>
+            <small>Included · 2 chapters</small>
+          </span>
+          <span>
+            Read now <ChevronRight size={16} />
+          </span>
+        </button>
+      )}
+      <div
+        className="manga-results browse-results"
+        data-view={layout}
+        aria-label="Manga results"
+      >
+        {items.map((m) => (
+          <button
+            className="manga-result"
+            key={m.sourceId}
+            data-title-id={m.id}
+            aria-label={"View chapters of " + m.title + " from " + m.source}
+            onClick={() =>
+              app.navigate(mangaPath(source, m.sourceId!), { focusTitle: m.id })
+            }
+          >
+            <Cover media={m} />
+            <span>
+              <strong>{m.title}</strong>
+              <small>
+                {m.creator && m.creator !== "Manga source"
+                  ? m.creator
+                  : m.source}
+              </small>
+            </span>
+            <ChevronRight size={18} />
+          </button>
+        ))}
+      </div>
+      {searched && !loading && !error && !items.length && (
+        <div className="reader-notice">
+          <h3>No matching manga yet</h3>
+          <p>Try an alternate title or switch source above.</p>
+        </div>
+      )}
+      {next !== null && (
+        <button
+          className="button"
+          disabled={loading || search.trim() !== (params.get("q") || "")}
+          onClick={() => void run(source, search, next)}
+        >
+          More manga
+        </button>
+      )}
+      {!searched && (
+        <div className="reader-notice">
+          <BookOpen size={35} />
+          <h3>Pick a story, stay a little longer.</h3>
+          <p>The installed sources support chapter lists and our own reader.</p>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function MangaTitle({ source, id }: { source: string; id: string }) {
+  const app = useApp();
+  const moreRequest = useRef<AbortController | null>(null);
+  const [media, setMedia] = useViewState<Media | undefined>(
+      "chapter-media",
+      undefined,
+    ),
+    [chapters, setChapters] = useViewState<Chapter[]>("chapter-list", []),
+    [language, setLanguage] = useState(() => preferredLanguage(source, id)),
+    [next, setNext] = useViewState<number | null>("chapter-next", null),
+    [loading, setLoading] = useState(true),
+    [error, setError] = useState(""),
+    [retry, setRetry] = useState(0),
+    [saved, setSaved] = useState<Set<string>>(new Set()),
+    [filter, setFilter] = useViewState("chapter-filter", "");
+  const [loadedLanguage, setLoadedLanguage] = useViewState(
+    "chapter-loaded-language",
+    "",
+  );
+  useEffect(() => {
+    if (media && !retry) return;
+    const c = new AbortController();
+    mangaDetails(source, id, c.signal)
+      .then((m) => {
+        if (!c.signal.aborted) setMedia(m);
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) setError(e.message);
+      });
+    return () => c.abort();
+  }, [source, id, retry]);
+  useEffect(() => {
+    moreRequest.current?.abort();
+    if (loadedLanguage === language && !retry) {
+      setLoading(false);
+      return;
+    }
+    const c = new AbortController();
+    setLoading(true);
+    setError("");
+    setChapters([]);
+    setLoadedLanguage("");
+    setNext(null);
+    saveLanguage(source, id, language);
+    (async () =>
+      !navigator.onLine
+        ? await chapterWindow(source, id, "", c.signal)
+        : await chapterList(source, id, language, 0, c.signal))()
+      .then((d) => {
+        if (c.signal.aborted) return;
+        setChapters(d.chapters);
+        setNext(d.next);
+        setLoadedLanguage(language);
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) setError(e.message);
+      })
+      .finally(() => {
+        if (!c.signal.aborted) setLoading(false);
+      });
+    return () => {
+      c.abort();
+      moreRequest.current?.abort();
+    };
+  }, [source, id, language, retry]);
+  useEffect(() => {
+    if (source === "mochi") {
+      setSaved(new Set(chapters.map((c) => c.id)));
+      return;
+    }
+    let active = true;
+    // Keys ending in :download are committed chapters. Page and :pending
+    // records must never make an incomplete chapter available offline.
+    if (!chapters.length) return;
+    const refresh = () =>
+      fileKeys("manga:" + source + ":")
+        .then((keys) => {
+          if (!active) return;
+          const stored = new Set(keys);
+          setSaved(
+            new Set(
+              chapters
+                .filter((c) => stored.has(chapterKey(source, c.id)))
+                .map((c) => c.id),
+            ),
+          );
+        })
+        .catch(() => {
+          if (active) setSaved(new Set());
+        });
+    void refresh();
+    window.addEventListener("mochi:downloaded", refresh);
+    return () => {
+      active = false;
+      window.removeEventListener("mochi:downloaded", refresh);
+    };
+  }, [chapters, source]);
+  async function more() {
+    if (
+      next === null ||
+      loading ||
+      (moreRequest.current && !moreRequest.current.signal.aborted)
+    )
+      return;
+    setError("");
+    const c = new AbortController();
+    moreRequest.current = c;
+    setLoading(true);
+    try {
+      const d = await chapterList(source, id, language, next, c.signal);
+      if (c.signal.aborted) return;
+      setChapters((v) => [
+        ...new Map([...v, ...d.chapters].map((ch) => [ch.id, ch])).values(),
+      ]);
+      setNext(d.next);
+    } catch (e) {
+      if (!c.signal.aborted) setError((e as Error).message);
+    } finally {
+      if (moreRequest.current === c) moreRequest.current = null;
+      if (!c.signal.aborted) setLoading(false);
+    }
+  }
+  const [limit, setLimit] = useViewState("chapter-limit", 80);
+  const visible = chapters
+    .filter((c) => app.online || saved.has(c.id))
+    .filter(
+      (c) =>
+        !filter ||
+        (c.number + " " + c.title).toLowerCase().includes(filter.toLowerCase()),
+    );
+  const last = app.entries.find((e) => e.media.id === media?.id)?.reader;
+  const resume =
+    last?.source === source &&
+    last.mangaId === id &&
+    visible.find((c) => c.id === last.chapterId);
+  const start = resume || visible[0];
+  const nextDownloads = visible
+    .slice(resume ? visible.indexOf(resume) : 0)
+    .filter((c) => !saved.has(c.id))
+    .slice(0, 5);
+  const queueChapters = (list: Chapter[]) => {
+    if (!media || !list.length) return;
+    try {
+      enqueueMany(list.map((c) => ({ media, source, chapter: c.id })));
+      if (!app.entries.some((e) => e.media.id === media.id)) app.add(media);
+      app.toast(list.length + " chapters queued for offline reading ♡");
+    } catch (e) {
+      app.toast((e as Error).message);
+    }
+  };
+  function openChapter(c: Chapter) {
+    if (media && !app.entries.some((e) => e.media.id === media.id))
+      app.add(media);
+    app.toast("");
+    void cacheJson(windowKey(source, id, language), {
+      chapters,
+      next,
+    }).catch(() => {});
+    app.navigate(chapterPath(source, id, c.id));
+  }
+  const available = media?.languages?.length ? media.languages : ["en"];
+  return (
+    <>
+      <button
+        className="text-link"
+        onClick={() => app.back("/manga", "@browse")}
+      >
+        <ArrowLeft size={16} />
+        {app.backLabel || "Manga sources"}
+      </button>
+      {media && (
+        <div className="manga-title">
+          <div className="manga-title-cover">
+            <Cover media={media} />
+          </div>
+          <div>
+            <span className="eyebrow">
+              {media.source} · YOUR READING CORNER
+            </span>
+            <h2>{media.title}</h2>
+            <p className="description">{media.description}</p>
+            <div className="row">
+              {start && (
+                <button
+                  className="button primary"
+                  onClick={() => openChapter(start)}
+                >
+                  <BookOpen size={17} />
+                  {resume ? "Resume chapter " : "Read chapter "}
+                  {start.number || start.title || "special"}
+                </button>
+              )}
+              <button className="button" onClick={() => app.add(media)}>
+                {app.entries.some((e) => e.media.id === media.id)
+                  ? "In your library ♡"
+                  : "Add to library"}
+              </button>
+              <button
+                className="button"
+                onClick={() =>
+                  app.navigate(
+                    "/community?media=" +
+                      encodeURIComponent(
+                        discussionWork(media, app.workspace.editionLinks),
+                      ) +
+                      "&title=" +
+                      encodeURIComponent(media.title),
+                  )
+                }
+              >
+                Discuss this manga
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      <div className="chapter-heading">
+        <h2>Chapters</h2>
+        {source !== "mochi" && app.online && visible.length > 0 && (
+          <>
+            {visible.length > 5 && (
+              <button
+                className="button"
+                disabled={!media || !nextDownloads.length}
+                onClick={() => queueChapters(nextDownloads)}
+              >
+                {nextDownloads.length
+                  ? "Save next " + nextDownloads.length
+                  : "Saved offline"}
+              </button>
+            )}
+            {visible.length > 0 && (
+              <button
+                className="button"
+                disabled={!media || !visible.some((c) => !saved.has(c.id))}
+                onClick={() =>
+                  queueChapters(visible.filter((c) => !saved.has(c.id)))
+                }
+              >
+                Download listed chapters
+              </button>
+            )}
+          </>
+        )}
+        <label>
+          Language{" "}
+          <select
+            aria-label="Chapter language"
+            value={language}
+            onChange={(e) => {
+              setFilter("");
+              setLimit(80);
+              setLanguage(e.target.value);
+            }}
+          >
+            {[...new Set(["en", ...available])].map((l) => (
+              <option key={l} value={l}>
+                {new Intl.DisplayNames(["en"], { type: "language" }).of(l) || l}
+              </option>
+            ))}
+          </select>
+        </label>
+        <input
+          aria-label="Find a chapter"
+          placeholder="Find chapter…"
+          value={filter}
+          onChange={(e) => {
+            setLimit(80);
+            setFilter(e.target.value);
+          }}
+        />
+      </div>
+      {error && (
+        <div className="reader-notice" role="alert">
+          <p>{error}</p>
+          <button className="button" onClick={() => setRetry((v) => v + 1)}>
+            <RefreshCw size={15} />
+            Retry
+          </button>
+        </div>
+      )}
+      {loading && !chapters.length && <Loading />}
+      <div className="chapter-list">
+        {!visible.length && filter && (
+          <button className="button" onClick={() => setFilter("")}>
+            No matches · Clear filter
+          </button>
+        )}
+        {visible.slice(0, limit).map((c) => (
+          <button
+            key={c.id}
+            className="chapter-row"
+            onClick={() => openChapter(c)}
+          >
+            <BookOpen size={19} />
+            <span>
+              <strong>
+                Chapter {c.number || "special"}
+                {c.title ? " · " + c.title : ""}
+              </strong>
+              <small>
+                {c.group}
+                {c.pages ? " · " + c.pages + " pages" : ""}
+                {saved.has(c.id) ? " · Saved offline ♡" : ""}
+              </small>
+            </span>
+            <ChevronRight size={18} />
+          </button>
+        ))}
+      </div>
+      {!loading && !error && !chapters.length && (
+        <div className="reader-notice">
+          <h3>No chapters in this language</h3>
+          <p>Choose another language above, or try another manga source.</p>
+          <button
+            className="button"
+            onClick={() =>
+              app.navigate(
+                "/manga/search/" + encodeURIComponent(media?.title || ""),
+              )
+            }
+          >
+            Find another edition
+          </button>
+        </div>
+      )}
+      {!app.online && !loading && chapters.length > 0 && saved.size === 0 && (
+        <div className="reader-notice">
+          <h3>No saved chapters in this language</h3>
+          <p>
+            Choose a language with downloaded chapters, or connect to download
+            this edition.
+          </p>
+        </div>
+      )}
+      {visible.length > limit ? (
+        <button className="button" onClick={() => setLimit((v) => v + 80)}>
+          Show more chapters · {visible.length - limit} remaining
+        </button>
+      ) : (
+        next !== null &&
+        app.online && (
+          <button
+            className="button"
+            disabled={loading}
+            onClick={() => void more()}
+          >
+            {loading ? "Loading…" : "Load more chapters"}
+          </button>
+        )
+      )}
+    </>
+  );
+}

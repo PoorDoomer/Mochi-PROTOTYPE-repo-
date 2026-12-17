@@ -1,0 +1,48 @@
+{
+  "conditions": {
+    "node": "v24.19.0",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "runs": 3,
+    "source": "Same original 24-second 720p/30fps two-audio MKV, seeded from a loopback peer",
+    "comparison": "One-second status polling versus bounded state-change waits; same service/metadata/probe path",
+    "limits": "Observed service readiness, not first video frame. Sequential paired runs on a shared runner; no public-peer, production TLS or cold OS-cache claim."
+  },
+  "samples": [
+    {
+      "strategy": "poll-1s",
+      "run": 0,
+      "observedReadyMs": 1029.688984,
+      "controlRequests": 2
+    },
+    {
+      "strategy": "state-wait",
+      "run": 0,
+      "observedReadyMs": 585.478458,
+      "controlRequests": 3
+    },
+    {
+      "strategy": "poll-1s",
+      "run": 1,
+      "observedReadyMs": 1012.1178289999998,
+      "controlRequests": 2
+    },
+    {
+      "strategy": "state-wait",
+      "run": 1,
+      "observedReadyMs": 619.5912440000002,
+      "controlRequests": 3
+    },
+    {
+      "strategy": "poll-1s",
+      "run": 2,
+      "observedReadyMs": 1011.493442,
+      "controlRequests": 2
+    },
+    {
+      "strategy": "state-wait",
+      "run": 2,
+      "observedReadyMs": 841.3587720000005,
+      "controlRequests": 3
+    }
+  ]
+}

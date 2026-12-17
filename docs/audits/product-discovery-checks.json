@@ -1,0 +1,11 @@
+{
+  "kind": "series",
+  "before": {
+    "status": 400,
+    "error": "Legacy Cinemeta top catalog redirects"
+  },
+  "after": {
+    "status": 200,
+    "items": 50
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "conditions": "Synthetic 20/80/300 ms successful sources. Alternating order, one warmup and ten samples per mode. Time to first usable stream at UI callback, excludes rendering and playback.",
+  "node": "v24.22.3",
+  "results": {
+    "batch": {
+      "samples": 10,
+      "p50ms": 300.76,
+      "p95ms": 306.71
+    },
+    "progressive": {
+      "samples": 10,
+      "p50ms": 20.37,
+      "p95ms": 22.53
+    }
+  }
+}

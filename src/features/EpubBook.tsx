@@ -1,0 +1,247 @@
+import { useEffect, useMemo, useState, useRef } from "react";
+import DOMPurify from "dompurify";
+import { unpackAsync } from "../core/archive";
+import { useApp } from "../core/Store";
+export interface EpubChapter {
+  title: string;
+  html: string;
+  language: string;
+}
+export async function openEpub(
+  blob: Blob,
+): Promise<{ chapters: EpubChapter[]; dispose: () => void }> {
+  const files = await unpackAsync(new Uint8Array(await blob.arrayBuffer()));
+  const decode = (name: string) => {
+    if (!files[name] || files[name].length > 2 * 1024 * 1024)
+      throw new Error("Missing or oversized EPUB chapter.");
+    return new TextDecoder().decode(files[name]);
+  };
+  const xml = (text: string) => {
+    const doc = new DOMParser().parseFromString(text, "application/xml");
+    if (doc.querySelector("parsererror"))
+      throw new Error("This EPUB contains invalid XML.");
+    return doc;
+  };
+  const packageName = xml(decode("META-INF/container.xml"))
+    .querySelector("rootfile")
+    ?.getAttribute("full-path");
+  if (!packageName) throw new Error("This file has no EPUB package.");
+  const root = packageName.slice(0, packageName.lastIndexOf("/") + 1);
+  const pkg = xml(decode(packageName));
+  const items = new Map(
+    Array.from(pkg.querySelectorAll("manifest item")).map((i) => [
+      i.getAttribute("id"),
+      i.getAttribute("href"),
+    ]),
+  );
+  const urls: string[] = [];
+  const resolve = (name: string, base: string) =>
+    decodeURIComponent(
+      new URL(name, "https://epub.invalid/" + base).pathname.slice(1),
+    );
+  const chapters = Array.from(pkg.querySelectorAll("spine itemref")).map(
+    (ref, index) => {
+      const href = items.get(ref.getAttribute("idref"));
+      if (!href) throw new Error("Missing EPUB spine entry.");
+      const name = resolve(href, root + "_");
+      const doc = new DOMParser().parseFromString(decode(name), "text/html");
+      doc.querySelectorAll("img, image").forEach((img) => {
+        const src =
+          img.getAttribute("src") ||
+          img.getAttribute("href") ||
+          img.getAttribute("xlink:href");
+        if (!src) return img.remove();
+        const imagePath = resolve(src, name);
+        if (
+          !files[imagePath] ||
+          !/\.(?:png|jpe?g|gif|webp|svg)$/i.test(imagePath)
+        )
+          return img.remove();
+        const vector = /\.svg$/i.test(imagePath);
+        // SVG illustrations remain image documents, never inline HTML. Strip
+        // references, scripting, CSS and animation before issuing their blob.
+        const image = vector
+          ? DOMPurify.sanitize(decode(imagePath), {
+              USE_PROFILES: { svg: true },
+              FORBID_TAGS: [
+                "script",
+                "foreignObject",
+                "style",
+                "animate",
+                "animateMotion",
+                "animateTransform",
+                "set",
+                "image",
+                "use",
+                "a",
+              ],
+              FORBID_ATTR: ["style", "href", "xlink:href"],
+              ALLOW_DATA_ATTR: false,
+            })
+          : (files[imagePath] as BlobPart);
+        const mime = vector
+          ? "image/svg+xml"
+          : /\.png$/i.test(imagePath)
+            ? "image/png"
+            : /\.webp$/i.test(imagePath)
+              ? "image/webp"
+              : /\.gif$/i.test(imagePath)
+                ? "image/gif"
+                : "image/jpeg";
+        const url = URL.createObjectURL(new Blob([image], { type: mime }));
+        urls.push(url);
+        // EPUB covers commonly wrap a raster <image> in SVG. Keep the safe
+        // archive-backed image without admitting SVG's executable surface.
+        if (img.localName === "image") {
+          const cover = doc.createElement("img");
+          cover.src = url;
+          cover.alt =
+            img.closest("svg")?.querySelector("title")?.textContent ||
+            "Book illustration";
+          (img.closest("svg") || img).replaceWith(cover);
+        } else img.setAttribute("src", url);
+      });
+      const html = DOMPurify.sanitize(doc.body.innerHTML, {
+        ADD_URI_SAFE_ATTR: ["src"],
+        FORBID_TAGS: [
+          "script",
+          "style",
+          "iframe",
+          "form",
+          "input",
+          "object",
+          "embed",
+          "svg",
+          "math",
+          "link",
+        ],
+        FORBID_ATTR: ["style", "href", "srcset"],
+      });
+      return {
+        title:
+          doc.querySelector("h1,h2,title")?.textContent?.slice(0, 160) ||
+          "Chapter " + (index + 1),
+        html,
+        language:
+          [
+            doc.documentElement.getAttribute("lang"),
+            doc.documentElement.getAttribute("xml:lang"),
+            pkg.getElementsByTagNameNS("*", "language")[0]?.textContent,
+          ].find((v) => v && /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/i.test(v)) ||
+          "en",
+      };
+    },
+  );
+  if (!chapters.length) throw new Error("No readable chapters in this EPUB.");
+  return { chapters, dispose: () => urls.forEach(URL.revokeObjectURL) };
+}
+export function EpubBook({
+  chapters,
+  page,
+  font,
+  mediaId,
+}: {
+  chapters: EpubChapter[];
+  page: number;
+  font: number;
+  mediaId: string;
+}) {
+  const app = useApp();
+  const frame = useRef<HTMLIFrameElement>(null),
+    lastScroll = useRef(0);
+  const entry = app.entries.find((e) => e.media.id === mediaId);
+  const chapter = chapters[Math.min(page, chapters.length - 1)];
+  const escape = (s: string) =>
+    s.replace(
+      /[&<>"']/g,
+      (c) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[c]!,
+    );
+  const document = useMemo(
+    () =>
+      `<!doctype html><html lang="${chapter?.language || "en"}"><head><title>${escape(chapter?.title || "EPUB chapter")}</title><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob:; style-src 'unsafe-inline'"><style>body{font:${font}px/${app.prefs.readingLineHeight} ${app.prefs.readingFont === "serif" ? "Georgia,serif" : "system-ui,sans-serif"};max-width:${app.prefs.readingWidth}px;margin:24px auto;padding:0 22px;color:#403740;background:#fffdfa;overflow-wrap:anywhere;letter-spacing:${app.prefs.readingFont === "dyslexic" ? ".06em" : "normal"}}img{max-width:100%;height:auto}h1,h2{line-height:1.4}mark{background:#ffe6a1;color:inherit}</style></head><body><main>${chapter?.html || ""}</main></body></html>`,
+    [
+      chapter,
+      font,
+      app.prefs.readingLineHeight,
+      app.prefs.readingFont,
+      app.prefs.readingWidth,
+    ],
+  );
+  function decorate() {
+    const doc = frame.current?.contentDocument;
+    if (!doc?.body) return;
+    doc
+      .querySelectorAll("mark[data-mochi]")
+      .forEach((m) => m.replaceWith(...m.childNodes));
+    doc.body.normalize();
+    for (const a of app.workspace.annotations.filter(
+      (a) =>
+        a.mediaId === mediaId &&
+        a.page === page &&
+        a.kind === "highlight" &&
+        a.quote,
+    )) {
+      const index = doc.body.textContent?.indexOf(a.quote) ?? -1;
+      if (index < 0) continue;
+      const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT),
+        nodes: { node: Node; start: number; end: number }[] = [];
+      let n: Node | null,
+        offset = 0;
+      while ((n = walker.nextNode())) {
+        const end = offset + (n.textContent?.length || 0);
+        if (end > index && offset < index + a.quote.length)
+          nodes.push({
+            node: n,
+            start: Math.max(0, index - offset),
+            end: Math.min(end - offset, index + a.quote.length - offset),
+          });
+        offset = end;
+      }
+      for (const x of nodes.reverse()) {
+        const range = doc.createRange();
+        range.setStart(x.node, x.start);
+        range.setEnd(x.node, x.end);
+        const mark = doc.createElement("mark");
+        mark.dataset.mochi = a.id;
+        range.surroundContents(mark);
+      }
+    }
+  }
+  useEffect(() => {
+    decorate();
+  }, [app.workspace.annotations, page]);
+  return (
+    <div className="epub-reader">
+      <iframe
+        title={chapter?.title || "EPUB chapter"}
+        sandbox="allow-same-origin"
+        srcDoc={document}
+        ref={frame}
+        onLoad={(e) => {
+          const win = e.currentTarget.contentWindow;
+          if (!win) return;
+          win.scrollTo(
+            0,
+            entry?.position?.page === page ? entry.position.scroll || 0 : 0,
+          );
+          const save = () => {
+            if (performance.now() - lastScroll.current < 1000) return;
+            lastScroll.current = performance.now();
+            app.update(mediaId, {
+              position: { kind: "file", page, scroll: win.scrollY },
+            });
+          };
+          win.addEventListener("scroll", save, { passive: true });
+          decorate();
+        }}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "org.example.manga",
+  "name": "My manga source",
+  "version": "1.0.0",
+  "language": "en",
+  "description": "A Mochi HTTP manga adapter",
+  "resources": ["search", "details", "chapters", "pages"],
+  "imageHosts": [{ "host": "images.mangafreak.me", "pathPrefix": "/mangas/" }]
+}

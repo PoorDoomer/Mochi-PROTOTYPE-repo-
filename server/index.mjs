@@ -1,0 +1,551 @@
+import {
+  json,
+  clean,
+  identity,
+  body,
+  remote,
+  safeUrl,
+  SourceHttpError,
+} from "./security.mjs";
+import { pair, deviceRoute, deviceIdentity } from "./pairing.mjs";
+import { search, manifest, resource, animeMapping } from "./providers.mjs";
+import { openapi } from "./openapi.mjs";
+import { openCinemaManifest, openCinema } from "./open-cinema.mjs";
+import { assetBytes } from "./assets.mjs";
+import { mangaSources, mangaResource, mangaImage } from "./manga.mjs";
+import { customMangaApi, customMangaImage } from "./manga-addons.mjs";
+import { readDiscussion, postComment, changeComment } from "./discussions.mjs";
+import { browserTorrent } from "./browser-torrents.mjs";
+import { mediaRelay } from "./media-relay.mjs";
+import { enhancedApi } from "./enhanced.mjs";
+const assets = typeof __ASSETS__ === "undefined" ? {} : __ASSETS__;
+const query =
+  "SELECT t.id,t.media_id,t.media_title,t.title,t.body,t.author,t.category,t.spoiler,t.locked,t.created_at,t.channel,t.scope, (SELECT COUNT(*) FROM votes v WHERE v.thread_id=t.id) AS votes, (SELECT COUNT(*) FROM replies r WHERE r.thread_id=t.id) AS replies FROM threads t";
+const publicRoutes = new Set([
+  "/api/anime-map",
+  "/api/search",
+  "/api/addons/manifest",
+  "/api/addons/resource",
+  "/api/torrent/browser",
+  "/api/playback-service",
+  "/api/playback-service/session",
+  "/api/subtitle",
+  "/api/opds",
+  "/api/openapi.json",
+  "/api/forum",
+  "/api/discussions",
+  "/api/community/settings",
+  "/api/manga",
+  "/api/manga/image",
+]);
+async function api(request, env) {
+  const u = new URL(request.url),
+    path = u.pathname,
+    db = env.DB;
+  const cross =
+    request.headers.has("origin") && request.headers.get("origin") !== u.origin;
+  const device =
+    deviceRoute(path) && request.headers.has("authorization")
+      ? await deviceIdentity(request, db)
+      : null;
+  const user =
+    deviceRoute(path) && (cross || request.headers.has("authorization"))
+      ? device?.user || null
+      : identity(request, env);
+  if (path.startsWith("/api/pair/")) return pair(request, db, user, device);
+  if (deviceRoute(path) && request.headers.has("authorization") && !device)
+    return json(
+      { error: "Your community session expired. Connect again." },
+      401,
+    );
+  if (
+    user &&
+    db &&
+    (path === "/api/session" || path.startsWith("/api/admin"))
+  ) {
+    const owner = await db
+      .prepare("SELECT value FROM settings WHERE key='ownerUserId'")
+      .first();
+    if (owner?.value === user.id) user.admin = true;
+  }
+  if (path === "/api/anime-map" && request.method === "GET")
+    return json(await animeMapping(u.searchParams.get("mal") || ""));
+  if (path === "/api/manga" && request.method === "GET") {
+    if (!u.searchParams.get("action")) return json({ sources: mangaSources });
+    return json(
+      await mangaResource(
+        u.searchParams.get("source"),
+        u.searchParams.get("action"),
+        Object.fromEntries(u.searchParams),
+      ),
+    );
+  }
+  if (path === "/api/manga/image" && request.method === "GET")
+    return u.searchParams.get("endpoint")
+      ? customMangaImage(
+          u.searchParams.get("endpoint"),
+          u.searchParams.get("url"),
+        )
+      : mangaImage(u.searchParams.get("url"));
+  if (request.method !== "GET") {
+    const origin = request.headers.get("origin");
+    if (
+      ![
+        "/api/addons/manifest",
+        "/api/addons/resource",
+        "/api/torrent/browser",
+        "/api/playback-service/session",
+        "/api/subtitle",
+        "/api/opds",
+      ].includes(path) &&
+      !device &&
+      origin &&
+      origin !== u.origin &&
+      !(env.DEV_AUTH === "true" && new URL(origin).hostname === "127.0.0.1")
+    )
+      return json({ error: "This action must come from Mochi." }, 403);
+  }
+  if (path === "/api/openapi.json" && request.method === "GET")
+    return json(openapi);
+  const custom = await customMangaApi(request);
+  if (custom) return custom;
+  const enhanced = await enhancedApi(request, env, user);
+  if (enhanced) return enhanced;
+  const media = await mediaRelay(request, env);
+  if (media) return media;
+  const methods = ["/api/forum", "/api/discussions"].includes(path)
+    ? ["GET", "POST"]
+    : [
+          "/api/session",
+          "/api/search",
+          "/api/community/settings",
+          "/api/admin",
+        ].includes(path)
+      ? ["GET"]
+      : /^\/api\/forum\/[^/]+$/.test(path)
+        ? ["GET"]
+        : ["POST"];
+  if (!methods.includes(request.method))
+    return json({ error: "Method not allowed." }, 405);
+  if (path === "/api/session")
+    return json({
+      user,
+      adminConfigured: !!env.ADMIN_EMAIL || !!env.ADMIN_SETUP_TOKEN,
+    });
+  if (path === "/api/search") {
+    return json({
+      items: await search(
+        u.searchParams.get("kind") || "anime",
+        clean(u.searchParams.get("q"), 150),
+      ),
+    });
+  }
+  if (path === "/api/torrent/browser" && request.method === "POST")
+    return json({
+      ...(await browserTorrent(await body(request))),
+      embedAvailable: env.MOCHI_WEBTOR_EMBED_ENABLED === "true",
+    });
+  if (path === "/api/subtitle" && request.method === "POST") {
+    const p = await body(request);
+    return json({ text: await remote(p.url) });
+  }
+  if (path === "/api/addons/manifest" && request.method === "POST") {
+    const p = await body(request);
+    if (p.endpoint === u.origin + "/addons/mochi/manifest.json")
+      return json({
+        ...openCinemaManifest,
+        endpoint: p.endpoint,
+        enabled: true,
+      });
+    return json(await manifest(p.endpoint || ""));
+  }
+  if (path === "/api/addons/resource" && request.method === "POST") {
+    const p = await body(request);
+    if (p.endpoint === u.origin + "/addons/mochi/manifest.json")
+      return json(openCinema(p.resource, p.type, p.id, p.extra));
+    return json(await resource(p));
+  }
+  if (path === "/api/opds" && request.method === "POST") {
+    const p = await body(request);
+    return json({ xml: await remote(safeUrl(p.endpoint).href) });
+  }
+  if (path === "/api/anilist" && request.method === "POST") {
+    const p = await body(request);
+    const name = clean(p.username, 50);
+    if (!name) throw new Error("Enter your AniList username.");
+    const r = await fetch("https://graphql.anilist.co", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        query:
+          "query($name:String!){MediaListCollection(userName:$name,type:ANIME){lists{entries{progress status media{id idMal title{romaji english}coverImage{large}description episodes seasonYear genres}}}}}",
+        variables: { name },
+      }),
+    });
+    const data = await r.json();
+    if (data.errors) throw new Error(data.errors[0].message);
+    return json(data.data.MediaListCollection);
+  }
+  if (!db) return json({ error: "Community storage is not available." }, 503);
+  if (path === "/api/discussions" && request.method === "GET")
+    return readDiscussion(u, db, user);
+  if (path === "/api/forum" && request.method === "GET") {
+    const r = await db
+      .prepare(query + " ORDER BY t.created_at DESC LIMIT 100")
+      .all();
+    return json({ threads: r.results });
+  }
+  if (path === "/api/community/settings") {
+    const r = await db
+      .prepare("SELECT value FROM settings WHERE key='forumEnabled'")
+      .first();
+    return json({ forumEnabled: r?.value !== "false" });
+  }
+  if (path === "/api/admin/claim" && request.method === "POST") {
+    if (!user) return json({ error: "Sign in to claim owner access." }, 401);
+    const p = await body(request);
+    const owner = await db
+      .prepare("SELECT value FROM settings WHERE key='ownerUserId'")
+      .first();
+    if (owner)
+      return owner.value === user.id
+        ? json({ ok: true })
+        : json({ error: "Owner access has already been claimed." }, 403);
+    if (!env.ADMIN_SETUP_TOKEN || p.token !== env.ADMIN_SETUP_TOKEN)
+      return json({ error: "This owner setup link is invalid." }, 403);
+    await db
+      .prepare(
+        "INSERT INTO settings(key,value) VALUES('ownerUserId',?) ON CONFLICT(key) DO NOTHING",
+      )
+      .bind(user.id)
+      .run();
+    const saved = await db
+      .prepare("SELECT value FROM settings WHERE key='ownerUserId'")
+      .first();
+    return saved?.value === user.id
+      ? json({ ok: true })
+      : json({ error: "Owner access has already been claimed." }, 403);
+  }
+  if (path.startsWith("/api/admin")) {
+    if (!user?.admin)
+      return json(
+        { error: "Only the configured owner can access the dashboard." },
+        403,
+      );
+    if (path === "/api/admin" && request.method === "GET") {
+      const [profiles, threads, replies, reports] = await db.batch(
+        ["profiles", "threads", "replies", "reports"].map((t) =>
+          db.prepare("SELECT COUNT(*) AS count FROM " + t),
+        ),
+      );
+      const reportList = await db
+        .prepare(
+          "SELECT r.*,t.title FROM reports r LEFT JOIN threads t ON r.thread_id=t.id ORDER BY r.created_at DESC",
+        )
+        .all();
+      return json({
+        profiles: profiles.results[0].count,
+        threads: threads.results[0].count,
+        replies: replies.results[0].count,
+        reports: reports.results[0].count,
+        reportList: reportList.results,
+      });
+    }
+    if (path === "/api/admin/settings" && request.method === "POST") {
+      const p = await body(request);
+      await db
+        .prepare(
+          "INSERT INTO settings(key,value) VALUES('forumEnabled',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        )
+        .bind(String(!!p.forumEnabled))
+        .run();
+      return json({ ok: true });
+    }
+    if (path === "/api/admin/moderate" && request.method === "POST") {
+      const p = await body(request);
+      if (p.action === "lock")
+        await db
+          .prepare("UPDATE threads SET locked=? WHERE id=?")
+          .bind(p.locked ? 1 : 0, p.id)
+          .run();
+      else if (p.action === "delete")
+        await db.batch(
+          [
+            "DELETE FROM replies WHERE thread_id=?",
+            "DELETE FROM votes WHERE thread_id=?",
+            "DELETE FROM reports WHERE thread_id=?",
+            "DELETE FROM subscriptions WHERE thread_id=?",
+            "DELETE FROM threads WHERE id=?",
+          ].map((s) => db.prepare(s).bind(p.id)),
+        );
+      else if (p.action === "resolve")
+        await db.prepare("DELETE FROM reports WHERE id=?").bind(p.id).run();
+      else throw new Error("Unknown moderation action.");
+      return json({ ok: true });
+    }
+    return json({ error: "Unknown admin action." }, 404);
+  }
+  const match = path.match(
+    /^\/api\/forum\/([^/]+)(?:\/(replies|vote|report))?$/,
+  );
+  if (match && request.method === "GET") {
+    const thread = await db
+      .prepare(query + " WHERE t.id=?")
+      .bind(match[1])
+      .first();
+    if (!thread)
+      return json({ error: "This discussion could not be found." }, 404);
+    const replies = await db
+      .prepare(
+        "SELECT id,author,body,spoiler,created_at FROM replies WHERE thread_id=? ORDER BY created_at",
+      )
+      .bind(match[1])
+      .all();
+    return json({ thread, replies: replies.results });
+  }
+  if (!user) return json({ error: "Sign in to join the conversation." }, 401);
+  if (
+    request.method === "POST" &&
+    (path.startsWith("/api/forum") || path.startsWith("/api/discussions"))
+  ) {
+    const key = "forum:" + user.id,
+      cutoff = new Date(Date.now() - 60000).toISOString();
+    await db
+      .prepare("DELETE FROM rate_limits WHERE created_at<?")
+      .bind(cutoff)
+      .run();
+    const accepted = await db
+      .prepare(
+        "INSERT INTO rate_limits(id,key,created_at) SELECT ?,?,? WHERE (SELECT COUNT(*) FROM rate_limits WHERE key=? AND created_at>=?)<30 RETURNING id",
+      )
+      .bind(crypto.randomUUID(), key, new Date().toISOString(), key, cutoff)
+      .first();
+    if (!accepted)
+      return json(
+        { error: "Please pause for a moment and try again in a minute." },
+        429,
+      );
+  }
+  const enabled = await db
+    .prepare("SELECT value FROM settings WHERE key='forumEnabled'")
+    .first();
+  if (enabled?.value === "false")
+    return json({ error: "The forum is temporarily read-only." }, 403);
+  await db
+    .prepare(
+      "INSERT INTO profiles(id,name,created_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name",
+    )
+    .bind(user.id, user.name, new Date().toISOString())
+    .run();
+  const p = await body(request);
+  if (path === "/api/discussions/change" && request.method === "POST")
+    return changeComment(p, db, user);
+  if (path === "/api/discussions" && request.method === "POST")
+    return postComment(p, db, user);
+  if (path === "/api/forum" && request.method === "POST") {
+    const title = clean(p.title, 160),
+      content = clean(p.body, 8000);
+    if (title.length < 5 || content.length < 10)
+      throw new Error(
+        "Use a title of at least 5 characters and a message of at least 10 characters.",
+      );
+    const id = crypto.randomUUID();
+    const inserted = await db
+      .prepare(
+        "INSERT INTO threads(id,media_id,media_title,title,body,author_id,author,category,spoiler,scope,created_at) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM threads WHERE author_id=? AND created_at>?)<5 RETURNING id",
+      )
+      .bind(
+        id,
+        clean(p.mediaId, 300) || null,
+        clean(p.mediaTitle, 300) || null,
+        title,
+        content,
+        user.id,
+        user.name,
+        clean(p.category, 30) || "General",
+        p.spoiler ? 1 : 0,
+        clean(p.scope, 100),
+        new Date().toISOString(),
+        user.id,
+        new Date(Date.now() - 60000).toISOString(),
+      )
+      .first();
+    if (!inserted)
+      return json(
+        { error: "Please give other readers a moment. Try again in a minute." },
+        429,
+      );
+    return json({ id }, 201);
+  }
+  if (match && request.method === "POST") {
+    const id = match[1],
+      t = await db.prepare("SELECT * FROM threads WHERE id=?").bind(id).first();
+    if (!t) return json({ error: "Discussion not found." }, 404);
+    if (match[2] === "replies") {
+      if (t.locked) return json({ error: "This discussion is locked." }, 403);
+      const content = clean(p.body, 8000);
+      if (content.length < 2) throw new Error("Write a reply first.");
+      const inserted = await db
+        .prepare(
+          "INSERT INTO replies(id,thread_id,author_id,author,body,spoiler,created_at) SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM threads WHERE id=? AND locked=0) RETURNING id",
+        )
+        .bind(
+          crypto.randomUUID(),
+          id,
+          user.id,
+          user.name,
+          content,
+          p.spoiler ? 1 : 0,
+          new Date().toISOString(),
+          id,
+        )
+        .first();
+      if (!inserted)
+        return json({ error: "This discussion was locked or removed." }, 403);
+      return json({ ok: true }, 201);
+    }
+    if (match[2] === "vote") {
+      const key = id + ":" + user.id;
+      const v = await db
+        .prepare("SELECT id FROM votes WHERE id=?")
+        .bind(key)
+        .first();
+      if (v) await db.prepare("DELETE FROM votes WHERE id=?").bind(key).run();
+      else
+        await db
+          .prepare("INSERT INTO votes(id,thread_id,user_id) VALUES(?,?,?)")
+          .bind(key, id, user.id)
+          .run();
+      return json({ ok: true });
+    }
+    if (match[2] === "report") {
+      const reason = clean(p.reason, 1000);
+      if (reason.length < 5) throw new Error("Please describe the issue.");
+      const inserted = await db
+        .prepare(
+          "INSERT INTO reports(id,thread_id,user_id,reason,created_at) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM threads WHERE id=?) RETURNING id",
+        )
+        .bind(
+          crypto.randomUUID(),
+          id,
+          user.id,
+          reason,
+          new Date().toISOString(),
+          id,
+        )
+        .first();
+      if (!inserted) return json({ error: "Discussion not found." }, 404);
+      return json({ ok: true });
+    }
+  }
+  return json({ error: "Page not found." }, 404);
+}
+export default {
+  async fetch(request, env) {
+    try {
+      const u = new URL(request.url);
+      if (u.pathname === "/addons/mochi/manifest.json")
+        return json(openCinemaManifest);
+      const addon = u.pathname.match(
+        /^\/addons\/mochi\/(catalog|meta|stream|subtitles)\/([^/]+)\/([^/]+?)(?:\/(.*))?\.json$/,
+      );
+      if (addon)
+        return json(
+          openCinema(
+            addon[1],
+            decodeURIComponent(addon[2]),
+            decodeURIComponent(addon[3]),
+            addon[4] || "",
+          ),
+        );
+      if (
+        env.DEV_AUTH === "true" &&
+        ["localhost", "127.0.0.1"].includes(u.hostname) &&
+        ["/signin-with-chatgpt", "/signout-with-chatgpt"].includes(u.pathname)
+      ) {
+        const out = u.pathname.startsWith("/signout");
+        const dest = u.searchParams.get("return_to") || "/";
+        return new Response(null, {
+          status: 302,
+          headers: {
+            Location:
+              dest.startsWith("/") && !dest.startsWith("//") ? dest : "/",
+            "Set-Cookie": out
+              ? "mochi-dev-user=; Path=/; Max-Age=0"
+              : "mochi-dev-user=1; Path=/; HttpOnly; SameSite=Lax",
+          },
+        });
+      }
+      if (
+        u.pathname.startsWith("/api/") &&
+        request.method === "OPTIONS" &&
+        (publicRoutes.has(u.pathname) || deviceRoute(u.pathname))
+      )
+        return new Response(null, {
+          status: 204,
+          headers: {
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+            "Access-Control-Allow-Headers": deviceRoute(u.pathname)
+              ? "Content-Type, Authorization"
+              : "Content-Type",
+            "Access-Control-Max-Age": "600",
+          },
+        });
+      if (u.pathname.startsWith("/api/")) {
+        const response = await api(request, env);
+        if (publicRoutes.has(u.pathname) || deviceRoute(u.pathname))
+          response.headers.set("Access-Control-Allow-Origin", "*");
+        return response;
+      }
+      let asset =
+        assets[
+          u.pathname === "/api-docs" || u.pathname === "/api-docs/"
+            ? "/api-docs/index.html"
+            : u.pathname
+        ];
+      if (
+        !asset &&
+        (/^\/(?:read|title|manga|search)\//.test(u.pathname) ||
+          !/\.[a-z\d]+$/i.test(u.pathname))
+      )
+        asset = assets["/index.html"];
+      if (!asset) return new Response("Not found", { status: 404 });
+      const bytes = assetBytes(
+        asset === assets["/index.html"] ? "/index.html" : u.pathname,
+        asset.body,
+      );
+      return new Response(bytes, {
+        headers: {
+          "Content-Type": asset.type,
+          "Cache-Control":
+            u.pathname === "/sw.js" ||
+            u.pathname.endsWith(".zip") ||
+            asset.type.startsWith("text/html")
+              ? "no-cache"
+              : /^\/assets\/.*-[a-z\d_-]{8,}\.(js|css)$/i.test(u.pathname)
+                ? "public, max-age=31536000, immutable"
+                : "public, max-age=86400",
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "strict-origin-when-cross-origin",
+          "Content-Security-Policy":
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' blob: https:; media-src 'self' blob: https:; frame-src 'self' blob: https:; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        },
+      });
+    } catch (e) {
+      const response = json(
+        {
+          error: e.message || "Something went wrong.",
+          ...(e instanceof SourceHttpError ? { upstreamStatus: e.status } : {}),
+        },
+        400,
+      );
+      if (
+        publicRoutes.has(new URL(request.url).pathname) ||
+        deviceRoute(new URL(request.url).pathname)
+      )
+        response.headers.set("Access-Control-Allow-Origin", "*");
+      return response;
+    }
+  },
+};

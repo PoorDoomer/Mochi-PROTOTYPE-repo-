@@ -1,0 +1,254 @@
+import {
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Sparkles,
+  History,
+  Palette,
+} from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
+import { useViewState } from "../core/navigation";
+import { useApp } from "../core/Store";
+import { catalog } from "../core/catalog";
+import { Mascot } from "../components/Mascot";
+import { Hero } from "../components/Hero";
+import { MediaCard, Cover } from "../components/ui";
+
+const formats = [
+  ["Manga", "/manga"],
+  ["Books", "/explore?kind=book"],
+  ["Movies", "/explore?kind=movie"],
+  ["Series", "/explore?kind=series"],
+  ["Anime", "/explore?kind=anime"],
+  ["Papers", "/explore?kind=paper"],
+];
+const lineup = [
+  "mal:anime:52991",
+  "mal:manga:100035",
+  "imdb:tt5311514",
+  "mal:manga:2",
+  "imdb:tt0245429",
+  "mal:anime:21",
+  "isbn:9780099458326",
+  "mal:anime:38000",
+  "gutenberg:11",
+  "isbn:9780141439518",
+  "doi:10.48550/arXiv.1706.03762",
+  "mal:anime:1735",
+];
+function Picks() {
+  const app = useApp();
+  const shelf = useRef<HTMLDivElement>(null);
+  const [offset] = useViewState("picks-scroll", () => ({ left: 0 }));
+  useLayoutEffect(() => {
+    if (shelf.current) shelf.current.scrollLeft = offset.left;
+  }, [offset]);
+  function scroll(direction: number) {
+    const row = shelf.current;
+    if (!row) return;
+    const max = row.scrollWidth - row.clientWidth;
+    const left =
+      direction > 0 && row.scrollLeft >= max - 2
+        ? 0
+        : direction < 0 && row.scrollLeft <= 2
+          ? max
+          : row.scrollLeft + direction * row.clientWidth;
+    row.scrollTo({
+      left,
+      behavior:
+        matchMedia("(prefers-reduced-motion: reduce)").matches ||
+        document.documentElement.dataset.motion === "reduced"
+          ? "instant"
+          : "smooth",
+    });
+  }
+  const picks = app.prefs.hero ? lineup : ["mochi:delivery", ...lineup];
+  return (
+    <section aria-labelledby="picks-heading">
+      <div className="shelf-cap">
+        <h2 id="picks-heading">
+          <Sparkles />
+          Mochi’s picks
+        </h2>
+        <button className="text-link" onClick={() => app.navigate("/explore")}>
+          Discover all
+          <ArrowRight size={16} />
+        </button>
+        <div className="shelf-turn">
+          <button aria-label="Previous picks" onClick={() => scroll(-1)}>
+            <ChevronLeft />
+          </button>
+          <button aria-label="Next picks" onClick={() => scroll(1)}>
+            <ChevronRight />
+          </button>
+        </div>
+      </div>
+      <div
+        className="new-shelf"
+        ref={shelf}
+        onScroll={(e) => {
+          offset.left = e.currentTarget.scrollLeft;
+        }}
+      >
+        {picks.map((id) => {
+          const m = catalog.find((m) => m.id === id)!;
+          return (
+            <MediaCard
+              key={id}
+              media={m}
+              entry={app.entries.find((e) => e.media.id === id)}
+              onOpen={app.setSelected}
+              onAdd={app.add}
+            />
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+export function Home() {
+  const app = useApp();
+  const reading = app.entries
+    .filter((e) => e.shelf === "In progress")
+    .sort((a, b) =>
+      (b.updatedAt || b.lastOpenedAt || b.addedAt).localeCompare(
+        a.updatedAt || a.lastOpenedAt || a.addedAt,
+      ),
+    )
+    .slice(0, 4);
+  function shortcut(path: string, icon: number, title: string, detail: string) {
+    return (
+      <button className="postcard" onClick={() => app.navigate(path)}>
+        {app.prefs.mascot &&
+          (icon === 2 && app.prefs.mascotStyle !== "cat" ? (
+            <Mascot />
+          ) : (
+            <img
+              src={"/assets/sprouts-" + icon + ".webp"}
+              width={94}
+              height={94}
+              alt=""
+              loading="lazy"
+            />
+          ))}
+        <span>
+          <strong>{title}</strong>
+          {detail}
+        </span>
+        <ChevronRight />
+      </button>
+    );
+  }
+  const blocks: Record<string, React.ReactNode> = {
+    continue: reading.length > 0 && (
+      <section className="home-resume">
+        <div className="shelf-cap">
+          <h2>
+            <History />
+            Pick up where you left off
+          </h2>
+          <button
+            className="text-link"
+            onClick={() => app.navigate("/library")}
+          >
+            My library
+            <ArrowRight size={15} />
+          </button>
+        </div>
+        <div className="resume-line">
+          {reading.map(({ media, progress, reader }) => (
+            <button
+              key={media.id}
+              data-title-id={media.id}
+              onClick={() => app.resume(media)}
+            >
+              <Cover media={media} />
+              <span>
+                <strong>{media.title}</strong>
+                <small>
+                  {media.unit === "%"
+                    ? Math.round(progress) + "%"
+                    : progress + " / " + media.total + " " + media.unit}
+                  {reader ? " · Resume chapter" : ""}
+                </small>
+                <span className="progress-track">
+                  <span
+                    style={{
+                      width:
+                        Math.min(
+                          100,
+                          (100 * progress) / Math.max(1, media.total),
+                        ) + "%",
+                    }}
+                  />
+                </span>
+              </span>
+              <ChevronRight />
+            </button>
+          ))}
+        </div>
+      </section>
+    ),
+    picks: <Picks />,
+    community: (
+      <div className="postcards">
+        {shortcut(
+          "/library",
+          2,
+          "My library",
+          app.entries.length
+            ? app.entries.length +
+                " saved · " +
+                app.entries.filter((e) => e.favorite).length +
+                " favorites"
+            : "Save a title or import your own files",
+        )}
+        {shortcut(
+          "/community",
+          5,
+          "Community",
+          "Join the discussion on a title or chapter",
+        )}
+      </div>
+    ),
+    sources: shortcut(
+      "/sources",
+      4,
+      "Sources & addons",
+      app.addons.filter((a) => a.enabled).length +
+        " active addons · Browse catalogs or connect your own",
+    ),
+  };
+  return (
+    <>
+      {app.prefs.hero && <Hero />}
+      <nav className="format-rail" aria-label="Browse by format">
+        {formats.map(([label, path], i) => (
+          <button key={path} onClick={() => app.navigate(path)}>
+            <img
+              width={64}
+              height={64}
+              alt=""
+              src={"/assets/mochi-stamps-" + i + ".webp"}
+            />
+            {label}
+            <ChevronRight size={17} />
+          </button>
+        ))}
+      </nav>
+      {app.prefs.homeOrder
+        .filter((s) => !app.prefs.hiddenHome.includes(s) && blocks[s])
+        .map((s) => (
+          <div className="studio-section" key={s} data-home-section={s}>
+            {blocks[s]}
+          </div>
+        ))}
+      <button
+        className="tune-home text-link"
+        onClick={() => app.navigate("/appearance")}
+      >
+        <Palette size={17} /> Customize home
+      </button>
+    </>
+  );
+}

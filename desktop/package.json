@@ -1,0 +1,66 @@
+{
+  "name": "mochi-desktop",
+  "version": "4.0.0",
+  "description": "Mochi — your cozy, open-source media universe",
+  "license": "MIT",
+  "type": "module",
+  "main": "main.mjs",
+  "author": "Mochi contributors",
+  "dependencies": {
+    "undici": "^8.11.2",
+    "linkedom": "^0.18.13"
+  },
+  "build": {
+    "appId": "org.mochi.desktop",
+    "productName": "Mochi",
+    "directories": {
+      "output": "../releases/desktop"
+    },
+    "files": [
+      "main.mjs",
+      "preload.cjs",
+      "package.json",
+      "server/**/*",
+      "shared/**/*",
+      "drizzle/**/*",
+      "dist/client/**/*"
+    ],
+    "linux": {
+      "target": [
+        "dir",
+        "AppImage"
+      ],
+      "category": "AudioVideo",
+      "icon": "icon.png",
+      "syncDesktopName": true
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.entertainment"
+    },
+    "publish": null,
+    "electronVersion": "44.13.0",
+    "electronDist": "../node_modules/electron/dist",
+    "extraResources": [
+      {
+        "from": "native/${os}/${arch}",
+        "to": "native",
+        "filter": [
+          "mochi-stream",
+          "mochi-stream.exe",
+          "ffmpeg/**/*"
+        ]
+      }
+    ]
+  },
+  "desktopName": "Mochi",
+  "overrides": {
+    "ip": "file:./vendor/ip-compat",
+    "ws@8": "^8.23.3",
+    "semver@7": "^7.8.6",
+    "tar": "^8.1.9"
+  }
+}

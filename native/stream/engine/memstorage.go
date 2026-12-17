@@ -1,0 +1,671 @@
+// SPDX-FileCopyrightText: 2026 The stremio-server-go Authors
+//
+// SPDX-License-Identifier: MIT
+
+package engine
+
+// In-RAM, bounded torrent storage backend (opt-in).
+//
+// This file implements a storage.ClientImplCloser that keeps piece data in
+// memory instead of on disk, bounded by a single byte budget shared across all
+// torrents. It lets the server stream without ever writing piece data to disk
+// (mobile / Termux / low-disk / HuggingFace), mirroring Elementum's sliding RAM
+// window. It is enabled only when Config.MemoryCacheSize > 0; the default path
+// keeps storage.NewFileByInfoHash unchanged.
+//
+// Mechanism (proven against anacrolix/torrent v1.61.0):
+//
+// The backend combines two cooperating bounds that anacrolix is explicitly
+// designed to support for capacity-limited storage:
+//
+//  1. Request bounding via TorrentImpl.Capacity. We hand anacrolix a single
+//     shared *func() (cap int64, capped bool) returning (budget, true). The
+//     request strategy (internal/request-strategy/order.go GetRequestablePieces)
+//     walks pieces in priority order, subtracts each piece length from the
+//     remaining capacity, and stops once the budget is exhausted. Because the
+//     order is keyed on reader proximity, only the highest-priority pieces that
+//     fit in the budget are ever requested; as a reader advances, the window
+//     slides forward. Sharing one Capacity pointer across torrents makes the
+//     budget global (torrent-piece-request-order.go keys the shared request
+//     order on the Capacity pointer).
+//
+//  2. A hard byte cap enforced by this storage via LRU eviction of COMPLETE
+//     pieces. On a write that would exceed the budget we free the least-
+//     recently-accessed complete piece(s): drop the buffer and flip the piece
+//     to not-complete. ReadAt updates recency, so recently-read pieces are
+//     retained and already-played pieces are evicted first.
+//
+// Concurrency model:
+//
+//   - Piece bytes are guarded by a per-piece RWMutex (memPiece.mu), so reads and
+//     writes of different pieces — in particular of different torrents — never
+//     contend, and a ReadAt copies under its own piece's read lock only.
+//   - The budget (used) and the eviction order (an LRU min-heap of the complete
+//     pieces) are guarded by one store-wide mutex (memStorage.mu). It is taken
+//     only for the rare accounting events: first write into a piece, completion,
+//     eviction, torrent close. ReadAt and chunk WriteAt never take it.
+//   - Lock order is allocMu -> memStorage.mu -> memPiece.mu. A piece lock is a
+//     leaf with respect to the other two: it is never held while acquiring
+//     either of them.
+//   - Read recency is an atomic stamp (memPiece.lastUsed); the heap keeps a
+//     lower bound of it per piece and refreshes a stale key only when the piece
+//     surfaces as the eviction candidate, so a read costs no heap operation and
+//     eviction is O(log n) amortised instead of a scan over every piece.
+//
+// Correctness — we never serve wrong or stale bytes:
+//
+//   - A non-resident piece reports Completion{Ok: true, Complete: false}, and its
+//     ReadAt returns (0, errPieceEvicted), never (0, nil) — the storage.Piece /
+//     storagePieceReader wrappers panic on a (0, nil) read.
+//   - Evicting bytes is NOT enough on its own: anacrolix only clears a piece's
+//     dirty-chunk bitmap on hash *failure*, never on completion, so a completed
+//     piece keeps reading as "have" (reader.available stays > 0). reader.readAt
+//     then spin-retries the failing read forever (a stack overflow) instead of
+//     blocking, because it never sees the piece as unavailable. To close this we
+//     drive a real re-download: ReadAt on an evicted piece calls the refetch hook
+//     (wired by the manager to Torrent.Piece(i).VerifyData), which re-hashes the
+//     empty piece, fails, clears its dirty chunks, and re-requests it — so the
+//     reader blocks for the re-download. The hook returns a channel closed once
+//     that re-pend has landed; the evicted read waits for it (instead of polling
+//     on a fixed sleep) and returns, so anacrolix's next attempt sees the piece
+//     as unavailable and blocks until it is downloaded. The wait is capped by
+//     refetchBackoff, and repeated evicted reads of the same piece are throttled
+//     by an escalating floor, so anacrolix's retry recursion stays bounded even
+//     when the re-pend never lands. The hasher's own read of the evicted piece
+//     goes through WriteTo, which fails fast without waiting on itself.
+//   - We only ever evict COMPLETE pieces, so in-flight (partially written)
+//     pieces are never dropped and anacrolix's chunk bookkeeping is never
+//     invalidated mid-download.
+//
+// Bound vs. correctness: if every resident piece is still in-flight (rare; the
+// Capacity request bound keeps the in-flight set small), eviction may find no
+// complete victim and resident bytes briefly exceed the budget rather than
+// dropping live data. This is the deliberate conservative direction — correct
+// bytes always, with at most the bounded in-flight working set as overage.
+
+import (
+	"container/heap"
+	"context"
+	"errors"
+	"io"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/anacrolix/torrent/metainfo"
+	"github.com/anacrolix/torrent/storage"
+)
+
+// errPieceEvicted is returned by ReadAt when a piece's bytes are not resident
+// (never written, or evicted to stay within budget). Returning a non-nil error
+// with n == 0 is required by the storage.Piece / storagePieceReader wrappers
+// (which panic on a 0, nil read) and signals anacrolix to re-fetch the piece.
+var errPieceEvicted = errors.New("engine: memstorage: piece not resident")
+
+// refetchSettle is the first throttle step applied to a repeated evicted read
+// of the same piece (see memPiece.waitRefetch). It doubles per further read up
+// to memStorage.refetchBackoff.
+const refetchSettle = time.Millisecond
+
+// memBufPool maps piece length (int64) -> *sync.Pool of []byte.
+// Keyed by length because the final piece usually has a different length than
+// the rest; handing back an undersized buffer would corrupt the next writer.
+var memBufPool sync.Map
+
+// getPieceBuf returns a pooled, zero-or-reused byte slice of exactly length n.
+// No zeroing is needed: anacrolix writes every chunk before MarkComplete, and
+// ReadAt only serves data once the piece is complete.
+func getPieceBuf(n int64) []byte {
+	v, ok := memBufPool.Load(n)
+	if !ok {
+		v, _ = memBufPool.LoadOrStore(n, &sync.Pool{New: func() any {
+			b := make([]byte, n)
+			return &b
+		}})
+	}
+	return *(v.(*sync.Pool).Get().(*[]byte))
+}
+
+// putPieceBuf returns b to the pool it was drawn from (keyed by cap).
+// The caller must not use b after this call.
+func putPieceBuf(b []byte) {
+	if v, ok := memBufPool.Load(int64(cap(b))); ok {
+		v.(*sync.Pool).Put(&b)
+	}
+}
+
+// writeToChunk is the scratch size memPiece.WriteTo copies through, so the
+// destination writer (a hasher) is never called with a piece lock held.
+const writeToChunk = 64 << 10
+
+var writeToPool = sync.Pool{New: func() any {
+	b := make([]byte, writeToChunk)
+	return &b
+}}
+
+// memStorage is an opt-in storage.ClientImplCloser that keeps piece data in RAM
+// bounded by a byte budget shared across all torrents it opens. It is safe for
+// concurrent use: anacrolix calls ReadAt/WriteAt/Completion/MarkComplete on
+// pieces concurrently across torrents.
+type memStorage struct {
+	capacity int64                   // hard byte budget across all torrents
+	capFn    storage.TorrentCapacity // shared pointer handed to every torrent
+
+	// mu guards the budget and the eviction order below, plus every
+	// memPiece.key / memPiece.lruIdx. It also serialises the transitions that
+	// move a piece in or out of the LRU or free its buffer. It is NOT taken on
+	// the read or chunk-write fast paths (those use memPiece.mu only).
+	mu   sync.Mutex
+	used int64 // resident bytes currently accounted (sum of resident piece lengths)
+
+	// lru is a min-heap (oldest recency first) of the resident, hash-verified
+	// pieces. Eviction pops it exclusively, so in-flight (incomplete) pieces are
+	// never visited.
+	lru lruHeap
+
+	// tick is the recency clock: every read and completion takes the next
+	// value. A counter, not wall time, because a coarse clock (Windows) gives
+	// consecutive accesses the same timestamp and makes the victim arbitrary.
+	tick atomic.Int64
+
+	// refetch, when set by the manager, forces anacrolix to re-download a piece
+	// whose bytes were evicted and returns a channel closed once the re-download
+	// has been requested (nil when there is nothing to wait for). refetchBackoff
+	// caps how long an evicted read waits for that signal and is the sleep used
+	// when the hook returns no channel, so anacrolix's reader.readAt retry loop
+	// cannot recurse into a stack overflow before the re-download is requested.
+	// Both are written once before any read can occur and are zero in the direct
+	// unit tests, which drive the backend without a live torrent.
+	refetch        func(ih metainfo.Hash, piece int) <-chan struct{}
+	refetchBackoff time.Duration
+	// Mochi: invalidate completion at eviction, never during close.
+	onEvict func(ih metainfo.Hash, piece int)
+}
+
+var _ storage.ClientImplCloser = (*memStorage)(nil)
+
+// newMemStorage returns an in-RAM storage backend bounded by capacity bytes,
+// shared across every torrent opened on it.
+func newMemStorage(capacity int64) *memStorage {
+	s := &memStorage{
+		capacity:       capacity,
+		refetchBackoff: 100 * time.Millisecond,
+	}
+	// One shared Capacity function for all torrents => one global budget. The
+	// pointer identity is what anacrolix uses to share the request-order/budget
+	// across torrents, so it must be the same pointer for every OpenTorrent.
+	capFn := func() (int64, bool) { return s.capacity, true }
+	s.capFn = &capFn
+	return s
+}
+
+// OpenTorrent binds a new torrent to the shared RAM budget. Only Piece, Close
+// and Capacity are set; anacrolix falls back from PieceWithHash to Piece.
+func (s *memStorage) OpenTorrent(
+	_ context.Context,
+	info *metainfo.Info,
+	ih metainfo.Hash,
+) (storage.TorrentImpl, error) {
+	// Mochi: reject hostile metainfo before allocating a pointer per piece.
+	if info.PieceLength < 1 || info.PieceLength > 4<<20 || info.NumPieces() < 1 || info.NumPieces() > 50000 || info.TotalLength() <= 0 || info.TotalLength() > 100<<30 {
+		return storage.TorrentImpl{}, errors.New("torrent metadata exceeds streaming resource limits")
+	}
+	mt := &memTorrent{
+		store:    s,
+		infoHash: ih,
+		pieces:   make([]atomic.Pointer[memPiece], info.NumPieces()),
+	}
+	return storage.TorrentImpl{
+		Piece:    mt.piece,
+		Close:    mt.close,
+		Capacity: s.capFn,
+	}, nil
+}
+
+// Close drops all resident data. anacrolix calls each torrent's Close on Drop;
+// this is the client-level Close (manager shutdown).
+func (s *memStorage) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Pool complete-piece buffers on shutdown; incomplete pieces are handled by
+	// each torrent's close which anacrolix should have called before this.
+	for _, mp := range s.lru {
+		mp.lruIdx = -1
+		mp.mu.Lock()
+		if mp.data != nil {
+			putPieceBuf(mp.data)
+			mp.data = nil
+		}
+		mp.complete = false
+		mp.mu.Unlock()
+	}
+	s.lru = nil
+	s.used = 0
+	return nil
+}
+
+// dropLocked frees a resident piece: removes it from the LRU, returns its
+// buffer to the pool, decrements the budget, and flips it to not-complete so a
+// subsequent ReadAt fails and anacrolix re-fetches it. Caller holds s.mu.
+func (s *memStorage) dropLocked(mp *memPiece) {
+	if mp.lruIdx >= 0 {
+		heap.Remove(&s.lru, mp.lruIdx)
+	}
+	s.freeLocked(mp)
+}
+
+// freeLocked releases mp's buffer and accounting. mp must already be out of the
+// LRU. Caller holds s.mu; mp.mu is taken here (order s.mu -> mp.mu), which waits
+// for any in-flight ReadAt copy on that piece to finish.
+func (s *memStorage) freeLocked(mp *memPiece) {
+	mp.mu.Lock()
+	if mp.data != nil {
+		// Return buffer to pool; no zeroing needed — anacrolix writes all chunks
+		// before MarkComplete and ReadAt only serves resident complete data.
+		putPieceBuf(mp.data)
+		s.used -= mp.length
+		mp.data = nil
+	}
+	mp.complete = false
+	mp.mu.Unlock()
+}
+
+// reserve accounts need bytes for a piece about to become resident, evicting
+// complete pieces first so the budget still holds afterwards (barring the
+// no-victim overage described in the file comment).
+func (s *memStorage) reserve(need int64) {
+	s.mu.Lock()
+	s.evictLocked(need, nil)
+	s.used += need
+	s.mu.Unlock()
+}
+
+// evictLocked frees COMPLETE pieces until used+need fits within capacity, or
+// no evictable piece remains. Victims come off the LRU heap, so in-flight
+// (incomplete) pieces are never visited and each eviction is O(log n). keep, if
+// non-nil, is never chosen (the piece whose completion triggered the pass).
+// Caller holds s.mu.
+func (s *memStorage) evictLocked(need int64, keep *memPiece) {
+	if s.used+need <= s.capacity {
+		return
+	}
+	// Park keep outside the heap while victims are chosen, then put it back.
+	parked := keep != nil && keep.lruIdx >= 0
+	if parked {
+		heap.Remove(&s.lru, keep.lruIdx)
+	}
+	for s.used+need > s.capacity {
+		victim := s.popOldestLocked()
+		if victim == nil {
+			break // nothing safe to evict; tolerate a transient overage
+		}
+		s.freeLocked(victim)
+		if s.onEvict != nil {
+			s.onEvict(victim.mt.infoHash, victim.index)
+		}
+	}
+	if parked {
+		heap.Push(&s.lru, keep)
+	}
+}
+
+// popOldestLocked removes and returns the complete piece with the smallest
+// lastUsed (least recently read), or nil when the LRU is empty.
+//
+// Reads only bump memPiece.lastUsed (atomically, without s.mu); the heap key is
+// a lower bound of it. A top whose lastUsed has moved past its key is re-keyed
+// and sifted down; the first top whose key is current is then the true minimum,
+// because every other key is a lower bound of that piece's lastUsed and is >=
+// this one. Caller holds s.mu.
+func (s *memStorage) popOldestLocked() *memPiece {
+	for len(s.lru) > 0 {
+		top := s.lru[0]
+		if lu := top.lastUsed.Load(); lu > top.key {
+			top.key = lu
+			heap.Fix(&s.lru, 0)
+			continue
+		}
+		return heap.Pop(&s.lru).(*memPiece)
+	}
+	return nil
+}
+
+// stamp records a read of mp for eviction ordering. It is lock-free, and a no-op
+// when mp already holds the newest stamp (a stream reading one piece
+// sequentially therefore never writes the shared clock).
+func (s *memStorage) stamp(mp *memPiece) {
+	if mp.lastUsed.Load() != s.tick.Load() {
+		mp.lastUsed.Store(s.tick.Add(1))
+	}
+}
+
+// lruHeap is a min-heap of resident complete pieces ordered by memPiece.key.
+// It implements heap.Interface and keeps memPiece.lruIdx in sync so an
+// arbitrary piece can be removed in O(log n). All access is under memStorage.mu.
+type lruHeap []*memPiece
+
+func (h lruHeap) Len() int           { return len(h) }
+func (h lruHeap) Less(i, j int) bool { return h[i].key < h[j].key }
+func (h lruHeap) Swap(i, j int) {
+	h[i], h[j] = h[j], h[i]
+	h[i].lruIdx = i
+	h[j].lruIdx = j
+}
+
+func (h *lruHeap) Push(x any) {
+	mp := x.(*memPiece)
+	mp.lruIdx = len(*h)
+	*h = append(*h, mp)
+}
+
+func (h *lruHeap) Pop() any {
+	old := *h
+	n := len(old)
+	mp := old[n-1]
+	old[n-1] = nil
+	*h = old[:n-1]
+	mp.lruIdx = -1
+	return mp
+}
+
+// memTorrent is the per-torrent view onto the shared store. pieces is indexed by
+// piece index and lazily populated; the slice never grows, so the slots are
+// stable and are filled lock-free (compare-and-swap).
+type memTorrent struct {
+	store    *memStorage
+	infoHash metainfo.Hash
+	pieces   []atomic.Pointer[memPiece]
+}
+
+// piece returns the (lazily created) memPiece for p. anacrolix calls it for
+// every chunk write and state query, so it must not take a lock.
+func (mt *memTorrent) piece(p metainfo.Piece) storage.PieceImpl {
+	idx := p.Index()
+	slot := &mt.pieces[idx]
+	if mp := slot.Load(); mp != nil {
+		return mp
+	}
+	mp := &memPiece{store: mt.store, mt: mt, index: idx, length: p.Length(), lruIdx: -1}
+	if slot.CompareAndSwap(nil, mp) {
+		return mp
+	}
+	return slot.Load()
+}
+
+// close drops every resident piece belonging to this torrent (called by
+// anacrolix when the torrent is dropped).
+func (mt *memTorrent) close() error {
+	s := mt.store
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range mt.pieces {
+		if mp := mt.pieces[i].Load(); mp != nil {
+			s.dropLocked(mp)
+		}
+	}
+	return nil
+}
+
+// memPiece holds one piece's bytes in RAM. data and complete are guarded by mu;
+// key and lruIdx by store.mu; lastUsed is updated lock-free via atomic after
+// each successful read.
+type memPiece struct {
+	store  *memStorage
+	mt     *memTorrent // owning torrent (for infohash on evicted-read refetch)
+	index  int         // piece index (for evicted-read refetch)
+	length int64       // full length of this piece (bytes)
+
+	// mu guards data and complete. Readers share it; WriteAt, eviction and the
+	// completion transitions take it exclusively. Never held while acquiring
+	// allocMu or store.mu.
+	mu       sync.RWMutex
+	data     []byte // nil when not resident (never written or evicted)
+	complete bool   // hash-verified by anacrolix and still resident
+
+	// allocMu serialises the first write into a non-resident piece so racing
+	// chunk writers reserve the budget (and allocate the buffer) only once.
+	allocMu sync.Mutex
+
+	// lastUsed records the store tick of the most recent successful
+	// ReadAt on this piece, updated atomically without holding any lock.
+	// popOldestLocked uses it to pick the least-recently-read complete piece.
+	lastUsed atomic.Int64
+
+	// key and lruIdx are the piece's heap key (a lower bound of lastUsed) and
+	// position in store.lru (-1 when not in the LRU). Guarded by store.mu.
+	key    int64
+	lruIdx int
+
+	// evictedReads counts consecutive reads that found the piece non-resident
+	// in rapid succession (a retry spin), and evictedAt is when the last such
+	// wait finished (unix nanos), so waitRefetch can escalate its throttle for
+	// a spin but not for an unrelated later read. Reset once the piece is back.
+	evictedReads atomic.Int32
+	evictedAt    atomic.Int64
+}
+
+var _ storage.PieceImpl = (*memPiece)(nil)
+var _ io.WriterTo = (*memPiece)(nil)
+
+// lockResident returns with mp.mu held for writing and mp.data allocated. On
+// first write the budget is reserved (evicting complete pieces) and the buffer
+// allocated with no piece lock held, preserving the allocMu -> store.mu ->
+// memPiece.mu order.
+func (mp *memPiece) lockResident() {
+	mp.mu.Lock()
+	if mp.data != nil {
+		return
+	}
+	mp.mu.Unlock()
+
+	mp.allocMu.Lock()
+	defer mp.allocMu.Unlock()
+	mp.mu.Lock()
+	if mp.data != nil {
+		return // a racing writer made it resident while we waited
+	}
+	mp.mu.Unlock()
+
+	// First write: make room for this piece, then allocate it resident. mp is
+	// not in the LRU (incomplete), so eviction cannot target it.
+	mp.store.reserve(mp.length)
+	buf := getPieceBuf(mp.length) // pooled; no zeroing needed (all chunks written before MarkComplete)
+	mp.mu.Lock()
+	// Only allocMu holders install a buffer and we hold it, so data is still
+	// nil here (an eviction or torrent close can only have cleared it).
+	mp.data = buf
+	mp.evictedReads.Store(0)
+}
+
+// WriteAt stores chunk bytes at off within the piece, allocating the full piece
+// buffer from the pool (and making room in the budget) on first write.
+func (mp *memPiece) WriteAt(b []byte, off int64) (int, error) {
+	if off < 0 {
+		return 0, errors.New("engine: memstorage: negative offset")
+	}
+	if off >= mp.length {
+		return 0, io.EOF
+	}
+	mp.lockResident()
+	n := copy(mp.data[off:], b)
+	mp.mu.Unlock()
+	return n, nil
+}
+
+// ReadAt serves bytes from the resident buffer. It holds only this piece's read
+// lock, so reads of other pieces and torrents — and of this piece — run in
+// parallel, and no store-wide lock is involved. Recency (for eviction ordering)
+// is recorded via an atomic stamp after releasing the lock. A non-resident
+// piece returns errPieceEvicted so anacrolix re-fetches it rather than reading
+// stale data.
+func (mp *memPiece) ReadAt(b []byte, off int64) (int, error) {
+	s := mp.store
+	mp.mu.RLock()
+	// Fast path: resident bytes in range. This is the ONLY way ReadAt returns a
+	// non-zero count; every other outcome is a zero-byte "miss" handled below.
+	if mp.data != nil && off >= 0 && off < mp.length {
+		n := copy(b, mp.data[off:mp.length])
+		mp.mu.RUnlock()
+		// A tiny lag between the copy and the stamp is acceptable for eviction
+		// ordering.
+		s.stamp(mp)
+		if int64(n) < int64(len(b)) {
+			// Filled to the end of the piece without satisfying the whole request.
+			return n, io.EOF
+		}
+		return n, nil
+	}
+	evicted := mp.data == nil
+	mp.mu.RUnlock()
+
+	// Handle non-eviction cases immediately — no refetch or sleep needed.
+	if off < 0 {
+		return 0, errors.New("engine: memstorage: negative offset")
+	}
+	if !evicted {
+		// Resident piece, offset at/past piece end — legitimate EOF; the
+		// read is satisfied and anacrolix will not spin on this path.
+		// Returning immediately avoids a spurious VerifyData call and the
+		// backoff that were incorrectly applied to this branch.
+		return 0, io.EOF
+	}
+	// Only the genuine evicted-piece case reaches here. Force a re-download:
+	// VerifyData re-hashes the (now empty) piece, the hash fails, anacrolix
+	// clears the piece's dirty-chunk bitmap and re-requests it, so
+	// reader.readAt blocks on the re-fetch instead of recursing into a stack
+	// overflow. Wait until that has landed rather than sleeping blindly.
+	if s.refetch != nil {
+		mp.waitRefetch(s.refetch(mp.mt.infoHash, mp.index), s.refetchBackoff)
+	}
+	return 0, errPieceEvicted
+}
+
+// waitRefetch blocks an evicted read until the refetch it triggered has landed
+// (done closed), then returns so anacrolix retries and finds the piece pending.
+//
+// It is bounded two ways so the retry recursion in reader.readAt cannot run
+// away if the re-pend does not take effect: the wait for done is capped at
+// backoff (also the plain sleep when there is no done to wait on), and an
+// evicted read that follows the previous one within backoff — a retry spin, not
+// a fresh seek — additionally sleeps an escalating floor (refetchSettle,
+// doubling per repeat, capped at backoff). backoff <= 0 disables both.
+func (mp *memPiece) waitRefetch(done <-chan struct{}, backoff time.Duration) {
+	if backoff <= 0 {
+		return
+	}
+	if last := mp.evictedAt.Load(); last != 0 && time.Now().UnixNano()-last > int64(backoff) {
+		mp.evictedReads.Store(0) // idle since the last one: not a spin
+	}
+	reads := mp.evictedReads.Add(1)
+	defer func() { mp.evictedAt.Store(time.Now().UnixNano()) }()
+	if done == nil {
+		time.Sleep(backoff)
+		return
+	}
+	timer := time.NewTimer(backoff)
+	select {
+	case <-done:
+	case <-timer.C:
+	}
+	timer.Stop()
+	if reads > 1 {
+		floor := backoff
+		if shift := reads - 2; shift < 31 {
+			floor = min(backoff, refetchSettle<<shift)
+		}
+		time.Sleep(floor)
+	}
+}
+
+// WriteTo streams the resident bytes to w (io.WriterTo). anacrolix hashes a
+// piece through it; implementing it lets the hasher read an evicted piece
+// without going through ReadAt, whose refetch wait would otherwise block the
+// very VerifyData that is meant to clear it. A non-resident piece fails fast
+// with errPieceEvicted (so the hash fails and the piece is re-requested). The
+// copy goes through a bounded scratch buffer so w is never called with the
+// piece lock held and a slow writer cannot stall eviction.
+func (mp *memPiece) WriteTo(w io.Writer) (int64, error) {
+	bufp := writeToPool.Get().(*[]byte)
+	defer writeToPool.Put(bufp)
+	scratch := *bufp
+
+	var total int64
+	for total < mp.length {
+		mp.mu.RLock()
+		if mp.data == nil {
+			mp.mu.RUnlock()
+			return total, errPieceEvicted
+		}
+		n := copy(scratch, mp.data[total:mp.length])
+		mp.mu.RUnlock()
+
+		wn, err := w.Write(scratch[:n])
+		total += int64(wn)
+		if err != nil {
+			return total, err
+		}
+		if wn < n {
+			return total, io.ErrShortWrite
+		}
+	}
+	return total, nil
+}
+
+// MarkComplete records that anacrolix verified the piece hash. The piece becomes
+// eligible for eviction; we trim the budget now that a complete victim exists.
+func (mp *memPiece) MarkComplete() error {
+	s := mp.store
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	mp.mu.Lock()
+	if mp.data == nil {
+		// Cannot be complete without resident data; should not happen because
+		// anacrolix writes all chunks before marking complete.
+		mp.mu.Unlock()
+		return errPieceEvicted
+	}
+	mp.complete = true
+	mp.mu.Unlock()
+	// Stamp recency so this piece starts with a fair lastUsed for eviction;
+	// older pieces (with smaller ticks) will be evicted first.
+	stamp := s.tick.Add(1)
+	mp.lastUsed.Store(stamp)
+	mp.key = stamp
+	if mp.lruIdx >= 0 {
+		heap.Fix(&s.lru, mp.lruIdx)
+	} else {
+		heap.Push(&s.lru, mp)
+	}
+	mp.evictedReads.Store(0)
+	s.evictLocked(0, mp)
+	return nil
+}
+
+// MarkNotComplete flips the piece to incomplete. The buffer is kept: anacrolix
+// calls this on a hash failure or chunk race and then rewrites the same offsets,
+// so reusing the buffer avoids a reallocation and the bytes are overwritten
+// before they could be read as complete.
+func (mp *memPiece) MarkNotComplete() error {
+	s := mp.store
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	mp.mu.Lock()
+	mp.complete = false
+	mp.mu.Unlock()
+	if mp.lruIdx >= 0 {
+		heap.Remove(&s.lru, mp.lruIdx) // no longer eligible for eviction
+	}
+	return nil
+}
+
+// Completion reports the piece state. Ok is always true: this storage is the
+// definitive source of truth. Complete is true only while the verified bytes are
+// still resident, so an evicted piece reads as not-complete and is re-fetched.
+func (mp *memPiece) Completion() storage.Completion {
+	mp.mu.RLock()
+	defer mp.mu.RUnlock()
+	return storage.Completion{
+		Ok:       true,
+		Complete: mp.complete && mp.data != nil,
+	}
+}

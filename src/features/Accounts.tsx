@@ -1,0 +1,473 @@
+import { useRef, useState } from "react";
+import {
+  Upload,
+  ArrowUpRight,
+  Check,
+  Link,
+  ExternalLink,
+  Download,
+} from "lucide-react";
+import { CommunityConnection } from "../components/CommunityConnection";
+import { WorkspaceTools } from "./WorkspaceTools";
+import { TrackerConnections } from "./TrackerConnections";
+import { useApp } from "../core/Store";
+import { api } from "../providers";
+import { storage, saveFile } from "../core/storage";
+import type { Media, Entry } from "../core/types";
+import { Modal } from "../components/ui";
+import { validateSnapshot } from "../core/workspace";
+function csvRows(text: string) {
+  const rows: string[][] = [];
+  let row: string[] = [],
+    cell = "",
+    quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      if (quoted && text[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else quoted = !quoted;
+    } else if (c === "," && !quoted) {
+      row.push(cell);
+      cell = "";
+    } else if ((c === "\n" || c === "\r") && !quoted) {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell);
+      if (row.some(Boolean)) rows.push(row);
+      row = [];
+      cell = "";
+    } else cell += c;
+  }
+  row.push(cell);
+  if (row.some(Boolean)) rows.push(row);
+  return rows;
+}
+export function Accounts() {
+  const app = useApp(),
+    [modal, setModal] = useState(""),
+    [username, setUsername] = useState(""),
+    [loading, setLoading] = useState(false),
+    [error, setError] = useState("");
+  const mal = useRef<HTMLInputElement>(null),
+    goodreads = useRef<HTMLInputElement>(null),
+    backup = useRef<HTMLInputElement>(null);
+  async function importMAL(file: File) {
+    try {
+      const doc = new DOMParser().parseFromString(
+        await file.text(),
+        "text/xml",
+      );
+      if (doc.querySelector("parsererror"))
+        throw new Error("This XML file could not be read.");
+      const nodes = [
+        ...Array.from(doc.getElementsByTagName("anime")),
+        ...Array.from(doc.getElementsByTagName("manga")),
+      ];
+      if (!nodes.length)
+        throw new Error("No anime or manga entries found in the MAL export.");
+      for (const n of nodes) {
+        const isAnime = n.tagName === "anime";
+        const get = (tag: string) =>
+          n.getElementsByTagName(tag)[0]?.textContent || "";
+        const id = get(isAnime ? "series_animedb_id" : "series_mangadb_id"),
+          title = get("series_title");
+        if (!id || !title) continue;
+        const total =
+          Number(get(isAnime ? "series_episodes" : "series_chapters")) || 100;
+        const media: Media = {
+          id: "mal:" + (isAnime ? "anime" : "manga") + ":" + id,
+          title,
+          kind: isAnime ? "anime" : "manga",
+          creator: "MyAnimeList import",
+          cover: "",
+          year: 0,
+          description: "Imported from your MyAnimeList list.",
+          tags: ["MAL import"],
+          source: "MyAnimeList",
+          total,
+          unit: isAnime ? "episodes" : "chapters",
+          url:
+            "https://myanimelist.net/" +
+            (isAnime ? "anime" : "manga") +
+            "/" +
+            id,
+        };
+        app.add(media);
+        const status = get("my_status");
+        app.update(media.id, {
+          progress:
+            Number(get(isAnime ? "my_watched_episodes" : "my_read_chapters")) ||
+            0,
+          shelf: /completed/i.test(status)
+            ? "Completed"
+            : /watching|reading/i.test(status)
+              ? "In progress"
+              : /hold/i.test(status)
+                ? "On hold"
+                : "Planned",
+        });
+      }
+      storage.save("tracker.mal", { imported: new Date().toISOString() });
+      app.toast(nodes.length + " MAL entries imported ♡");
+    } catch (e) {
+      app.toast((e as Error).message);
+    }
+  }
+  async function importGoodreads(file: File) {
+    try {
+      const rows = csvRows(await file.text());
+      const header = rows.shift() || [];
+      if (!header.includes("Title"))
+        throw new Error(
+          "Choose a Goodreads library export CSV with a Title column.",
+        );
+      const index = (key: string) => header.indexOf(key);
+      let count = 0;
+      for (const r of rows) {
+        const title = r[index("Title")];
+        if (!title) continue;
+        const isbn = (r[index("ISBN13")] || r[index("ISBN")] || "").replace(
+          /[^0-9X]/g,
+          "",
+        );
+        const id = isbn ? "isbn:" + isbn : "goodreads:" + r[index("Book Id")];
+        app.add({
+          id,
+          title,
+          kind: "book",
+          creator: r[index("Author")] || "Unknown author",
+          cover: isbn
+            ? "https://covers.openlibrary.org/b/isbn/" + isbn + "-L.jpg"
+            : "",
+          year: Number(r[index("Original Publication Year")]) || 0,
+          description: "Imported from your Goodreads library.",
+          tags: ["Goodreads import"],
+          source: "Goodreads",
+          total: Number(r[index("Number of Pages")]) || 100,
+          unit: "pages",
+          url: "https://www.goodreads.com/book/show/" + r[index("Book Id")],
+        });
+        app.update(id, {
+          shelf:
+            r[index("Exclusive Shelf")] === "read"
+              ? "Completed"
+              : r[index("Exclusive Shelf")] === "currently-reading"
+                ? "In progress"
+                : "Planned",
+        });
+        count++;
+      }
+      storage.save("tracker.goodreads", { imported: new Date().toISOString() });
+      app.toast(count + " books imported from Goodreads ♡");
+    } catch (e) {
+      app.toast((e as Error).message);
+    }
+  }
+  async function aniList() {
+    setLoading(true);
+    setError("");
+    try {
+      const d = await api<{ lists: { entries: any[] }[] }>("/anilist", {
+        method: "POST",
+        body: JSON.stringify({ username }),
+      });
+      let count = 0;
+      for (const list of d.lists || [])
+        for (const e of list.entries) {
+          const m = e.media;
+          const id = m.idMal ? "mal:anime:" + m.idMal : "anilist:" + m.id;
+          app.add({
+            id,
+            title: m.title.english || m.title.romaji,
+            kind: "anime",
+            creator: "AniList",
+            cover: m.coverImage.large,
+            year: m.seasonYear || 0,
+            description: (m.description || "").replace(/<[^>]*>/g, ""),
+            tags: m.genres || [],
+            source: "AniList",
+            total: m.episodes || 100,
+            unit: "episodes",
+            url: "https://anilist.co/anime/" + m.id,
+          });
+          app.update(id, {
+            progress: e.progress,
+            shelf:
+              e.status === "COMPLETED"
+                ? "Completed"
+                : e.status === "CURRENT"
+                  ? "In progress"
+                  : e.status === "PAUSED"
+                    ? "On hold"
+                    : "Planned",
+          });
+          count++;
+        }
+      storage.save("tracker.anilist", {
+        username,
+        imported: new Date().toISOString(),
+      });
+      app.toast(
+        count + " AniList entries imported. This is a one-way snapshot.",
+      );
+      setModal("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  async function restore(file: File) {
+    try {
+      if (file.size > 10 * 1024 * 1024)
+        throw Error("Metadata backup exceeds 10 MB.");
+      const d = JSON.parse(await file.text());
+      if (d.version !== 1 || !Array.isArray(d.entries))
+        throw new Error("Choose a Mochi v1 library backup.");
+      validateSnapshot({
+        schemaVersion: 2,
+        entries: d.entries,
+        preferences: app.prefs,
+        addons: app.addons,
+        workspace: app.workspace,
+        exportedAt: new Date().toISOString(),
+      });
+      const entries = new Map(app.entries.map((e) => [e.media.id, e]));
+      for (const e of d.entries) {
+        const m = {
+          ...e.media,
+          cover: /^(https:\/\/|\/assets\/)/.test(e.media.cover || "")
+            ? e.media.cover
+            : "",
+          url: /^https:\/\//.test(e.media.url || "") ? e.media.url : undefined,
+          textUrl: /^(https:\/\/|\/assets\/)/.test(e.media.textUrl || "")
+            ? e.media.textUrl
+            : undefined,
+        };
+        const existing = entries.get(m.id);
+        entries.set(m.id, {
+          ...(existing || e),
+          media: existing?.media || m,
+          progress: Math.max(0, Math.min(m.total, Number(e.progress) || 0)),
+          shelf: ["Planned", "In progress", "Completed", "On hold"].includes(
+            e.shelf,
+          )
+            ? e.shelf
+            : "Planned",
+          favorite: !!e.favorite,
+          offline: existing?.offline || false,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      app.replaceLibrary([...entries.values()]);
+      app.toast(
+        d.entries.length +
+          " library entries restored. Import original local files again on a new device.",
+      );
+    } catch (e) {
+      app.toast((e as Error).message);
+    }
+  }
+  return (
+    <>
+      <CommunityConnection key={app.user?.id} />
+      <WorkspaceTools />
+      <TrackerConnections />
+      <div className="intro-banner">
+        <div>
+          <span className="eyebrow">YOUR TASTE, ALL TOGETHER</span>
+          <h2>Bring your other little universes.</h2>
+          <p>Import your lists without giving Mochi your passwords.</p>
+        </div>
+        <Link size={50} strokeWidth={1} />
+      </div>
+      <div className="source-grid tracker-grid">
+        {[
+          [
+            "M",
+            "MyAnimeList",
+            "Anime & manga lists",
+            "Import official XML exports with progress and reading status.",
+            () => mal.current?.click(),
+            "Import MAL XML",
+            "#638dc5",
+          ],
+          [
+            "g",
+            "Goodreads",
+            "Your bookshelves",
+            "Bring books and reading shelves from a Goodreads CSV export.",
+            () => goodreads.current?.click(),
+            "Import Goodreads CSV",
+            "#ae976b",
+          ],
+          [
+            "A",
+            "AniList",
+            "Public anime profiles",
+            "Import your public anime list by username. This is a one-way snapshot.",
+            () => {
+              setModal("anilist");
+              setError("");
+            },
+            "Import public profile",
+            "#8e9fca",
+          ],
+        ].map(([initial, name, subtitle, desc, action, label, color]) => (
+          <article className="source-card" key={String(name)}>
+            <div className="source-card-head">
+              <span
+                aria-hidden="true"
+                className="source-icon"
+                style={{
+                  color: String(color),
+                  background: String(color) + "20",
+                }}
+              >
+                {String(initial)}
+              </span>
+              <span className="source-status">Import supported</span>
+            </div>
+            <h3>{String(name)}</h3>
+            <p>{String(subtitle)}</p>
+            <p className="tracker-description">{String(desc)}</p>
+            <button className="button" onClick={action as () => void}>
+              <Upload size={15} />
+              {String(label)}
+            </button>
+          </article>
+        ))}
+      </div>
+      <input
+        ref={mal}
+        type="file"
+        accept=".xml"
+        className="hidden"
+        aria-label="Import MAL XML"
+        onChange={(e) => {
+          if (e.target.files?.[0]) importMAL(e.target.files[0]);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={goodreads}
+        type="file"
+        accept=".csv"
+        className="hidden"
+        aria-label="Import Goodreads CSV"
+        onChange={(e) => {
+          if (e.target.files?.[0]) importGoodreads(e.target.files[0]);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={backup}
+        type="file"
+        accept=".json"
+        className="hidden"
+        aria-label="Restore library backup"
+        onChange={(e) => {
+          if (e.target.files?.[0]) restore(e.target.files[0]);
+          e.target.value = "";
+        }}
+      />
+      <div className="source-note">
+        <Check size={24} />
+        <div>
+          <strong>Your data deserves a little honesty.</strong>
+          <p>
+            These are imports, not continuous account sync. MAL OAuth needs a
+            registered client. Goodreads no longer issues public API keys. No
+            passwords or access tokens are stored in your browser.
+          </p>
+        </div>
+      </div>
+      <section className="settings-section">
+        <h2>Your Mochi backup</h2>
+        <div className="setting-row">
+          <div>
+            <strong>Restore your library</strong>
+            <p>
+              Import a library JSON exported from another browser. Media files
+              stay separate.
+            </p>
+          </div>
+          <button className="button" onClick={() => backup.current?.click()}>
+            <Upload size={16} />
+            Restore backup
+          </button>
+        </div>
+        <div className="setting-row">
+          <div>
+            <strong>Forum identity</strong>
+            <p>
+              {app.user
+                ? "Signed in as " + app.user.name + "."
+                : "Browsing as a guest. Sign in when you want to join a discussion."}
+            </p>
+          </div>
+          {app.user ? (
+            <span className="pill">
+              <Check size={13} />
+              Connected
+            </span>
+          ) : (
+            <a
+              className="button"
+              href="/signin-with-chatgpt?return_to=/accounts"
+              target="_top"
+            >
+              Sign in <ArrowUpRight size={15} />
+            </a>
+          )}
+        </div>
+      </section>
+      {modal && (
+        <Modal
+          title="Bring your AniList favorites"
+          onClose={() => setModal("")}
+        >
+          <form
+            className="modal-body"
+            onSubmit={(e) => {
+              e.preventDefault();
+              aniList();
+            }}
+          >
+            <label className="field-label">
+              Public AniList username
+              <input
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                required
+                placeholder="Your AniList username"
+              />
+            </label>
+            <p>
+              Your profile must be public. Importing won’t change your AniList
+              account.
+            </p>
+            {error && (
+              <div className="error-box" role="alert">
+                {error}
+              </div>
+            )}
+            <div className="modal-actions">
+              <button
+                className="button"
+                type="button"
+                onClick={() => setModal("")}
+              >
+                Cancel
+              </button>
+              <button className="button primary" disabled={loading}>
+                {loading ? "Importing…" : "Import my list"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
+  );
+}

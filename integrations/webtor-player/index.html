@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/@webtor/embed-sdk-js@0.2.19/dist/index.min.js 'unsafe-eval'; style-src 'self' 'unsafe-inline'; frame-src https://webtor.io; connect-src https:; img-src data: https:; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Mochi isolated browser player</title>
+    <link rel="stylesheet" href="player.css" />
+    <script src="player.js" defer></script>
+  </head>
+  <body>
+    <div id="player"></div>
+    <p id="status" role="status">Connecting your browser player…</p>
+  </body>
+</html>

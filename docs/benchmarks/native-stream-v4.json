@@ -1,0 +1,21 @@
+{
+  "fixture": "little-video.mp4",
+  "bytes": 2988,
+  "conditions": "Linux amd64; localhost TCP seed; alternating engine order; fresh processes with teardown awaited; 1 warmup +20 samples per engine; no WAN/codec/ABR comparison",
+  "results": {
+    "legacy": {
+      "samples": 20,
+      "metadataP50": 423.71123700000135,
+      "firstBytesP50": 516.1865510000007,
+      "firstBytesP95": 590.7855920000002,
+      "seekP95": 4.181427999999869
+    },
+    "mochi": {
+      "samples": 20,
+      "metadataP50": 119.58309199999894,
+      "firstBytesP50": 164.09199199999966,
+      "firstBytesP95": 172.22973199999979,
+      "seekP95": 2.473692999999912
+    }
+  }
+}

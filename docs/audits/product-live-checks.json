@@ -1,0 +1,152 @@
+{
+  "at": "2026-10-12T00:22:14.016Z",
+  "base": "http://127.0.0.1:8791",
+  "checks": [
+    {
+      "width": 390,
+      "source": "mangakatana",
+      "flow": "search → title → chapter 1 → decoded page",
+      "dimensions": {
+        "width": 600,
+        "height": 872
+      },
+      "mode": "immersive-reader manga-reader ink mode-paged fit-height",
+      "overflow": false,
+      "violations": [],
+      "backAndRefresh": true
+    },
+    {
+      "width": 390,
+      "source": "mangak",
+      "flow": "search → title → chapter 1 → decoded page",
+      "dimensions": {
+        "width": 600,
+        "height": 700
+      },
+      "mode": "immersive-reader manga-reader ink mode-webtoon fit-width",
+      "overflow": false,
+      "violations": [],
+      "backAndRefresh": true
+    },
+    {
+      "width": 390,
+      "source": "asura",
+      "flow": "search → title → chapter 1 → decoded page",
+      "dimensions": {
+        "width": 1200,
+        "height": 800
+      },
+      "mode": "immersive-reader manga-reader ink mode-webtoon fit-width",
+      "overflow": false,
+      "violations": [],
+      "backAndRefresh": true
+    },
+    {
+      "width": 390,
+      "source": "standardebooks",
+      "flow": "catalog → selected EPUB → script-free in-app reader",
+      "characters": 11239
+    },
+    {
+      "width": 390,
+      "source": "archive",
+      "flow": "live catalog API",
+      "results": 24,
+      "status": 200
+    },
+    {
+      "width": 390,
+      "source": "arxiv",
+      "flow": "live catalog API",
+      "results": 24,
+      "status": 200
+    },
+    {
+      "width": 390,
+      "source": "europepmc",
+      "flow": "live catalog API",
+      "results": 24,
+      "status": 200
+    },
+    {
+      "width": 390,
+      "source": "openalex",
+      "flow": "live catalog API",
+      "results": 4,
+      "status": 200
+    },
+    {
+      "width": 1440,
+      "source": "mangakatana",
+      "flow": "search → title → chapter 1 → decoded page",
+      "dimensions": {
+        "width": 600,
+        "height": 872
+      },
+      "mode": "immersive-reader manga-reader ink mode-paged fit-height",
+      "overflow": false,
+      "violations": [],
+      "backAndRefresh": true
+    },
+    {
+      "width": 1440,
+      "source": "mangak",
+      "flow": "search → title → chapter 1 → decoded page",
+      "dimensions": {
+        "width": 600,
+        "height": 700
+      },
+      "mode": "immersive-reader manga-reader ink mode-webtoon fit-width",
+      "overflow": false,
+      "violations": [],
+      "backAndRefresh": true
+    },
+    {
+      "width": 1440,
+      "source": "asura",
+      "flow": "search → title → chapter 1 → decoded page",
+      "dimensions": {
+        "width": 1200,
+        "height": 800
+      },
+      "mode": "immersive-reader manga-reader ink mode-webtoon fit-width",
+      "overflow": false,
+      "violations": [],
+      "backAndRefresh": true
+    },
+    {
+      "width": 1440,
+      "source": "standardebooks",
+      "flow": "catalog → selected EPUB → script-free in-app reader",
+      "characters": 11239
+    },
+    {
+      "width": 1440,
+      "source": "archive",
+      "flow": "live catalog API",
+      "results": 24,
+      "status": 200
+    },
+    {
+      "width": 1440,
+      "source": "arxiv",
+      "flow": "live catalog API",
+      "results": 24,
+      "status": 200
+    },
+    {
+      "width": 1440,
+      "source": "europepmc",
+      "flow": "live catalog API",
+      "results": 24,
+      "status": 200
+    },
+    {
+      "width": 1440,
+      "source": "openalex",
+      "flow": "live catalog API",
+      "results": 4,
+      "status": 200
+    }
+  ]
+}

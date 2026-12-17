@@ -1,0 +1,144 @@
+export function safeUrl(value) {
+  let u;
+  try {
+    if (typeof value !== "string" || value.length > 4096) throw new Error();
+    u = new URL(value.replace(/^stremio:\/\//, "https://"));
+  } catch {
+    throw new Error("Enter a valid HTTPS URL.");
+  }
+  if (
+    u.protocol !== "https:" ||
+    u.username ||
+    u.password ||
+    (u.port && u.port !== "443")
+  )
+    throw new Error("Use a public HTTPS URL without credentials.");
+  const host = u.hostname.toLowerCase();
+  if (
+    host === "localhost" ||
+    !host.includes(".") ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    /^\d/.test(host) ||
+    host.includes(":") ||
+    host === "metadata.google.internal"
+  )
+    throw new Error("Private network addresses are not supported.");
+  return u;
+}
+export class SourceHttpError extends Error {
+  constructor(status) {
+    super("Source returned " + status + ". Try again later.");
+    this.status = status;
+  }
+}
+export async function remote(
+  url,
+  timeoutMs = 12000,
+  accept = "application/json, application/atom+xml, text/plain",
+) {
+  const u = safeUrl(url);
+  const r = await fetch(u.href, {
+    headers: {
+      Accept: accept,
+      "User-Agent":
+        "Mozilla/5.0 (compatible; Mochi/2.0; +https://mochi-media-garden.poordoomer.chatgpt.site)",
+    },
+    signal: AbortSignal.timeout(timeoutMs),
+    redirect: "manual",
+  });
+  if (r.status >= 300 && r.status < 400)
+    throw new Error("This source redirects. Use its final HTTPS endpoint.");
+  if (!r.ok) throw new SourceHttpError(r.status);
+  const length = Number(r.headers.get("content-length") || 0);
+  if (length > 4 * 1024 * 1024)
+    throw new Error("The source response is too large.");
+  return readLimited(r, 4 * 1024 * 1024);
+}
+export async function readLimited(message, limit) {
+  const reader = message.body?.getReader();
+  if (!reader) return "";
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit)
+        throw new Error("The response or request is too large.");
+      chunks.push(value);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  const data = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    data.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return new TextDecoder().decode(data);
+}
+export const json = (value, status = 200) =>
+  new Response(JSON.stringify(value), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+export function clean(value, max = 5000) {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+export function identity(request, env) {
+  const url = new URL(request.url);
+  const local =
+    env.DEV_AUTH === "true" &&
+    ["127.0.0.1", "localhost"].includes(url.hostname);
+  const signed =
+    local && request.headers.get("cookie")?.includes("mochi-dev-user=1");
+  const id =
+    request.headers.get("oai-authenticated-user-id") ||
+    (signed ? "local-owner" : null);
+  if (!id) return null;
+  const email =
+    request.headers.get("oai-authenticated-user-email") ||
+    (signed ? "owner@mochi.test" : "");
+  let name =
+    request.headers.get("oai-authenticated-user-full-name") ||
+    email.split("@")[0] ||
+    "Mochi friend";
+  if (
+    request.headers.get("oai-authenticated-user-full-name-encoding") ===
+    "percent-encoded-utf-8"
+  ) {
+    try {
+      name = decodeURIComponent(name);
+    } catch {}
+  }
+  return {
+    id,
+    email,
+    name,
+    admin:
+      !!env.ADMIN_EMAIL &&
+      email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase(),
+  };
+}
+export async function body(request) {
+  const length = Number(request.headers.get("content-length") || 0);
+  if (length > 50000) throw new Error("This request is too large.");
+  const value = await readLimited(request, 50000);
+  if (value.length > 50000) throw new Error("This request is too large.");
+  try {
+    const parsed = JSON.parse(value);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+      throw new Error();
+    return parsed;
+  } catch {
+    throw new Error("Invalid request data.");
+  }
+}

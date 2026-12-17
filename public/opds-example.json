@@ -1,0 +1,7 @@
+{
+  "metadata": {"title": "My Mochi book addon"},
+  "publications": [{
+    "metadata": {"identifier": "gutenberg:11", "title": "Alice's Adventures in Wonderland", "author": [{"name": "Lewis Carroll"}], "language": "en"},
+    "links": [{"rel": "http://opds-spec.org/acquisition/open-access", "type": "text/plain", "href": "https://www.gutenberg.org/cache/epub/11/pg11.txt"}]
+  }]
+}

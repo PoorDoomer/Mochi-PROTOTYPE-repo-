@@ -1,0 +1,1928 @@
+import { subtitleChoices, type Subtitle } from "../core/streamSearch";
+import { Cover, kindLabels } from "../components/ui";
+import { BookTools } from "./BookTools";
+import {
+  streamSearch,
+  streamDetails,
+  rankStreams,
+  type Stream,
+} from "../core/streamSearch";
+import { pageAnchor } from "../core/journeys";
+import { paginate, pageForOffset } from "../core/textPages";
+import { useMemo, useLayoutEffect, useEffect, useRef, useState } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Minus,
+  Plus,
+  BookOpen,
+  Check,
+  ExternalLink,
+  Play,
+  Settings2,
+  Maximize,
+} from "lucide-react";
+import type { Entry, Addon } from "../core/types";
+import { getFile } from "../core/storage";
+import { boundedBlob } from "../core/downloads";
+import { addonStreams, api } from "../providers";
+import {
+  TORRENTIO_ID,
+  streamTarget,
+  supportsResource,
+  selectTorrentFile,
+} from "../providers/stremio";
+import { useApp } from "../core/Store";
+import { ArrowLeft } from "lucide-react";
+import { unpackAsync } from "../core/archive";
+import { EpubBook, openEpub, type EpubChapter } from "./EpubBook";
+import {
+  BrowserTorrentPlayer,
+  type BrowserTorrent,
+} from "./BrowserTorrentPlayer";
+import { VideoPlayer } from "./VideoPlayer";
+import { nativeTorrentBridge } from "../core/nativeStreaming";
+import { MochiTorrentPlayer } from "./MochiTorrentPlayer";
+import { useReadingSession } from "../core/reading";
+import { Annotations } from "./Annotations";
+import { PdfBook } from "./PdfBook";
+import { MediaComments } from "../components/MediaComments";
+import { episodeScope } from "../../shared/media-identity";
+import { Loading } from "../components/Loading";
+import { ZoomSurface } from "../components/ZoomSurface";
+export function Reader({
+  entry,
+  addons,
+  onClose,
+  onProgress,
+  backLabel = "Back to library",
+}: {
+  entry: Entry;
+  addons: Addon[];
+  onClose: () => void;
+  onProgress: (p: number) => void;
+  backLabel?: string;
+}) {
+  const app = useApp();
+
+  const readerRoot = useRef<HTMLElement>(null);
+  const [immersive, setImmersive] = useState(false);
+  const [readingSettings, setReadingSettings] = useState(false);
+  useEffect(() => {
+    const restore = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setImmersive(false);
+    };
+    const changed = () => {
+      if (!document.fullscreenElement) setImmersive(false);
+    };
+    window.addEventListener("keydown", restore);
+    document.addEventListener("fullscreenchange", changed);
+    return () => {
+      window.removeEventListener("keydown", restore);
+      document.removeEventListener("fullscreenchange", changed);
+    };
+  }, []);
+  const [retry, setRetry] = useState(0);
+  const [text, setText] = useState(""),
+    [blobUrl, setBlobUrl] = useState(""),
+    [images, setImages] = useState<string[]>([]),
+    [page, setPage] = useState(entry.position?.page || 0),
+    [font, setFont] = useState(app.prefs.readingSize),
+    [error, setError] = useState(""),
+    [loading, setLoading] = useState(true),
+    [streams, setStreams] = useState<Stream[]>([]),
+    [videoSelection, setVideoSelection] = useState<{
+      url: string;
+      key: string;
+    } | null>(null);
+  const [browserTorrent, setBrowserTorrent] = useState<
+    (BrowserTorrent & { key: string }) | null
+  >(null);
+  const [streamFailures, setStreamFailures] = useState<string[]>([]);
+  const [serviceTorrent, setServiceTorrent] = useState<
+    (BrowserTorrent & { key: string }) | null
+  >(null);
+  const [serviceConfigured, setServiceConfigured] = useState(false);
+  const nativeStream = nativeTorrentBridge();
+  const [nativeTorrent, setNativeTorrent] = useState<{
+    token: string;
+    index: number;
+    files: { index: number; name: string; size: number }[];
+    key: string;
+  } | null>(null);
+  const torrentRequest = useRef(0);
+  const [subtitleScan, setSubtitleScan] = useState<
+    "idle" | "looking" | "failed"
+  >("idle");
+  const [subtitleRetry, retrySubtitleScan] = useState(0);
+  const [subtitles, setSubtitles] = useState<Subtitle[]>([]),
+    [subtitleUrl, setSubtitleUrl] = useState("");
+  const [selectedSubtitle, setSelectedSubtitle] = useState("");
+  const [subtitleLoading, setSubtitleLoading] = useState(false);
+  const [subtitleError, setSubtitleError] = useState("");
+  const [torrentFiles, setTorrentFiles] = useState<
+      { url: string; name: string }[]
+    >([]),
+    [torrentLoading, setTorrentLoading] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [wide, setWide] = useState(
+    () => matchMedia("(min-width:700px)").matches,
+  );
+  useEffect(() => {
+    const m = matchMedia("(min-width:700px)"),
+      change = () => setWide(m.matches);
+    m.addEventListener("change", change);
+    return () => m.removeEventListener("change", change);
+  }, []);
+  const [pdfTotal, setPdfTotal] = useState(0);
+  const [chapters, setChapters] = useState<EpubChapter[]>([]);
+  const media = entry.media;
+  const isVideo =
+    ["anime", "movie", "series"].includes(media.kind) ||
+    ["mp4", "webm"].includes(media.fileType || "");
+  const [pending, setPending] = useState(0);
+  const [checks, setChecks] = useState<
+    { name: string; elapsed: number; count: number }[]
+  >([]);
+  const [limit, setLimit] = useState(30);
+  const [order, setOrder] = useState(app.prefs.videoQuality || "auto");
+  const [pinned, setPinned] = useState<Stream[]>([]);
+  const [provider, setProvider] = useState("");
+  const [streamFilter, setStreamFilter] = useState("");
+  const [directOnly, setDirectOnly] = useState(false);
+  const episodeFilter = {
+    episode: new URLSearchParams(app.search).get("episode") || "",
+  };
+  const setEpisodeFilter = ({ episode }: { episode: string }) => {
+    const params = new URLSearchParams(app.search);
+    if (episode) params.set("episode", episode);
+    else params.delete("episode");
+    app.navigate(app.path + (params.size ? "?" + params : ""));
+  };
+  const [episodes, setEpisodes] = useState<
+    { id: string; title?: string; season: number; episode: number }[]
+  >([]);
+  const [episodePage, setEpisodePage] = useState(0);
+  const [episodeError, setEpisodeError] = useState(false);
+  const isKitsu =
+    media.kind === "anime" &&
+    !media.localFile &&
+    (/^kitsu:\d+$/.test(media.sourceId || "") ||
+      (!media.sourceId && /^mal:anime:\d+$/.test(media.id)));
+  const episode = episodes.find((e) => e.id === episodeFilter.episode);
+  const episodeIndex = episode ? episodes.indexOf(episode) : -1;
+  const streamMedia = episodeFilter.episode
+    ? { ...media, sourceId: episodeFilter.episode }
+    : media;
+  const playbackKey = media.id + "|" + (episodeFilter.episode || "work");
+  useEffect(() => {
+    if (!isVideo || media.localFile) return;
+    const request = new AbortController();
+    void api<{ configured: boolean }>("/playback-service", {
+      signal: request.signal,
+    })
+      .then((result) => {
+        if (!request.signal.aborted) setServiceConfigured(result.configured);
+      })
+      .catch(() => {});
+    return () => request.abort();
+  }, []);
+  const savePlaybackPosition = (result: {
+    seconds?: number;
+    duration?: number;
+    error?: string;
+  }) => {
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
+    const { seconds, duration } = result;
+    if (
+      typeof seconds !== "number" ||
+      typeof duration !== "number" ||
+      !Number.isFinite(seconds) ||
+      !Number.isFinite(duration) ||
+      seconds < 0 ||
+      duration <= 0
+    )
+      return;
+    const position = Math.min(seconds, duration);
+    app.update(media.id, (latest) => ({
+      shelf:
+        latest.shelf === "Planned" && seconds > 0
+          ? "In progress"
+          : latest.shelf,
+      position: {
+        kind: "video",
+        seconds: position,
+        duration,
+        mediaKey: playbackKey,
+      },
+      videoPositions: Object.fromEntries([
+        ...Object.entries(latest.videoPositions || {})
+          .filter(([key]) => key !== playbackKey)
+          .slice(-199),
+        [playbackKey, { seconds: position, duration }],
+      ]),
+    }));
+    if (media.kind === "movie") {
+      if (seconds / duration >= 0.98) onProgress(media.total);
+    } else if (seconds / duration >= 0.98 && episodeFilter.episode) {
+      const episodeIndex = episodes.findIndex(
+        (episode) => episode.id === episodeFilter.episode,
+      );
+      if (episodeIndex >= 0)
+        onProgress(Math.max(entry.progress, episodeIndex + 1));
+    }
+  };
+  const video = videoSelection?.key === playbackKey ? videoSelection.url : "";
+  const setVideo = (url: string) =>
+    setVideoSelection(url ? { url, key: playbackKey } : null);
+  const checkpoint =
+    entry.videoPositions?.[playbackKey] ||
+    (entry.position?.mediaKey === playbackKey ||
+    (!episodeFilter.episode && !entry.position?.mediaKey)
+      ? entry.position
+      : undefined);
+  const subtitleRequest = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (isKitsu || !["anime", "series"].includes(media.kind) || media.localFile)
+      return;
+    setEpisodeError(false);
+    const c = new AbortController();
+    const candidates = addons
+      .filter((a) =>
+        supportsResource(
+          a,
+          "meta",
+          media.sourceType || "series",
+          media.sourceId || media.id.replace(/^imdb:/, ""),
+        ),
+      )
+      .slice(0, 4);
+    void (async () => {
+      for (const a of candidates) {
+        try {
+          const d = await api<{
+            meta: {
+              videos?: {
+                id: string;
+                title?: string;
+                season: number;
+                episode: number;
+              }[];
+            };
+          }>("/addons/resource", {
+            method: "POST",
+            signal: c.signal,
+            body: JSON.stringify({
+              endpoint: a.endpoint,
+              resource: "meta",
+              type: media.sourceType || "series",
+              id: media.sourceId || media.id.replace(/^imdb:/, ""),
+            }),
+          });
+          if (c.signal.aborted) return;
+          const videos = (d.meta?.videos || [])
+            .filter(
+              (v) =>
+                typeof v?.id === "string" &&
+                v.id.length > 0 &&
+                v.id.length < 500 &&
+                (v.title == null || typeof v.title === "string") &&
+                Number.isSafeInteger(v.season) &&
+                Number.isSafeInteger(v.episode),
+            )
+            .slice(0, 2000);
+          if (videos.length) {
+            if (
+              media.kind === "series" &&
+              entry.media.total === 1 &&
+              videos.length > 1
+            )
+              app.update(media.id, {
+                media: { ...media, total: videos.length },
+              });
+            setEpisodes(
+              videos.sort(
+                (a, b) => a.season - b.season || a.episode - b.episode,
+              ),
+            );
+            return;
+          }
+        } catch {
+          if (c.signal.aborted) return;
+        }
+      }
+      if (!c.signal.aborted) setEpisodeError(true);
+    })();
+    return () => c.abort();
+  }, [media.id, retry]);
+  const typography = !!text || chapters.length > 0;
+  useReadingSession(
+    !loading && !error && (!isVideo || !!video) ? media : undefined,
+  );
+  useEffect(() => {
+    if (!video || media.localFile) return;
+    const request = new AbortController();
+    const { signal } = request;
+    const target = streamTarget(streamMedia);
+    const sources = addons.filter((a) =>
+      supportsResource(a, "subtitles", target.type, target.id),
+    );
+    const seen = new Set<string>();
+    let remaining = sources.length,
+      failed = false;
+    setSubtitles([]);
+    setSubtitleScan(remaining ? "looking" : "idle");
+    for (const a of sources) {
+      void api<{ subtitles: unknown }>("/addons/resource", {
+        signal,
+        method: "POST",
+        body: JSON.stringify({
+          endpoint: a.endpoint,
+          resource: "subtitles",
+          ...target,
+        }),
+      })
+        .then((d) => {
+          if (signal.aborted) return;
+          const tracks = subtitleChoices(d.subtitles, a.name, seen);
+          if (tracks.length)
+            setSubtitles((previous) => previous.concat(tracks));
+        })
+        .catch(() => {
+          failed = true;
+        })
+        .finally(() => {
+          if (!signal.aborted && --remaining === 0)
+            setSubtitleScan(failed ? "failed" : "idle");
+        });
+    }
+    return () => request.abort();
+  }, [video, episodeFilter.episode, subtitleRetry]);
+  useEffect(() => {
+    subtitleRequest.current?.abort();
+    setSubtitleUrl("");
+    setSelectedSubtitle("");
+    setSubtitleLoading(false);
+    setSubtitleError("");
+  }, [video]);
+  useEffect(
+    () => () => {
+      if (subtitleUrl) URL.revokeObjectURL(subtitleUrl);
+    },
+    [subtitleUrl],
+  );
+  async function chooseSubtitle(url: string) {
+    subtitleRequest.current?.abort();
+    const request = new AbortController();
+    subtitleRequest.current = request;
+    setSelectedSubtitle(url);
+    setSubtitleError("");
+    setSubtitleUrl("");
+    setSubtitleLoading(!!url);
+    if (!url) {
+      setSubtitleUrl("");
+      return;
+    }
+    try {
+      const { text } = await api<{ text: string }>("/subtitle", {
+        signal: request.signal,
+        method: "POST",
+        body: JSON.stringify({ url }),
+      });
+      if (request.signal.aborted || subtitleRequest.current !== request) return;
+      const vtt = text.trimStart().startsWith("WEBVTT")
+        ? text
+        : "WEBVTT\n\n" + text.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2");
+      setSubtitleUrl(
+        URL.createObjectURL(new Blob([vtt], { type: "text/vtt" })),
+      );
+    } catch (e) {
+      if (!request.signal.aborted) setSubtitleError((e as Error).message);
+    } finally {
+      if (subtitleRequest.current === request) setSubtitleLoading(false);
+    }
+  }
+  useEffect(() => {
+    subtitleRequest.current?.abort();
+    setSubtitleUrl("");
+    setSubtitles([]);
+    setSelectedSubtitle("");
+    setSubtitleLoading(false);
+    setSubtitleError("");
+    setLoading(true);
+    setEpisodePage(0);
+    setError("");
+    setText("");
+    setImages([]);
+    setBlobUrl("");
+    setChapters([]);
+    setStreams([]);
+    setPinned([]);
+    setProvider("");
+    setLimit(30);
+    setChecks([]);
+    setPending(0);
+    setStreamFilter("");
+    setDirectOnly(false);
+    setBrowserTorrent(null);
+    setServiceTorrent(null);
+    setNativeTorrent(null);
+    setStreamFailures([]);
+    setTorrentFiles([]);
+    setTorrentLoading(false);
+    torrentRequest.current++;
+    setVideo("");
+    let cancelled = false;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(60000),
+    ]);
+    let urls: string[] = [];
+    let disposeBook: (() => void) | undefined;
+    async function load() {
+      try {
+        let blob =
+          media.localFile || entry.offline
+            ? await getFile(media.id)
+            : undefined;
+        signal.throwIfAborted();
+        if (media.localFile && !blob)
+          throw new Error(
+            "The file is missing on this device. Import it again.",
+          );
+        const type = media.fileType || (media.kind === "paper" ? "pdf" : "txt");
+        if (!blob && media.textUrl && type === "epub") {
+          const response = await fetch(media.textUrl, { signal });
+          if (!response.ok) throw new Error("The edition could not be loaded.");
+          blob = await boundedBlob(response, signal);
+        }
+        if (blob && type === "epub") {
+          const book = await openEpub(blob);
+          if (cancelled) {
+            book.dispose();
+            return;
+          }
+          disposeBook = book.dispose;
+          setChapters(book.chapters);
+          return;
+        }
+        if (blob && type === "cbz") {
+          const files = await unpackAsync(
+            new Uint8Array(await blob.arrayBuffer()),
+          );
+          signal.throwIfAborted();
+          const sorted = Object.keys(files)
+            .filter((n) => /\.(jpe?g|png|webp)$/i.test(n))
+            .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+          if (!sorted.length)
+            throw new Error(
+              "This comic archive contains no supported page images.",
+            );
+          urls = sorted.map((n) =>
+            URL.createObjectURL(
+              new Blob([files[n] as BlobPart], {
+                type: n.endsWith(".png") ? "image/png" : "image/jpeg",
+              }),
+            ),
+          );
+          if (!cancelled) setImages(urls);
+          return;
+        }
+        if (blob && ["pdf", "mp4", "webm"].includes(type)) {
+          const url = URL.createObjectURL(blob);
+          urls.push(url);
+          if (!cancelled) {
+            if (["mp4", "webm"].includes(type)) setVideo(url);
+            else setBlobUrl(url);
+          }
+          return;
+        }
+        if (blob) {
+          const t = await blob.text();
+          if (!t.trim()) throw new Error("This reading file is empty.");
+          if (!cancelled) setText(t);
+          return;
+        }
+        if (media.textUrl) {
+          if (type === "pdf") {
+            setBlobUrl(media.textUrl);
+            return;
+          }
+          const r = await fetch(media.textUrl, { signal });
+          if (!r.ok) throw new Error("The reading file is unavailable.");
+          const t = await (await boundedBlob(r, signal)).text();
+          if (!t.trim()) throw new Error("This reading file is empty.");
+          if (!cancelled) setText(t);
+          return;
+        }
+        if (
+          media.kind === "anime" ||
+          media.kind === "movie" ||
+          media.kind === "series"
+        ) {
+          if (isKitsu) {
+            const mapping = media.sourceId
+              ? { sourceId: media.sourceId, episodes: media.total }
+              : await api<{ sourceId: string; episodes: number | null }>(
+                  "/anime-map?mal=" + media.id.split(":").pop(),
+                  { signal },
+                );
+            signal.throwIfAborted();
+            const count = Math.min(3000, mapping.episodes || media.total || 1);
+            const list = Array.from({ length: count }, (_, i) => ({
+              id: mapping.sourceId + ":" + (i + 1),
+              season: 1,
+              episode: i + 1,
+            }));
+            setEpisodes(list);
+            if (!media.sourceId)
+              app.update(media.id, {
+                media: {
+                  ...media,
+                  sourceId: mapping.sourceId,
+                  sourceType: "series",
+                  total: count,
+                },
+              });
+            if (!episodeFilter.episode) return;
+            if (!list.some((v) => v.id === episodeFilter.episode))
+              throw Error(
+                "That episode doesn’t belong to this edition. Choose an episode from the list.",
+              );
+          }
+          const target = streamTarget(streamMedia);
+          const candidates = addons.filter((a) =>
+            supportsResource(a, "stream", target.type, target.id),
+          );
+          if (!candidates.length)
+            throw Error(
+              "No enabled stream addon supports this identifier. Select another edition or enable a matching source.",
+            );
+          setPending(candidates.length);
+          let found = 0,
+            failed = 0;
+          await streamSearch(
+            candidates,
+            (a) => addonStreams(a, streamMedia, signal),
+            controller.signal,
+            (result) => {
+              setPending(result.remaining);
+              setChecks((v) => [
+                ...v,
+                {
+                  name: result.source.name,
+                  elapsed: result.elapsed,
+                  count: result.streams.length,
+                },
+              ]);
+              if (result.error) {
+                failed++;
+                setStreamFailures((previous) => [
+                  ...previous,
+                  result.source.name + ": " + result.error,
+                ]);
+              }
+              if (result.streams.length) {
+                found += result.streams.length;
+                setStreams((previous) => previous.concat(result.streams));
+                setLoading(false);
+              }
+            },
+          );
+          if (
+            !found &&
+            !failed &&
+            !cancelled &&
+            !(media.kind === "series" && !episodeFilter.episode)
+          )
+            throw new Error(
+              "No streams found. Add a compatible Stremio stream addon in Sources, or import a video file.",
+            );
+          return;
+        }
+        throw new Error(
+          "This source provides metadata. Open the source to find an edition, or import a file you own.",
+        );
+      } catch (e) {
+        if (!cancelled) setError((e as Error).message);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+      controller.abort();
+      subtitleRequest.current?.abort();
+      torrentRequest.current++;
+      void nativeStream?.stopTorrent?.();
+      urls.forEach(URL.revokeObjectURL);
+      disposeBook?.();
+    };
+  }, [media.id, retry, episodeFilter.episode]);
+  const book = useMemo(() => paginate(text), [text]);
+  const textPages = book.starts.length;
+  const textFrame = useRef<HTMLDivElement>(null);
+  const step = images.length && wide && app.prefs.comicSpreads ? 2 : 1;
+  useLayoutEffect(() => {
+    const length = text ? textPages : images.length || chapters.length;
+    if (length)
+      setPage(
+        pageAnchor(
+          text && entry.position?.page !== undefined
+            ? pageForOffset(
+                book.starts,
+                entry.position.textOffset ?? entry.position.page * 5000,
+              )
+            : (entry.position?.page ??
+                (entry.progress > 0
+                  ? Math.floor((entry.progress / media.total) * length)
+                  : (book.chapters[0]?.page ?? 0))),
+          length,
+          step,
+        ),
+      );
+  }, [text, images.length, chapters.length]);
+  useLayoutEffect(() => {
+    if (!text || !textFrame.current) return;
+    const node = textFrame.current;
+    const pos = entry.position;
+    const destination =
+      pos?.page !== undefined
+        ? pageForOffset(book.starts, pos.textOffset ?? pos.page * 5000)
+        : null;
+    if (destination !== null && destination !== page) return;
+    if (destination === page) {
+      node.scrollTop = pos?.scroll || 0;
+      if (pos?.textOffset === undefined)
+        app.update(media.id, {
+          position: {
+            kind: "file",
+            page,
+            textOffset: book.starts[page],
+            scroll: node.scrollTop,
+          },
+        });
+    }
+    const save = () => {
+      if (book.starts[page] !== undefined)
+        app.update(media.id, (latest) =>
+          latest.position?.page !== undefined && latest.position.page !== page
+            ? {}
+            : {
+                position: {
+                  kind: "file",
+                  page,
+                  textOffset: book.starts[page],
+                  scroll: node.scrollTop,
+                },
+              },
+        );
+    };
+    window.addEventListener("pagehide", save);
+    return () => {
+      window.removeEventListener("pagehide", save);
+      save();
+    };
+  }, [text, page]);
+  const max =
+    pdfTotal || images.length || textPages || chapters.length || media.total;
+  const move = (direction: number) => {
+    const next = pageAnchor(page + direction * step, max, step);
+    if (next === page) return;
+    if (textFrame.current) textFrame.current.scrollTop = 0;
+    setPage(next);
+    app.update(media.id, {
+      position: {
+        kind: "file",
+        page: next,
+        textOffset: book.starts[next],
+        scroll: 0,
+      },
+    });
+    onProgress(
+      Math.min(media.total, Math.round(((next + step) / max) * media.total)),
+    );
+  };
+  useEffect(() => {
+    if (isVideo || loading || error) return;
+    const key = (e: KeyboardEvent) => {
+      if (
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        (e.target instanceof HTMLElement &&
+          e.target.closest("input,textarea,select,button"))
+      )
+        return;
+      if (text && !immersive && ["PageUp", "PageDown"].includes(e.key)) return;
+      if (["ArrowRight", "PageDown"].includes(e.key)) {
+        e.preventDefault();
+        move(1);
+      } else if (["ArrowLeft", "PageUp"].includes(e.key)) {
+        e.preventDefault();
+        move(-1);
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [immersive, isVideo, page, max, step, loading, error, text]);
+  const filtering = streamFilter.trim().toLowerCase();
+  const ranked = useMemo(() => {
+    if (!pinned.length) return rankStreams(streams, order);
+    const frozen = new Set(pinned);
+    return [
+      ...pinned,
+      ...rankStreams(
+        streams.filter((s) => !frozen.has(s)),
+        order,
+      ),
+    ];
+  }, [streams, pinned, order]);
+  const streamKeys = useMemo(
+    () => new Map(streams.map((s, i) => [s, i])),
+    [streams],
+  );
+  const shown = ranked.filter(
+    (s) =>
+      (!provider || provider === s.mochiAddonId) &&
+      (!directOnly || /^https:\/\//.test(s.url || "")) &&
+      (!filtering ||
+        [
+          s.name,
+          s.title,
+          s.description,
+          s.behaviorHints?.filename,
+          s.mochiAddonName,
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(filtering)),
+  );
+  const selecting =
+    !video &&
+    !browserTorrent &&
+    !serviceTorrent &&
+    !nativeTorrent &&
+    !torrentFiles.length;
+  // A stream row can be many screens below the player. Restore the same
+  // choice when changing sources, even when other providers have since replied.
+  const lastChoice = useRef<number | null>(null);
+  const streamList = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!isVideo) return;
+    if (!selecting) {
+      readerRoot.current?.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    } else if (lastChoice.current !== null && streamList.current) {
+      const index = lastChoice.current;
+      const row = streamList.current.querySelector<HTMLElement>(
+        '[data-choice="' + index + '"]',
+      );
+      row?.scrollIntoView({ block: "center" });
+      row
+        ?.querySelector<HTMLElement>("button, a")
+        ?.focus({ preventScroll: true });
+      lastChoice.current = null;
+    }
+  }, [isVideo, selecting]);
+  const closeReader = () => {
+    const v = videoRef.current;
+    if (v && v.duration > 0 && !window.mochiDesktop?.prepareMedia)
+      savePlaybackPosition({ seconds: v.currentTime, duration: v.duration });
+    onClose();
+  };
+  return (
+    <main
+      id="main-content"
+      tabIndex={-1}
+      ref={readerRoot}
+      className={
+        "immersive-reader file-reader" +
+        (isVideo ? " theater" : " book-room") +
+        (immersive ? " chrome-hidden" : "")
+      }
+    >
+      <header className="immersive-header">
+        <button
+          className="icon-button"
+          aria-label={backLabel}
+          onClick={closeReader}
+        >
+          <ArrowLeft size={20} />
+        </button>
+        <h1>{media.title}</h1>
+        {isVideo && selecting && !media.localFile && (
+          <button
+            className="text-link"
+            onClick={() => app.navigate("/sources")}
+          >
+            Sources & addons
+          </button>
+        )}
+        {(!isVideo || browserTorrent) && (
+          <button
+            className="icon-button"
+            aria-label="Fullscreen reader"
+            onClick={() => {
+              setImmersive(true);
+              setReadingSettings(false);
+              readerRoot.current?.focus();
+              if (readerRoot.current?.requestFullscreen)
+                void readerRoot.current.requestFullscreen().catch(() => {});
+              app.toast(
+                "Immersive reading · tap the top edge or press Escape to show controls.",
+              );
+            }}
+          >
+            <Maximize size={20} />
+          </button>
+        )}
+        {typography && (
+          <button
+            className="icon-button"
+            aria-label="Reading settings"
+            aria-expanded={readingSettings}
+            onClick={() => setReadingSettings((v) => !v)}
+          >
+            <Settings2 size={20} />
+          </button>
+        )}
+      </header>
+      {immersive && (
+        <button
+          className="reader-tap-zone"
+          aria-label="Show reader controls"
+          onClick={() => setImmersive(false)}
+        />
+      )}
+      <div className="file-reader-content">
+        {typography && readingSettings && (
+          <div className="reading-options">
+            <label>
+              Font
+              <select
+                aria-label="Reading font"
+                value={app.prefs.readingFont}
+                onChange={(e) =>
+                  app.setPrefs({ readingFont: e.target.value as any })
+                }
+              >
+                <option value="serif">Serif</option>
+                <option value="sans">Sans serif</option>
+                <option value="dyslexic">Readable spacing</option>
+              </select>
+            </label>
+            <label>
+              Line spacing
+              <input
+                aria-label="Reading line spacing"
+                type="range"
+                min="1.3"
+                max="2.5"
+                step="0.1"
+                value={app.prefs.readingLineHeight}
+                onChange={(e) =>
+                  app.setPrefs({ readingLineHeight: Number(e.target.value) })
+                }
+              />
+            </label>
+            <label>
+              Reading width
+              <input
+                aria-label="Reading width"
+                type="range"
+                min="400"
+                max="1000"
+                step="50"
+                value={app.prefs.readingWidth}
+                onChange={(e) =>
+                  app.setPrefs({ readingWidth: Number(e.target.value) })
+                }
+              />
+            </label>
+          </div>
+        )}
+        {isVideo && selecting && !media.localFile ? (
+          <section className="screening">
+            <Cover media={media} />
+            <div>
+              <small>
+                {[
+                  kindLabels[media.kind],
+                  media.year,
+                  episode && "S" + episode.season + " · E" + episode.episode,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </small>
+              <h2>{media.title}</h2>
+              <p>{episode?.title || media.tags.slice(0, 3).join(" · ")}</p>
+            </div>
+          </section>
+        ) : (
+          <div className="reader-toolbar">
+            <span>
+              {isVideo ? (
+                <>
+                  <Play size={16} /> {video ? "Now playing" : "Watch"}
+                </>
+              ) : (
+                <>
+                  <BookOpen size={16} /> Your quiet corner
+                </>
+              )}
+            </span>
+            {video &&
+              streams.length > 0 &&
+              !serviceTorrent &&
+              !nativeTorrent &&
+              !torrentFiles.length && (
+                <button
+                  className="button"
+                  onClick={() => {
+                    subtitleRequest.current?.abort();
+                    setVideo("");
+                    setSubtitleUrl("");
+                  }}
+                >
+                  Change stream
+                </button>
+              )}
+            {typography && readingSettings && (
+              <div className="row">
+                <button
+                  className="icon-button"
+                  aria-label="Decrease reading font"
+                  onClick={() => {
+                    setFont(Math.max(14, font - 1));
+                    app.setPrefs({ readingSize: Math.max(14, font - 1) });
+                  }}
+                >
+                  <Minus size={16} />
+                </button>
+                <span>{font}px</span>
+                <button
+                  className="icon-button"
+                  aria-label="Increase reading font"
+                  onClick={() => {
+                    setFont(Math.min(30, font + 1));
+                    app.setPrefs({ readingSize: Math.min(30, font + 1) });
+                  }}
+                >
+                  <Plus size={16} />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+        {chapters.length > 0 && !immersive && (
+          <label className="field-label">
+            Book chapter
+            <select
+              aria-label="Choose book chapter"
+              value={page}
+              onChange={(e) => move(Number(e.target.value) - page)}
+            >
+              {chapters.map((chapter, index) => (
+                <option key={index} value={index}>
+                  {index + 1} · {chapter.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {episodeError && !video && !browserTorrent && !nativeTorrent && (
+          <div className="error-box" role="status">
+            No episode list was available for this edition.{" "}
+            <button className="button" onClick={() => setRetry((v) => v + 1)}>
+              Retry episode list
+            </button>{" "}
+            <button
+              className="button"
+              onClick={() =>
+                app.navigate(
+                  "/search?" + new URLSearchParams({ q: media.title }),
+                )
+              }
+            >
+              Find another edition
+            </button>
+          </div>
+        )}
+        {episodes.length > 0 && (
+          <div className="episode-bar">
+            <label className="field-label">
+              Episode
+              <select
+                aria-label="Choose episode to watch"
+                value={episodeFilter.episode}
+                onChange={(e) => setEpisodeFilter({ episode: e.target.value })}
+              >
+                <option value="">
+                  {isKitsu ? "Choose an episode" : "Whole-series streams"}
+                </option>
+                {episodes.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    Season {e.season} · Episode {e.episode}
+                    {e.title ? " · " + e.title : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {episodeIndex > 0 && (
+              <button
+                className="button"
+                onClick={() =>
+                  setEpisodeFilter({ episode: episodes[episodeIndex - 1].id })
+                }
+              >
+                Previous episode
+              </button>
+            )}
+            {episodeIndex < episodes.length - 1 && (
+              <button
+                className="button primary"
+                onClick={() =>
+                  setEpisodeFilter({ episode: episodes[episodeIndex + 1].id })
+                }
+              >
+                {episodeIndex < 0
+                  ? "Start episode " + episodes[0].episode
+                  : "Next episode"}
+              </button>
+            )}
+          </div>
+        )}
+        {episodes.length > 0 && !episodeFilter.episode && selecting && (
+          <section className="episode-picker" aria-label="Episode shortcuts">
+            <div className="shelf-options">
+              <h2>Pick an episode</h2>
+              {episodes.length > 12 && (
+                <select
+                  aria-label="Episode range"
+                  value={episodePage}
+                  onChange={(e) => setEpisodePage(Number(e.target.value))}
+                >
+                  {Array.from(
+                    { length: Math.ceil(episodes.length / 12) },
+                    (_, i) => (
+                      <option value={i} key={i}>
+                        {i * 12 + 1}–{Math.min(i * 12 + 12, episodes.length)} of{" "}
+                        {episodes.length}
+                      </option>
+                    ),
+                  )}
+                </select>
+              )}
+            </div>
+            <div className="episode-tiles">
+              {episodes
+                .slice(episodePage * 12, episodePage * 12 + 12)
+                .map((e) => (
+                  <button
+                    key={e.id}
+                    onClick={() => setEpisodeFilter({ episode: e.id })}
+                  >
+                    <Play size={15} fill="currentColor" />
+                    <span>
+                      <strong>
+                        S{e.season} · E{e.episode}
+                      </strong>
+                      {e.title && <small>{e.title}</small>}
+                    </span>
+                  </button>
+                ))}
+            </div>
+          </section>
+        )}
+        {loading && (
+          <Loading
+            label={
+              isVideo ? "Finding streams…" : "Preparing your reading file…"
+            }
+          />
+        )}
+        {text && !immersive && (
+          <BookTools
+            text={text}
+            starts={book.starts}
+            page={page}
+            jump={(p) => move(p - page)}
+          />
+        )}
+        {text && book.chapters.length > 0 && !immersive && (
+          <label className="book-jump">
+            Jump to
+            <select
+              aria-label="Choose text chapter"
+              value={book.chapters.reduce(
+                (prev, c) => (c.page <= page ? c.page : prev),
+                0,
+              )}
+              onChange={(e) => move(Number(e.target.value) - page)}
+            >
+              {book.chapters[0].page > 0 && (
+                <option value={0}>Front matter</option>
+              )}
+              {book.chapters.map((c) => (
+                <option key={c.page} value={c.page}>
+                  {c.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {chapters.length > 0 && (
+          <EpubBook
+            chapters={chapters}
+            page={page}
+            font={font}
+            mediaId={media.id}
+          />
+        )}
+        {text && (
+          <div
+            className="text-reader"
+            ref={textFrame}
+            tabIndex={0}
+            aria-label="Book text"
+            role="region"
+            style={{
+              fontSize: font,
+              lineHeight: app.prefs.readingLineHeight,
+              maxWidth: app.prefs.readingWidth,
+              fontFamily:
+                app.prefs.readingFont === "serif"
+                  ? "Georgia,serif"
+                  : "system-ui,sans-serif",
+              letterSpacing:
+                app.prefs.readingFont === "dyslexic" ? ".06em" : undefined,
+            }}
+          >
+            {text.slice(book.starts[page] ?? 0, book.starts[page + 1])}
+          </div>
+        )}
+        {images.length > 0 && (
+          <div className="comic-reader">
+            <label className="row">
+              <input
+                type="checkbox"
+                checked={!!app.prefs.comicSpreads}
+                onChange={(e) =>
+                  app.setPrefs({ comicSpreads: e.target.checked })
+                }
+              />{" "}
+              Double-page comic spreads on wide screens
+            </label>
+            <ZoomSurface pageKey={media.id + ":" + page} controls={!immersive}>
+              <div className="comic-spread">
+                <img
+                  src={images[Math.min(page, images.length - 1)]}
+                  alt={"Comic page " + (page + 1)}
+                />
+                {app.prefs.comicSpreads && wide && images[page + 1] && (
+                  <img
+                    src={images[page + 1]}
+                    alt={"Comic page " + (page + 2)}
+                  />
+                )}
+              </div>
+            </ZoomSurface>
+          </div>
+        )}
+        {blobUrl && (
+          <PdfBook
+            url={blobUrl}
+            page={page}
+            onTotal={setPdfTotal}
+            onPage={(p) => {
+              setPage(p);
+              app.update(media.id, { position: { kind: "file", page: p } });
+            }}
+          />
+        )}
+        {error && (
+          <div className="reader-notice" role="alert">
+            <BookOpen size={35} />
+            <h3>
+              {isVideo ? "Playback unavailable" : "Couldn’t open this edition"}
+            </h3>
+            {isVideo && (
+              <button
+                className="button"
+                onClick={() => app.navigate("/sources")}
+              >
+                Choose sources
+              </button>
+            )}
+            <p>{error}</p>
+            <button className="button" onClick={() => setRetry((v) => v + 1)}>
+              Retry loading
+            </button>
+            {isVideo && (
+              <button
+                className="button"
+                onClick={() =>
+                  app.navigate(
+                    "/search?" + new URLSearchParams({ q: media.title }),
+                  )
+                }
+              >
+                Find another edition
+              </button>
+            )}
+            {media.url && /^https:\/\//i.test(media.url) && (
+              <a
+                className="button primary"
+                href={media.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open source <ExternalLink size={16} />
+              </a>
+            )}
+          </div>
+        )}
+        {torrentFiles.length > 0 && (
+          <label>
+            Video file
+            <select
+              aria-label="Torrent video file"
+              value={video}
+              onChange={(e) => setVideo(e.target.value)}
+            >
+              {!video && (
+                <option value="" disabled>
+                  Choose the episode or film…
+                </option>
+              )}
+              {torrentFiles.map((f) => (
+                <option key={f.url} value={f.url}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+            <button
+              className="button"
+              onClick={() => {
+                void nativeStream?.stopTorrent?.();
+                setVideo("");
+                setTorrentFiles([]);
+              }}
+            >
+              Stop torrent
+            </button>
+          </label>
+        )}
+        {nativeTorrent?.key === playbackKey && nativeStream?.playTorrent && (
+          <div className="stream-note">
+            <p>Mochi Stream · on-device playback</p>
+            <label className="field-label">
+              Video file
+              <select
+                value={nativeTorrent.index}
+                onChange={(e) =>
+                  setNativeTorrent({
+                    ...nativeTorrent,
+                    index: Number(e.target.value),
+                  })
+                }
+              >
+                {nativeTorrent.index === -1 && (
+                  <option value={-1} disabled>
+                    Choose the episode or film…
+                  </option>
+                )}
+                {nativeTorrent.files.map((f) => (
+                  <option key={f.index} value={f.index}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              className="button primary"
+              disabled={torrentLoading || nativeTorrent.index === -1}
+              onClick={async () => {
+                const request = ++torrentRequest.current;
+                setTorrentLoading(true);
+                setError("");
+                try {
+                  const result = await nativeStream.playTorrent!({
+                    index: nativeTorrent.index,
+                    token: nativeTorrent.token,
+                    title: media.title,
+                    resume: checkpoint?.seconds || 0,
+                  });
+                  if (request === torrentRequest.current)
+                    savePlaybackPosition(result);
+                } catch (e) {
+                  if (request === torrentRequest.current)
+                    setError((e as Error).message);
+                } finally {
+                  if (request === torrentRequest.current)
+                    setTorrentLoading(false);
+                }
+              }}
+            >
+              Continue in native player
+            </button>
+            <button
+              className="button"
+              onClick={() => {
+                ++torrentRequest.current;
+                void nativeStream.stopTorrent?.();
+                setNativeTorrent(null);
+                setTorrentLoading(false);
+              }}
+            >
+              Stop torrent
+            </button>
+          </div>
+        )}
+        {torrentLoading && (
+          <div className="shelf-options" role="status">
+            {nativeTorrent
+              ? "Opening native player…"
+              : "Finding torrent metadata…"}
+            <button
+              className="button"
+              onClick={() => {
+                torrentRequest.current++;
+                void nativeStream?.stopTorrent?.();
+                setNativeTorrent(null);
+                setTorrentLoading(false);
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+        {serviceTorrent?.key === playbackKey && (
+          <MochiTorrentPlayer
+            torrent={serviceTorrent}
+            onReady={setVideo}
+            onClose={() => {
+              setVideo("");
+              setServiceTorrent(null);
+            }}
+          />
+        )}
+        {video && (
+          <VideoPlayer
+            key={playbackKey}
+            source={video}
+            adaptiveService={serviceTorrent?.key === playbackKey}
+            timeline={serviceTorrent?.key === playbackKey ? "vod" : undefined}
+            subtitle={subtitleUrl}
+            subtitleTracks={subtitles}
+            subtitleScan={subtitleScan}
+            retrySubtitleScan={() => retrySubtitleScan((v) => v + 1)}
+            selectedSubtitle={selectedSubtitle}
+            onSubtitle={(url) => void chooseSubtitle(url)}
+            subtitleLoading={subtitleLoading}
+            subtitleError={subtitleError}
+            resume={episodeFilter.episode ? 0 : entry.progress / media.total}
+            resumeSeconds={checkpoint?.seconds}
+            resumeDuration={checkpoint?.duration}
+            onPosition={(seconds, duration) =>
+              savePlaybackPosition({ seconds, duration })
+            }
+            videoRef={videoRef}
+            onProgress={(ratio) => {
+              if (media.kind === "movie" && ratio >= 0.98)
+                onProgress(media.total);
+            }}
+            onError={() => {
+              /* The player owns its actionable playback error. */
+            }}
+          />
+        )}
+        {browserTorrent?.key === playbackKey && (
+          <BrowserTorrentPlayer
+            key={
+              browserTorrent.infoHash +
+              ":" +
+              browserTorrent.fileIdx +
+              ":" +
+              browserTorrent.filename
+            }
+            torrent={browserTorrent}
+            onClose={() => setBrowserTorrent(null)}
+          />
+        )}
+        {streams.length > 0 && selecting && !torrentLoading && (
+          <div
+            className="stream-list"
+            ref={streamList}
+            onPointerOver={(e) => {
+              if (
+                !pinned.length &&
+                pending &&
+                (e.target as Element).closest(".stream")
+              )
+                setPinned(ranked);
+            }}
+            onFocus={(e) => {
+              if (!pinned.length && pending && e.target.closest(".stream"))
+                setPinned(ranked);
+            }}
+          >
+            <div className="shelf-options">
+              <h2>Choose a stream</h2>
+              <span role="status">
+                {shown.length} available
+                {pending > 0 ? " · " + pending + " sources still looking…" : ""}
+              </span>
+            </div>
+            <div className="stream-filters">
+              <label>
+                Prefer{" "}
+                <select
+                  aria-label="Rank streams by quality"
+                  value={order}
+                  onChange={(e) => {
+                    setOrder(e.target.value as typeof order);
+                    setPinned([]);
+                  }}
+                >
+                  <option value="auto">Auto · direct first</option>
+                  <option value="stable">Stable playback</option>
+                  <option value="data-saver">Data saver</option>
+                  <option value="720p">720p</option>
+                  <option value="1080p">1080p</option>
+                </select>
+              </label>
+              <select
+                aria-label="Stream source"
+                value={provider}
+                onChange={(e) => setProvider(e.target.value)}
+              >
+                <option value="">All sources</option>
+                {[
+                  ...new Map(
+                    streams.map((s) => [s.mochiAddonId, s.mochiAddonName]),
+                  ),
+                ].map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+              {pinned.length > 0 && streams.length > pinned.length && (
+                <button className="button" onClick={() => setPinned([])}>
+                  Rank new results
+                </button>
+              )}
+              <input
+                type="search"
+                aria-label="Filter streams"
+                placeholder="Quality, language, source…"
+                maxLength={80}
+                value={streamFilter}
+                onChange={(e) => setStreamFilter(e.target.value)}
+              />
+              <button
+                className="button"
+                aria-pressed={directOnly}
+                onClick={() => setDirectOnly((v) => !v)}
+              >
+                Direct links only
+              </button>
+              {!shown.length && (
+                <button
+                  className="text-link"
+                  onClick={() => {
+                    setStreamFilter("");
+                    setDirectOnly(false);
+                    setProvider("");
+                  }}
+                >
+                  No matches · Clear filters
+                </button>
+              )}
+            </div>
+            <details className="source-timing">
+              <summary>How these results are ranked</summary>
+              <p>
+                Direct links come first, followed by torrents and external
+                players. Resolution and reported peers break ties. The labels
+                below come from the source and may be incomplete.
+              </p>
+              {checks.map((check, i) => (
+                <div key={i}>
+                  {check.name} · {check.count} results · {check.elapsed} ms
+                </div>
+              ))}
+            </details>
+            {!nativeStream &&
+              streams.some(
+                (s) => s.infoHash && s.mochiAddonId === TORRENTIO_ID,
+              ) && (
+                <p className="small-note stream-note">
+                  {serviceConfigured ? (
+                    <>
+                      Mochi’s media service is configured. Use{" "}
+                      <strong>Play in Mochi</strong> for raw torrents, with
+                      compatibility streaming when needed.
+                    </>
+                  ) : (
+                    <>
+                      Raw torrent results offer{" "}
+                      <strong>Watch in browser</strong> through Webtor. On
+                      Safari, use Webtor’s own tab if its embedded session is
+                      refused. No separately hosted Mochi media service is
+                      required. Direct HTTPS streams also play here.
+                    </>
+                  )}{" "}
+                  <button
+                    className="text-link"
+                    onClick={() => app.navigate("/sources?configure=torrentio")}
+                  >
+                    Configure Torrentio
+                  </button>
+                </p>
+              )}
+            {shown.slice(0, limit).map((s, i) => {
+              const d = streamDetails(s);
+              return (
+                <div
+                  className="stream"
+                  data-choice={streamKeys.get(s)}
+                  onClickCapture={(event) => {
+                    if ((event.target as HTMLElement).closest(".button"))
+                      lastChoice.current = streamKeys.get(s) ?? null;
+                  }}
+                  key={s.mochiAddonId + ":" + streamKeys.get(s)}
+                >
+                  <div>
+                    <strong>
+                      {s.name || s.mochiAddonName || "Stream " + (i + 1)}
+                    </strong>
+                    <small>
+                      {s.url?.startsWith("https://")
+                        ? "Direct HTTPS"
+                        : s.externalUrl
+                          ? "External player"
+                          : s.infoHash
+                            ? nativeStream
+                              ? "Mochi Stream · on device"
+                              : "Torrent · Webtor"
+                            : "Other"}{" "}
+                      · {s.mochiAddonName}
+                    </small>
+                    <div className="stream-facts">
+                      {[
+                        d.resolution ? d.resolution + "p" : "",
+                        d.codec,
+                        d.audio,
+                        d.size,
+                        d.peers ? d.peers + " peers" : "",
+                      ]
+                        .filter(Boolean)
+                        .map((label) => (
+                          <span key={label}>{label}</span>
+                        ))}
+                    </div>
+                    {(s.title || s.description) && (
+                      <details>
+                        <summary>
+                          {s.behaviorHints?.filename ||
+                            (s.title || s.description)?.split("\n")[0] ||
+                            "Release details"}
+                        </summary>
+                        <p>{s.title || s.description}</p>
+                      </details>
+                    )}
+                  </div>
+                  {s.url && /^https:\/\//.test(s.url || "") ? (
+                    <button
+                      className="button primary"
+                      onClick={() => {
+                        setError("");
+                        setVideo(s.url!);
+                      }}
+                    >
+                      <Play size={15} />
+                      Play
+                    </button>
+                  ) : s.externalUrl && /^https:\/\//.test(s.externalUrl) ? (
+                    <a
+                      className="button"
+                      href={s.externalUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open player <ExternalLink size={14} />
+                    </a>
+                  ) : (
+                    <div className="stream-actions">
+                      {s.infoHash && nativeStream?.streamTorrent ? (
+                        <>
+                          <button
+                            className="button primary"
+                            disabled={torrentLoading}
+                            onClick={async () => {
+                              const request = ++torrentRequest.current;
+                              setTorrentLoading(true);
+                              setError("");
+                              try {
+                                const d = await nativeStream!.streamTorrent!(
+                                  s.infoHash!,
+                                );
+                                if (request !== torrentRequest.current) return;
+                                const files = d.files.map((f) => ({
+                                  index: f.index,
+                                  name: f.name,
+                                  url:
+                                    d.base +
+                                    "/api/native-torrent/stream?token=" +
+                                    d.token +
+                                    "&index=" +
+                                    f.index,
+                                }));
+                                const selected = selectTorrentFile(
+                                  files,
+                                  s.fileIdx,
+                                  s.behaviorHints?.filename,
+                                );
+                                if (!selected) {
+                                  if (nativeStream?.playTorrent)
+                                    setNativeTorrent({
+                                      token: d.token,
+                                      index: -1,
+                                      files: d.files,
+                                      key: playbackKey,
+                                    });
+                                  else setTorrentFiles(files);
+                                  return;
+                                }
+                                if (nativeStream?.playTorrent) {
+                                  setNativeTorrent({
+                                    token: d.token,
+                                    index: selected.index,
+                                    files: d.files,
+                                    key: playbackKey,
+                                  });
+                                  const result = await nativeStream.playTorrent(
+                                    {
+                                      index: selected.index,
+                                      token: d.token,
+                                      title: media.title,
+                                      resume: checkpoint?.seconds || 0,
+                                    },
+                                  );
+                                  if (request === torrentRequest.current)
+                                    savePlaybackPosition(result);
+                                } else {
+                                  setTorrentFiles(files);
+                                  setVideo(selected.url);
+                                }
+                              } catch (e) {
+                                if (request === torrentRequest.current) {
+                                  void nativeStream?.stopTorrent?.();
+                                  setNativeTorrent(null);
+                                  setError((e as Error).message);
+                                }
+                              } finally {
+                                if (request === torrentRequest.current)
+                                  setTorrentLoading(false);
+                              }
+                            }}
+                          >
+                            Stream in Mochi
+                          </button>
+                          {window.mochiDesktop && (
+                            <button
+                              className="button"
+                              onClick={() =>
+                                window.mochiDesktop
+                                  ?.openTorrent(s.infoHash!)
+                                  .catch((e) => setError(e.message))
+                              }
+                            >
+                              Open torrent client
+                            </button>
+                          )}
+                        </>
+                      ) : s.infoHash && window.mochiDesktop ? (
+                        <button
+                          className="text-link"
+                          onClick={() =>
+                            window.mochiDesktop
+                              ?.openTorrent(s.infoHash!)
+                              .catch((e) => setError(e.message))
+                          }
+                        >
+                          Open torrent client
+                        </button>
+                      ) : s.infoHash && /^[a-f0-9]{40}$/i.test(s.infoHash) ? (
+                        <>
+                          {serviceConfigured && (
+                            <button
+                              className="button primary"
+                              onClick={() =>
+                                setServiceTorrent({
+                                  key: playbackKey,
+                                  infoHash: s.infoHash!,
+                                  fileIdx: s.fileIdx,
+                                  filename: s.behaviorHints?.filename,
+                                  name: s.name || "Selected torrent",
+                                })
+                              }
+                            >
+                              <Play size={15} />
+                              Play in Mochi
+                            </button>
+                          )}
+                          <button
+                            className={
+                              serviceConfigured ? "button" : "button primary"
+                            }
+                            onClick={() =>
+                              setBrowserTorrent({
+                                key: playbackKey,
+                                infoHash: s.infoHash!,
+                                fileIdx: s.fileIdx,
+                                filename: s.behaviorHints?.filename,
+                                name: s.name || "Selected torrent",
+                              })
+                            }
+                          >
+                            <Play size={15} />
+                            Watch in browser
+                          </button>
+                        </>
+                      ) : (
+                        <span>
+                          This addon did not supply a playable URL or valid
+                          torrent.
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {shown.length > limit && (
+              <button
+                className="button"
+                onClick={() => setLimit((n) => n + 30)}
+              >
+                Show more streams · {shown.length - limit} left
+              </button>
+            )}
+          </div>
+        )}
+        {selecting && !loading && streamFailures.length > 0 && (
+          <div className="error-box" role="status">
+            <strong>
+              {streams.length
+                ? "Some stream sources are unavailable"
+                : "Couldn’t load streams"}
+            </strong>
+            {!streams.length && (
+              <p>
+                The sources could not be reached. This does not mean this title
+                has no streams.
+              </p>
+            )}
+            <ul>
+              {streamFailures.map((failure, i) => (
+                <li key={i}>{failure}</li>
+              ))}
+            </ul>
+            <button className="button" onClick={() => setRetry((v) => v + 1)}>
+              Retry sources
+            </button>
+            {streamFailures.some((f) => f.startsWith("Torrentio:")) && (
+              <button
+                className="button"
+                onClick={() => app.navigate("/sources?configure=torrentio")}
+              >
+                Configure Torrentio
+              </button>
+            )}
+            <button className="button" onClick={() => app.navigate("/sources")}>
+              Choose sources
+            </button>
+          </div>
+        )}
+        {!error && !loading && (!isVideo || !selecting || !!streams.length) && (
+          <footer className="reader-footer">
+            {!isVideo && (
+              <button
+                className="button"
+                onClick={() => move(-1)}
+                disabled={page === 0}
+              >
+                <ChevronLeft size={17} />
+                Previous
+              </button>
+            )}
+            <span>
+              {isVideo
+                ? media.kind === "movie"
+                  ? entry.progress >= media.total
+                    ? "Watched"
+                    : checkpoint?.seconds
+                      ? "In progress"
+                      : "Ready to watch"
+                  : `${entry.progress} ${media.unit} watched`
+                : `${Math.min(page + 1, max)} of ${max}`}
+            </span>
+            {!isVideo && (
+              <button
+                className="button"
+                onClick={() => move(1)}
+                disabled={page + step >= max}
+              >
+                Next
+                <ChevronRight size={17} />
+              </button>
+            )}
+            <button
+              className="button primary"
+              onClick={() => {
+                onProgress(media.total);
+                onClose();
+              }}
+            >
+              <Check size={15} />
+              Mark complete
+            </button>
+          </footer>
+        )}
+        {!isVideo && !video && !streams.length && !loading && !error && (
+          <Annotations
+            mediaId={media.id}
+            page={page}
+            starts={book.starts}
+            selection={() =>
+              document
+                .querySelector<HTMLIFrameElement>(".epub-reader iframe")
+                ?.contentWindow?.getSelection()
+                ?.toString() ||
+              window.getSelection()?.toString() ||
+              ""
+            }
+            onNavigate={(p) => {
+              const target = pageAnchor(p, max, step);
+              if (textFrame.current) textFrame.current.scrollTop = 0;
+              setPage(target);
+              app.update(media.id, {
+                position: {
+                  kind: "file",
+                  page: target,
+                  textOffset: book.starts[target],
+                },
+              });
+            }}
+          />
+        )}
+        {!error && !loading && (!episodeFilter.episode || episode) && (
+          <MediaComments
+            key={episodeFilter.episode || media.id}
+            media={media}
+            scope={
+              episode ? episodeScope(episode.season, episode.episode) : "work"
+            }
+          />
+        )}
+      </div>
+    </main>
+  );
+}
+export function ReaderPage({ id }: { id: string }) {
+  const app = useApp();
+  const entry = app.entries.find((e) => e.media.id === id);
+  if (!entry)
+    return (
+      <main id="main-content" tabIndex={-1} className="reader-notice">
+        <h1>This title isn’t on this device</h1>
+        <p>Open it from your library, or import your file again.</p>
+        <button className="button" onClick={() => app.navigate("/library")}>
+          Back to library
+        </button>
+      </main>
+    );
+  return (
+    <Reader
+      entry={entry}
+      addons={app.addons}
+      backLabel={app.backLabel || "Back to library"}
+      onClose={() => app.back("/library", "@browse")}
+      onProgress={(p) =>
+        app.update(id, {
+          progress: p,
+          shelf: p >= entry.media.total ? "Completed" : "In progress",
+        })
+      }
+    />
+  );
+}

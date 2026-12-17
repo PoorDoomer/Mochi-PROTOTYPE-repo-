@@ -1,0 +1,40 @@
+{
+  "date": "2026-10-12",
+  "nodeTests": {
+    "passed": 46,
+    "failed": 0
+  },
+  "deterministicBrowser": {
+    "passed": 134,
+    "failed": 0
+  },
+  "storageBrowser": {
+    "passed": 10,
+    "failed": 0,
+    "engines": ["Chromium", "WebKit"]
+  },
+  "experienceMatrix": {
+    "passed": 175,
+    "failed": 0,
+    "engines": ["Chromium", "Firefox", "WebKit"],
+    "widths": [320, 390, 768, 1440, 1920]
+  },
+  "typecheck": "passed",
+  "build": "passed",
+  "dependencyAudit": {
+    "vulnerabilities": 0
+  },
+  "schemaGeneration": "no additional migration",
+  "desktop": "packaged startup/isolation/video/local-torrent checks passed",
+  "android": {
+    "build": "passed: debug APK, JDK 21, SDK 36",
+    "runtime": "not verified: no KVM, software emulator failed to finish booting"
+  },
+  "sourceFixtures": "deterministic tests mock external providers; separate live checks fetch actual manga/catalog content",
+  "limits": [
+    "No physical-device, Windows/macOS or iOS package certification",
+    "No sustained public-load benchmark",
+    "No direct Anna/Z-Library acquisition adapter",
+    "No universal DRM/codec/source compatibility"
+  ]
+}

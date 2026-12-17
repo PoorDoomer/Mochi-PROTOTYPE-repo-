@@ -1,0 +1,251 @@
+import http from "node:http";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { readFile, stat, mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { randomBytes } from "node:crypto";
+import { lookup } from "node:dns";
+import { Agent, setGlobalDispatcher } from "undici";
+import { openDatabase } from "./sqlite.mjs";
+import { createAuth } from "./auth.mjs";
+import worker from "../index.mjs";
+import { json } from "../security.mjs";
+const directory = path.dirname(fileURLToPath(import.meta.url));
+const mime = {
+  ".webp": "image/webp",
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript",
+  ".mjs": "text/javascript",
+  ".css": "text/css",
+  ".svg": "image/svg+xml",
+  ".jpg": "image/jpeg",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".txt": "text/plain; charset=utf-8",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+  ".zip": "application/zip",
+};
+export function publicAddress(address) {
+  if (address.includes(":"))
+    return (
+      !/^(::|fc|fd|fe[89ab]|ff)/i.test(address) &&
+      !address.toLowerCase().includes("ffff:")
+    );
+  const [a, b] = address.split(".").map(Number);
+  return (
+    a > 0 &&
+    a !== 10 &&
+    a !== 127 &&
+    a < 224 &&
+    !(a === 169 && b === 254) &&
+    !(a === 172 && b >= 16 && b <= 31) &&
+    !(a === 192 && b === 168) &&
+    !(a === 100 && b >= 64 && b <= 127) &&
+    !(a === 198 && (b === 18 || b === 19))
+  );
+}
+export function guardedLookup(hostname, options, callback) {
+  lookup(hostname, { all: true }, (error, addresses) => {
+    if (error) return callback(error);
+    if (!addresses.length || addresses.some((a) => !publicAddress(a.address)))
+      return callback(
+        new Error("Source DNS resolves to a private or reserved address."),
+      );
+    // Pass the checked address into the connection itself; there is no second DNS resolution.
+    if (options.all) return callback(null, addresses);
+    const chosen =
+      addresses.find((a) => !options.family || a.family === options.family) ||
+      addresses[0];
+    callback(null, chosen.address, chosen.family);
+  });
+}
+export async function startLocal({
+  port = 0,
+  dataDir = path.resolve(".mochi"),
+  assetsDir = path.resolve(directory, "../../dist/client"),
+  migrationsDir = path.resolve(directory, "../../drizzle"),
+  guardDns = true,
+  nativeHandler,
+} = {}) {
+  if (guardDns)
+    setGlobalDispatcher(
+      new Agent({
+        connect: { lookup: guardedLookup },
+        headersTimeout: 15000,
+        bodyTimeout: 15000,
+      }),
+    );
+  await mkdir(dataDir, { recursive: true, mode: 0o700 });
+  const vaultFile = path.join(dataDir, "integration-key");
+  let vaultKey;
+  try {
+    vaultKey = await readFile(vaultFile, "utf8");
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+    vaultKey = randomBytes(32).toString("hex");
+    await writeFile(vaultFile, vaultKey, { mode: 0o600 });
+  }
+  const DB = openDatabase(path.join(dataDir, "mochi.sqlite"), migrationsDir);
+  const setupCode = randomBytes(18).toString("base64url"),
+    auth = createAuth(DB.raw, setupCode);
+  if (!auth.configured())
+    await writeFile(path.join(dataDir, "owner-setup.txt"), setupCode, {
+      mode: 0o600,
+    });
+  const server = http.createServer(async (req, res) => {
+    try {
+      const host = req.headers.host;
+      if (!host || host !== `127.0.0.1:${server.address().port}`) {
+        res.writeHead(403);
+        res.end("Use the loopback Mochi address.");
+        return;
+      }
+      const origin = `http://${host}`,
+        url = new URL(req.url, origin);
+      const headers = new Headers(req.headers);
+      for (const key of [...headers.keys()])
+        if (key.startsWith("oai-") || key.startsWith("x-mochi-"))
+          headers.delete(key);
+      const disconnected = new AbortController();
+      res.once("close", () => {
+        if (!res.writableFinished) disconnected.abort();
+      });
+      const request = new Request(url, {
+        signal: disconnected.signal,
+        method: req.method,
+        headers,
+        ...(!["GET", "HEAD"].includes(req.method)
+          ? { body: ReadableStream.from(req), duplex: "half" }
+          : {}),
+      });
+      let response;
+      if (nativeHandler) response = await nativeHandler(request);
+      if (response) {
+      } else if (url.pathname.startsWith("/api/local-auth/"))
+        response = await auth.handle(request);
+      else if (url.pathname === "/signin-with-chatgpt")
+        response = Response.redirect(
+          origin +
+            "/local-auth?return_to=" +
+            encodeURIComponent(url.searchParams.get("return_to") || "/"),
+          302,
+        );
+      else if (url.pathname === "/signout-with-chatgpt")
+        response = Response.redirect(origin + "/local-auth?signout=1", 302);
+      else if (
+        url.pathname.startsWith("/api/") ||
+        url.pathname.startsWith("/addons/mochi/")
+      ) {
+        const user = auth.identity(request);
+        if (user) {
+          headers.set("oai-authenticated-user-id", user.id);
+          headers.set("oai-authenticated-user-email", user.email);
+          headers.set(
+            "oai-authenticated-user-full-name",
+            encodeURIComponent(user.name),
+          );
+          headers.set(
+            "oai-authenticated-user-full-name-encoding",
+            "percent-encoded-utf-8",
+          );
+        }
+        const trusted = new Request(request, { headers });
+        response = await worker.fetch(trusted, {
+          DB,
+          ADMIN_EMAIL: user?.admin ? user.email : "",
+          LOCAL_RUNTIME: "true",
+          INTEGRATION_KEY: vaultKey,
+          MOCHI_MEDIA_SERVICE_URL: process.env.MOCHI_MEDIA_SERVICE_URL,
+          MOCHI_MEDIA_SERVICE_KEY: process.env.MOCHI_MEDIA_SERVICE_KEY,
+          MOCHI_WEBTOR_EMBED_ENABLED: process.env.MOCHI_WEBTOR_EMBED_ENABLED,
+        });
+      } else {
+        let name = decodeURIComponent(url.pathname);
+        if (name === "/api-docs" || name === "/api-docs/")
+          name = "/api-docs/index.html";
+        const filename = path.resolve(assetsDir, "." + name);
+        if (
+          filename !== path.resolve(assetsDir) &&
+          !filename.startsWith(path.resolve(assetsDir) + path.sep)
+        )
+          response = new Response("Not found", { status: 404 });
+        else {
+          let file = filename;
+          try {
+            if (!(await stat(file)).isFile()) throw new Error();
+          } catch {
+            if (
+              !path.extname(name) ||
+              /^\/(?:read|title|manga|search)\//.test(name)
+            )
+              file = path.join(assetsDir, "index.html");
+            else file = "";
+          }
+          response = file
+            ? new Response(await readFile(file), {
+                headers: {
+                  "Content-Type":
+                    mime[path.extname(file)] || "application/octet-stream",
+                  "Cache-Control": "no-cache",
+                  "X-Content-Type-Options": "nosniff",
+                  "Referrer-Policy": "strict-origin-when-cross-origin",
+                  "Content-Security-Policy":
+                    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' blob: https:; media-src 'self' blob: https:; frame-src 'self' blob: https:; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
+                },
+              })
+            : new Response("Not found", { status: 404 });
+        }
+      }
+      res.writeHead(response.status, Object.fromEntries(response.headers));
+      if (req.method === "HEAD") res.end();
+      else if (response.body)
+        await pipeline(Readable.fromWeb(response.body), res);
+      else res.end();
+    } catch (e) {
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      const r = json({ error: e.message || "Request failed." }, 400);
+      res.writeHead(r.status, Object.fromEntries(r.headers));
+      res.end(await r.text());
+    }
+  });
+  server.requestTimeout = 20000;
+  server.headersTimeout = 10000;
+  server.maxHeadersCount = 64;
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", resolve);
+  });
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    setupCode: auth.configured() ? null : setupCode,
+    close: () =>
+      new Promise((resolve) =>
+        server.close(() => {
+          DB.close();
+          resolve();
+        }),
+      ),
+  };
+}
+if (
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  const app = await startLocal({
+    port: Number(process.env.MOCHI_PORT || 8788),
+    dataDir: process.env.MOCHI_DATA_DIR || path.resolve(".mochi"),
+  });
+  console.log("Mochi is listening at " + app.url);
+  if (app.setupCode)
+    console.log(
+      "First owner setup code is in " +
+        path.join(process.env.MOCHI_DATA_DIR || ".mochi", "owner-setup.txt"),
+    );
+  for (const signal of ["SIGTERM", "SIGINT"])
+    process.on(signal, () => app.close().then(() => process.exit(0)));
+}

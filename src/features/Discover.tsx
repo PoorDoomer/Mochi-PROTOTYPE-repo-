@@ -1,0 +1,459 @@
+import { useState, useEffect, useRef } from "react";
+import { Search, ArrowRight, Sparkles } from "lucide-react";
+import { DailyMix } from "./DailyMix";
+import { recommendations } from "../core/discovery";
+import { useViewState, useUrlState } from "../core/navigation";
+import { useApp } from "../core/Store";
+import { catalog } from "../core/catalog";
+import { Loading } from "../components/Loading";
+import { FormatStamp, MediaCard, Empty, kindLabels } from "../components/ui";
+import { api, searchProvider, addonCatalog } from "../providers";
+import { mangaApi, mangaSources } from "../providers/manga";
+import type { Media, MediaKind } from "../core/types";
+
+export function Discover() {
+  const app = useApp();
+  const [filters, setFilters] = useUrlState(app, {
+    kind: "mix",
+    q: "",
+    source: "builtin",
+    format: "all",
+  });
+  const { q, source, format } = filters;
+  const mix =
+    filters.kind === "mix" && !q && source === "builtin" && format === "all";
+  const [signals] = useViewState("discover-signals", () => app.entries.slice());
+  const [day] = useViewState("discover-day", () =>
+    new Date().toISOString().slice(0, 10),
+  );
+  const [sort, setSort] = useViewState("discover-sort", "source");
+  const [draft, setDraft] = useState(q);
+  const kind: MediaKind = Object.hasOwn(kindLabels, filters.kind)
+    ? (filters.kind as MediaKind)
+    : "anime";
+  const [items, setItems] = useViewState<Media[]>("discover-items", []);
+  const [complete, setComplete] = useViewState("discover-complete", false);
+  const [resultKey, setResultKey] = useViewState("discover-key", "");
+  const [error, setError] = useViewState("discover-error", "");
+  const [loading, setLoading] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  const type = kind === "anime" ? "series" : kind;
+  const addons = app.addons.filter(
+    (a) =>
+      a.enabled && a.catalogs.some((c) => c.type === type || c.type === kind),
+  );
+  const choices =
+    kind === "manga"
+      ? [
+          {
+            id: "builtin",
+            name:
+              format === "manhwa"
+                ? "Manhwa · Asura"
+                : "Readable manga · MangaFreak",
+          },
+          ...mangaSources.map((s) => ({ id: s.id, name: s.name })),
+          ...app.workspace.mangaAddons
+            .filter((a) => a.enabled)
+            .map((a) => ({ id: a.id, name: a.name })),
+          { id: "metadata", name: "MAL / Kitsu · metadata" },
+        ]
+      : kind === "book"
+        ? [
+            { id: "builtin", name: "Project Gutenberg · read now" },
+            { id: "standardebooks", name: "Standard Ebooks · EPUB" },
+            { id: "archive", name: "Internet Archive · public EPUBs" },
+            { id: "metadata", name: "Open Library · metadata / lending" },
+          ]
+        : kind === "paper"
+          ? [
+              { id: "builtin", name: "arXiv · open PDFs" },
+              { id: "europepmc", name: "Europe PMC · full text" },
+              { id: "openalex", name: "OpenAlex · open PDFs" },
+              { id: "metadata", name: "Crossref · metadata" },
+            ]
+          : [
+              {
+                id: "builtin",
+                name:
+                  kind === "movie"
+                    ? "Popular movies · Cinemeta"
+                    : kind === "anime"
+                      ? "MAL / Kitsu · metadata"
+                      : "Cinemeta · metadata",
+              },
+            ];
+  async function run() {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const signal = controller.signal;
+    setLoading(true);
+    setError("");
+    setComplete(false);
+    try {
+      let results: Media[];
+      if (!app.online) {
+        results = [
+          ...new Map(
+            [...app.entries.map((e) => e.media), ...catalog].map((m) => [
+              m.id,
+              m,
+            ]),
+          ).values(),
+        ].filter(
+          (m) =>
+            m.kind === kind && m.title.toLowerCase().includes(q.toLowerCase()),
+        );
+      } else if (
+        kind === "manga" &&
+        source !== "metadata" &&
+        !addons.some((a) => a.id === source)
+      ) {
+        const selected =
+          source === "builtin"
+            ? format === "manhwa"
+              ? "asura"
+              : "mangafreak"
+            : source;
+        results = (
+          await mangaApi<{ items: Media[] }>(
+            selected,
+            "search",
+            { q, format },
+            signal,
+          )
+        ).items;
+      } else if (kind === "book" && source === "builtin") {
+        results = (
+          await api<{ items: Media[] }>(
+            "/books/public?q=" + encodeURIComponent(q),
+            { signal },
+          )
+        ).items;
+      } else if (
+        (kind === "paper" && source === "builtin") ||
+        ["standardebooks", "archive", "europepmc", "openalex"].includes(source)
+      ) {
+        results = (
+          await api<{ items: Media[] }>(
+            "/catalogs?" +
+              new URLSearchParams({
+                source: source === "builtin" ? "arxiv" : source,
+                q,
+              }),
+            { signal },
+          )
+        ).items;
+      } else if (source !== "builtin" && source !== "metadata") {
+        const addon = addons.find((a) => a.id === source);
+        if (!addon)
+          throw Error(
+            "This source is unavailable for this media type. Choose another source.",
+          );
+        const cat = addon.catalogs.find(
+          (c) => c.type === type || c.type === kind,
+        )!;
+        results = await addonCatalog(addon, cat, q, signal);
+      } else if (
+        (kind === "movie" || kind === "series") &&
+        source === "builtin"
+      ) {
+        const main = addons.find((a) => a.id === "com.linvo.cinemeta");
+        const top = main?.catalogs.find(
+          (c) => c.type === kind && c.id === "top",
+        );
+        const open =
+          kind === "movie" &&
+          addons.find((a) => a.id === "org.mochi.open-cinema");
+        try {
+          results =
+            main && top
+              ? await addonCatalog(main, top, q, signal)
+              : open
+                ? await addonCatalog(open, open.catalogs[0], q, signal)
+                : (await searchProvider(kind, q, signal)).items;
+        } catch (e) {
+          if (signal.aborted || !open || !main || !top) throw e;
+          results = await addonCatalog(open, open.catalogs[0], q, signal);
+          if (!results.length) throw e;
+        }
+      } else results = (await searchProvider(kind, q, signal)).items;
+      if (signal.aborted) return;
+      setItems(
+        format === "manhwa"
+          ? results.filter(
+              (m) =>
+                m.format === "manhwa" ||
+                m.tags.some((t) => /manhwa|webtoon/i.test(t)),
+            )
+          : results,
+      );
+    } catch (e) {
+      if (!signal.aborted) {
+        setError((e as Error).message);
+        setItems([]);
+      }
+    } finally {
+      if (!signal.aborted) {
+        setLoading(false);
+        setComplete(true);
+        setResultKey([kind, source, format, q, app.online].join(":"));
+      }
+    }
+  }
+  useEffect(() => {
+    setDraft(q);
+    if (mix) return;
+    if (
+      !complete ||
+      resultKey !== [kind, source, format, q, app.online].join(":")
+    )
+      void run();
+    return () => request.current?.abort();
+  }, [kind, source, format, q, mix, app.online]);
+  function choose(nextKind: MediaKind, nextFormat = "all") {
+    if (
+      !mix &&
+      kind === nextKind &&
+      format === nextFormat &&
+      source === "builtin"
+    )
+      return;
+    request.current?.abort();
+    setItems([]);
+    setComplete(false);
+    setError("");
+    setFilters((f) => ({
+      ...f,
+      q: draft.trim(),
+      kind: nextKind,
+      source: "builtin",
+      format: nextFormat,
+    }));
+  }
+  const byId = new Map(app.entries.map((e) => [e.media.id, e]));
+  const ordered =
+    sort === "daily"
+      ? recommendations(items, signals, day, q).map((x) => x.media)
+      : sort === "newest"
+        ? [...items].sort((a, b) => b.year - a.year)
+        : items;
+  return (
+    <>
+      <div
+        className="category-tabs discovery-type-tabs"
+        role="tablist"
+        aria-label="Discovery type"
+      >
+        <button
+          role="tab"
+          aria-selected={mix}
+          className={mix ? "active" : ""}
+          onClick={() => {
+            if (!mix) {
+              request.current?.abort();
+              setFilters({
+                kind: "mix",
+                q: "",
+                source: "builtin",
+                format: "all",
+              });
+            }
+          }}
+        >
+          <Sparkles size={17} />
+          For you
+        </button>
+        {Object.entries(kindLabels).map(([k, l]) => (
+          <button
+            role="tab"
+            aria-selected={!mix && kind === k && format !== "manhwa"}
+            key={k}
+            className={
+              !mix && kind === k && format !== "manhwa" ? "active" : ""
+            }
+            onClick={() => choose(k as MediaKind)}
+          >
+            <FormatStamp kind={k} />
+            {l}
+          </button>
+        ))}
+        <button
+          role="tab"
+          aria-selected={format === "manhwa"}
+          className={format === "manhwa" ? "active" : ""}
+          onClick={() => choose("manga", "manhwa")}
+        >
+          <FormatStamp kind="manga" />
+          Manhwa
+        </button>
+      </div>
+      {mix ? (
+        <DailyMix />
+      ) : (
+        <>
+          <form
+            className="discover-search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (draft.trim() === q) void run();
+              else setFilters((f) => ({ ...f, q: draft.trim() }));
+            }}
+          >
+            <Search size={20} />
+            <input
+              placeholder={
+                "Search " +
+                (format === "manhwa"
+                  ? "manhwa"
+                  : kindLabels[kind].toLowerCase()) +
+                " by title…"
+              }
+              aria-label="Search discovery catalog"
+              value={draft}
+              maxLength={150}
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            <select
+              value={source}
+              aria-label="Search source"
+              onChange={(e) => {
+                request.current?.abort();
+                setItems([]);
+                setComplete(false);
+                setFilters((f) => ({
+                  ...f,
+                  q: draft.trim(),
+                  source: e.target.value,
+                }));
+              }}
+            >
+              {choices.map((c) => (
+                <option value={c.id} key={c.id}>
+                  {c.name}
+                </option>
+              ))}
+              {addons.map((a) => (
+                <option value={a.id} key={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+            <button className="button primary" aria-busy={loading}>
+              {draft ? "Search" : "Browse shelf"}
+              <ArrowRight size={16} />
+            </button>
+          </form>
+          <div className="shelf-options">
+            <button
+              className="text-link"
+              onClick={() =>
+                app.navigate(
+                  "/search?" + new URLSearchParams({ kind, q: draft.trim() }),
+                )
+              }
+            >
+              Search all {kindLabels[kind].toLowerCase()} sources{" "}
+              <ArrowRight size={16} />
+            </button>
+            {kind === "movie" &&
+              addons.some((a) => a.id === "org.mochi.open-cinema") && (
+                <button
+                  className="text-link"
+                  onClick={() => {
+                    setDraft("");
+                    setFilters((f) => ({
+                      ...f,
+                      q: "",
+                      source: "org.mochi.open-cinema",
+                    }));
+                  }}
+                >
+                  Open films · direct playback
+                </button>
+              )}
+          </div>
+          <div className="results-caption">
+            <strong>
+              {loading ? "Refreshing this shelf…" : ordered.length + " titles"}
+            </strong>
+            <select
+              className="discovery-sort"
+              aria-label="Sort results"
+              value={sort}
+              onChange={(e) => setSort(e.target.value)}
+            >
+              <option value="source">Source order</option>
+              <option value="daily">For you</option>
+              <option value="newest">Newest year</option>
+            </select>
+            <span>
+              {!app.online
+                ? "This device’s collection and included titles"
+                : q
+                  ? "Matches from your selected source"
+                  : "Popular and recent titles · no search needed"}
+            </span>
+          </div>
+          {error ? (
+            <div className="error-box" role="alert">
+              <h3>This source couldn’t load its shelf</h3>
+              <p>{error}</p>
+              <button className="button" onClick={() => void run()}>
+                Try again
+              </button>
+              <p>Your library and other sources are still available.</p>
+            </div>
+          ) : loading ? (
+            <Loading label="Mochi is gathering a fresh shelf…" />
+          ) : items.length ? (
+            <div className="media-grid library-grid">
+              {ordered.map((m) => (
+                <MediaCard
+                  key={m.id + "@" + m.source}
+                  media={m}
+                  entry={byId.get(m.id)}
+                  onOpen={app.setSelected}
+                  onAdd={app.add}
+                />
+              ))}
+            </div>
+          ) : (
+            <Empty
+              title="No titles in this shelf yet"
+              body="Try another source or a shorter title. A source’s empty response doesn’t mean the title is unavailable everywhere."
+            />
+          )}
+          {!loading &&
+            !items.length &&
+            !q &&
+            format === "all" &&
+            ["book", "manga"].includes(kind) && (
+              <section>
+                <h3>Included with Mochi</h3>
+                <div className="media-grid library-grid">
+                  {catalog
+                    .filter(
+                      (m) =>
+                        m.kind === kind &&
+                        (m.textUrl?.startsWith("/assets/") ||
+                          m.mangaSource === "mochi"),
+                    )
+                    .map((m) => (
+                      <MediaCard
+                        key={m.id}
+                        media={m}
+                        entry={app.entries.find((e) => e.media.id === m.id)}
+                        onOpen={app.setSelected}
+                        onAdd={app.add}
+                      />
+                    ))}
+                </div>
+              </section>
+            )}
+        </>
+      )}
+    </>
+  );
+}

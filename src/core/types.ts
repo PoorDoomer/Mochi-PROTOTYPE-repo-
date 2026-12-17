@@ -1,0 +1,129 @@
+export type MediaKind =
+  "anime" | "manga" | "book" | "movie" | "series" | "paper";
+export type Shelf = "Planned" | "In progress" | "Completed" | "On hold";
+export interface Media {
+  id: string;
+  title: string;
+  kind: MediaKind;
+  format?: "manga" | "manhwa" | "manhua" | "comic";
+  alternateTitles?: string[];
+  creator: string;
+  cover: string;
+  year: number;
+  score?: string;
+  description: string;
+  tags: string[];
+  source: string;
+  total: number;
+  unit: string;
+  url?: string;
+  textUrl?: string;
+  localFile?: boolean;
+  fileType?: string;
+  addonId?: string;
+  sourceId?: string;
+  sourceType?: string;
+  mangaSource?: string;
+  languages?: string[];
+  canonicalId?: string;
+  identifiers?: {
+    doi?: string;
+    isbn?: string;
+    mal?: number;
+    anilist?: number;
+    imdb?: string;
+    arxiv?: string;
+  };
+  downloadEndpoint?: string;
+}
+export interface Entry {
+  media: Media;
+  progress: number;
+  shelf: Shelf;
+  favorite: boolean;
+  offline?: boolean;
+  addedAt: string;
+  reader?: { source: string; mangaId: string; chapterId: string; page: number };
+  position?: {
+    kind: "file" | "video";
+    page?: number;
+    textOffset?: number;
+    seconds?: number;
+    duration?: number;
+    scroll?: number;
+    mediaKey?: string;
+  };
+  videoPositions?: Record<string, { seconds: number; duration: number }>;
+  collections?: string[];
+  customTags?: string[];
+  lastOpenedAt?: string;
+  updatedAt?: string;
+}
+export interface Preferences {
+  theme: "sakura" | "matcha" | "lavender" | "midnight";
+  density: "comfortable" | "compact";
+  layout: "grid" | "list";
+  reducedMotion: boolean;
+  hero: boolean;
+  mascot: boolean;
+  fontSize: number;
+  accent: string;
+  roundness: number;
+  player: "mochi" | "native" | "mpv" | "vlc";
+  comicSpreads?: boolean;
+  cardSize: "small" | "medium" | "large";
+  homeOrder: string[];
+  hiddenHome: string[];
+  mascotStyle: "cat" | "bunny" | "mochi";
+  readingFont: "serif" | "sans" | "dyslexic";
+  readingSize: number;
+  readingLineHeight: number;
+  readingWidth: number;
+  videoVolume: number;
+  videoSpeed: number;
+  subtitleOffset: number;
+  videoAudioLanguage?: string;
+  videoQuality?: "auto" | "data-saver" | "stable" | "720p" | "1080p";
+}
+export interface Addon {
+  id: string;
+  name: string;
+  description?: string;
+  types: string[];
+  resources: (
+    string | { name: string; types?: string[]; idPrefixes?: string[] }
+  )[];
+  catalogs: {
+    id: string;
+    type: string;
+    name?: string;
+    extra?: { name: string }[];
+  }[];
+  endpoint: string;
+  enabled: boolean;
+  version: string;
+}
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  admin: boolean;
+}
+export interface Thread {
+  id: string;
+  media_id?: string;
+  media_title?: string;
+  title: string;
+  body: string;
+  author: string;
+  category: string;
+  spoiler: number;
+  locked: number;
+  created_at: string;
+  votes: number;
+  replies: number;
+  sample?: boolean;
+  scope?: string;
+  channel?: string;
+  subscribed?: number;
+}

@@ -1,0 +1,36 @@
+{
+  "conditions": "Linux headless Chromium; 1440x1000; same original 40-second H.264 MP4; 24-step mouse drag from 10% to 65%; three paired runs alternating order; actual media currentTime setter calls, not HTTP requests or seek latency.",
+  "runs": [
+    {
+      "run": 0,
+      "version": "before",
+      "requestedSeeks": 25
+    },
+    {
+      "run": 0,
+      "version": "after",
+      "requestedSeeks": 1
+    },
+    {
+      "run": 1,
+      "version": "after",
+      "requestedSeeks": 1
+    },
+    {
+      "run": 1,
+      "version": "before",
+      "requestedSeeks": 25
+    },
+    {
+      "run": 2,
+      "version": "before",
+      "requestedSeeks": 25
+    },
+    {
+      "run": 2,
+      "version": "after",
+      "requestedSeeks": 1
+    }
+  ],
+  "baseline_commit": "adc1d7ecce478429a3253aa1383be80aad922894"
+}

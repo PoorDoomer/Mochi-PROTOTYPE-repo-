@@ -1,0 +1,111 @@
+{
+  "date": "2026-10-11",
+  "baselineCommit": "ce4ab3ee9b1ff8e7a1a2988a1e0390ad59f9e33f",
+  "builtClient": {
+    "entrypoint": "/assets/index-DuAoYe5C.js",
+    "sha256": "15552b2373a4d3e81ba81cc331ad6d5b9f44e894456aebbabbf8fb0259ce6e25",
+    "bytes": 289132,
+    "gzip": 90229
+  },
+  "gates": {
+    "nodeTests": {
+      "passed": 34,
+      "failed": 0
+    },
+    "fullBrowserSuite": {
+      "passed": 120,
+      "failed": 0,
+      "deterministicExecutions": 116,
+      "liveExecutions": 4,
+      "projects": ["desktop", "mobile"],
+      "liveMangaDiscoveryRoundTrip": true,
+      "rerunAfterSourceParserFix": true,
+      "strictDecodedImageReload": true
+    },
+    "experienceMatrix": {
+      "stories": 16,
+      "passed": 112,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0,
+      "chromiumWidths": [320, 390, 768, 1440, 1920],
+      "otherProjects": ["Firefox desktop", "WebKit touch/mobile"],
+      "durationMs": 151600.913
+    },
+    "screenAccessibility": {
+      "states": 130,
+      "axeViolations": 0,
+      "horizontalOverflow": 0
+    },
+    "fileReaderAccessibility": {
+      "states": 32,
+      "axeViolations": 0,
+      "horizontalOverflow": 0
+    },
+    "motionAndFocus": {
+      "engines": ["Chromium", "Firefox", "WebKit"],
+      "reducedMotionSuppressed": true,
+      "closedMobileSidebarInert": true,
+      "browserBackDismissesDialog": true
+    },
+    "desktopDevelopmentRuntime": {
+      "passed": true,
+      "actualTorrentPlayback": true,
+      "ipcIsolationAndRejection": true
+    },
+    "strictTypecheck": {
+      "application": true,
+      "browserStories": true,
+      "playwrightConfiguration": true
+    },
+    "npmAudit": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0,
+      "total": 0
+    },
+    "build": {
+      "passed": true,
+      "existingLargeLazyChunksWarning": true
+    },
+    "mangaAdapterRegressions": {
+      "titleLinkPreferredOverCoverLink": true,
+      "allAuthorWorksIncluded": true,
+      "genuineZeroChaptersRemainEmpty": true,
+      "failedBeforeFix": true,
+      "fractionalChapterIdentity": true,
+      "malformedIdsNeverFetch": true
+    },
+    "imageReadinessRegression": {
+      "failedBeforeFix": true,
+      "earlyLoadModelProjects": 7,
+      "realDecodedReloadAndOfflineVerified": true
+    },
+    "themeContrastRegression": {
+      "failedBeforeFix": true,
+      "beforeSampleMinimum": 1.1377421523059528,
+      "requiredRatio": 4.5,
+      "framesPerDirection": 24,
+      "directions": 2,
+      "projects": 7,
+      "passedAfterFix": true
+    },
+    "mangaSourceFollowup": {
+      "passed": 8,
+      "failed": 0,
+      "deterministicExecutions": 6,
+      "liveExecutions": 2,
+      "scope": "All four manga stories at desktop/mobile after fractional-identifier fix; unchanged client asset hashes"
+    }
+  },
+  "fixtureBoundaries": "Experience/failure stories use explicit API/image/file fixtures and block service workers. Separate real-worker stories prove offline behavior. Live cases read four ported manga sources and an OA DOI/PDF at both widths; real tracker OAuth grants are not claimed. Node coverage is not whole-application coverage. Early-image dimensions/load notification are an explicit event-ordering model. Separate live and offline checks require actual decoding and no loading placeholder; theme contrast samples real computed colors during real control-driven theme changes.",
+  "notCertified": [
+    "Human screen readers",
+    "Low-end physical phones and exhaustive orientation/browser chrome gestures",
+    "Three-hour memory/FPS soak",
+    "New packaged/signed desktop or native mobile releases",
+    "Provider credentials and real OAuth grants"
+  ]
+}

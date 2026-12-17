@@ -1,0 +1,16 @@
+{
+  "conditions": "Six fresh processes per implementation, alternating order. Synthetic byte pattern. Decode time excludes validation. Peak RSS includes process and input.",
+  "size": 4603774,
+  "node": "v24.22.3",
+  "platform": "linux",
+  "results": {
+    "before": {
+      "medianMs": 698.6,
+      "medianPeakKiB": 279348
+    },
+    "after": {
+      "medianMs": 15.41,
+      "medianPeakKiB": 53272
+    }
+  }
+}

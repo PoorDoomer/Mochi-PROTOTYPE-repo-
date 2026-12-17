@@ -1,0 +1,398 @@
+import { parseHTML } from "linkedom";
+import { remote, safeUrl } from "./security.mjs";
+
+const base = (id, title, kind, source, creator = "") => ({
+  id,
+  title,
+  kind,
+  source,
+  creator,
+  cover: "",
+  year: 0,
+  description: "",
+  tags: [],
+  total: 100,
+  unit: "%",
+});
+const fileUrl = (origin, url) =>
+  origin + "/api/opds/file?url=" + encodeURIComponent(safeUrl(url).href);
+const json = async (url) => JSON.parse(await remote(url, 15000));
+
+// Catalogs expose acquisitions separately from metadata. Deferred book files
+// resolve only the selected edition, avoiding one request per search result.
+export async function publicCatalog(source, q = "", origin = "") {
+  q = String(q).trim().slice(0, 150);
+  if (source === "standardebooks") {
+    const { document } = parseHTML(
+      await remote(
+        "https://standardebooks.org/ebooks?query=" + encodeURIComponent(q),
+        15000,
+        "text/html",
+      ),
+    );
+    const seen = new Set();
+    return [...document.querySelectorAll("ol.ebooks-list > li")]
+      .flatMap((parent) => {
+        const a = parent.querySelector(
+          'p > a:has(span[property="schema:name"])',
+        );
+        const path = (
+          parent.getAttribute("about") ||
+          a?.getAttribute("href") ||
+          ""
+        )
+          .replace("https://standardebooks.org", "")
+          .split(/[?#]/)[0];
+        if (
+          !/^\/ebooks\/[^/]+\/[^/]+(?:\/[^/]+)*$/.test(path) ||
+          seen.has(path)
+        )
+          return [];
+        const title = a
+          ?.querySelector('span[property="schema:name"]')
+          ?.textContent.trim();
+        if (!title) return [];
+        seen.add(path);
+        const img = parent.querySelector('img[property="schema:image"]');
+        return [
+          {
+            ...base(
+              "standardebooks:" + path.slice(8),
+              title,
+              "book",
+              "Standard Ebooks",
+              parent.querySelector(".author")?.textContent.trim() ||
+                path.split("/")[2].replaceAll("-", " "),
+            ),
+            cover: img?.getAttribute("src")
+              ? new URL(img.getAttribute("src"), "https://standardebooks.org")
+                  .href
+              : "",
+            tags: ["Public domain", "EPUB"],
+            description:
+              "Edited, illustrated public-domain EPUB edition. Check availability in your country.",
+            url: "https://standardebooks.org" + path,
+            fileType: "epub",
+            textUrl:
+              origin +
+              "/api/books/file?source=standardebooks&id=" +
+              encodeURIComponent(path.slice(8)),
+          },
+        ];
+      })
+      .slice(0, 24);
+  }
+  if (source === "archive") {
+    const expression =
+      "mediatype:texts AND format:EPUB AND NOT access-restricted-item:true" +
+      (q
+        ? ' AND title:("' + q.replace(/["\\]/g, " ") + '")'
+        : " AND collection:gutenberg");
+    const d = await json(
+      "https://archive.org/advancedsearch.php?" +
+        new URLSearchParams({
+          q: expression,
+          "fl[]": "identifier,title,creator,date,description",
+          rows: "24",
+          output: "json",
+          sort: "downloads desc",
+        }),
+    );
+    return (d.response?.docs || []).map((m) => ({
+      ...base(
+        "archive:" + m.identifier,
+        m.title || m.identifier,
+        "book",
+        "Internet Archive",
+        [].concat(m.creator || []).join(", "),
+      ),
+      cover:
+        "https://archive.org/services/img/" + encodeURIComponent(m.identifier),
+      year: Number(String(m.date || "").slice(0, 4)) || 0,
+      description: String([].concat(m.description || []).join(" "))
+        .replace(/<[^>]*>/g, "")
+        .slice(0, 2000),
+      tags: ["Public EPUB"],
+      url: "https://archive.org/details/" + encodeURIComponent(m.identifier),
+      fileType: "epub",
+      textUrl:
+        origin +
+        "/api/books/file?source=archive&id=" +
+        encodeURIComponent(m.identifier),
+    }));
+  }
+  if (source === "arxiv") {
+    const { document } = parseHTML(
+      await remote(
+        "https://export.arxiv.org/api/query?" +
+          new URLSearchParams({
+            search_query: q ? "all:" + q : "cat:cs.LG",
+            start: "0",
+            max_results: "24",
+            sortBy: "submittedDate",
+            sortOrder: "descending",
+          }),
+        15000,
+        "application/atom+xml",
+      ),
+    );
+    return [...document.querySelectorAll("entry")]
+      .map((e) => {
+        const id = e.querySelector("id")?.textContent.split("/abs/")[1] || "";
+        return {
+          ...base(
+            "arxiv:" + id.replace(/v\d+$/, ""),
+            e.querySelector("title")?.textContent.replace(/\s+/g, " ").trim() ||
+              id,
+            "paper",
+            "arXiv",
+            [...e.querySelectorAll("author name")]
+              .map((a) => a.textContent)
+              .join(", "),
+          ),
+          canonicalId: "arxiv:" + id.replace(/v\d+$/, ""),
+          identifiers: { arxiv: id.replace(/v\d+$/, "") },
+          year:
+            Number(e.querySelector("published")?.textContent.slice(0, 4)) || 0,
+          description: e.querySelector("summary")?.textContent.trim() || "",
+          tags: [...e.querySelectorAll("category")]
+            .map((c) => c.getAttribute("term"))
+            .filter(Boolean)
+            .slice(0, 5),
+          url: "https://arxiv.org/abs/" + id,
+          fileType: "pdf",
+          textUrl: fileUrl(origin, "https://arxiv.org/pdf/" + id),
+        };
+      })
+      .filter((m) => m.identifiers.arxiv);
+  }
+  if (source === "openalex") {
+    const d = await json(
+      "https://api.openalex.org/works?" +
+        new URLSearchParams({
+          filter: "is_oa:true",
+          ...(q ? { search: q } : {}),
+          "per-page": "24",
+          sort: "publication_date:desc",
+        }),
+    );
+    return (d.results || [])
+      .filter((m) => {
+        try {
+          return (
+            !!m.best_oa_location?.pdf_url &&
+            !!safeUrl(m.best_oa_location.pdf_url)
+          );
+        } catch {
+          return false;
+        }
+      })
+      .map((m) => {
+        const doi = m.doi?.replace(/^https:\/\/doi.org\//, "");
+        return {
+          ...base(
+            doi
+              ? "doi:" + doi.toLowerCase()
+              : "openalex:" + m.id.split("/").at(-1),
+            m.title,
+            "paper",
+            "OpenAlex",
+            (m.authorships || [])
+              .slice(0, 6)
+              .map((a) => a.author.display_name)
+              .join(", "),
+          ),
+          identifiers: doi ? { doi } : undefined,
+          year: m.publication_year || 0,
+          tags: ["Open access"],
+          description: "Open-access PDF located by OpenAlex.",
+          url: m.doi || m.primary_location?.landing_page_url,
+          fileType: "pdf",
+          textUrl: fileUrl(origin, m.best_oa_location.pdf_url),
+        };
+      });
+  }
+  if (source === "europepmc") {
+    const d = await json(
+      "https://www.ebi.ac.uk/europepmc/webservices/rest/search?" +
+        new URLSearchParams({
+          query: "OPEN_ACCESS:Y AND HAS_FT:Y" + (q ? " AND (" + q + ")" : ""),
+          format: "json",
+          pageSize: "24",
+          resultType: "core",
+          sort: "FIRST_PDATE_D desc",
+        }),
+    );
+    return (d.resultList?.result || [])
+      .filter((m) => /^PMC\d+$/.test(m.pmcid || ""))
+      .map((m) => ({
+        ...base(
+          m.doi ? "doi:" + m.doi.toLowerCase() : "pmc:" + m.pmcid,
+          m.title,
+          "paper",
+          "Europe PMC",
+          m.authorString || "",
+        ),
+        identifiers: m.doi ? { doi: m.doi } : undefined,
+        year: Number(m.pubYear) || 0,
+        description: (
+          m.abstractText || "Open-access full text from Europe PMC."
+        ).replace(/<[^>]*>/g, ""),
+        tags: ["Open access", "Biomedicine"],
+        url: "https://europepmc.org/articles/" + m.pmcid,
+        fileType: "txt",
+        textUrl: origin + "/api/papers/fulltext?id=" + m.pmcid,
+      }));
+  }
+  throw new Error("Choose an available public catalog.");
+}
+
+export async function bookFile(source, id) {
+  let url;
+  if (source === "standardebooks") {
+    if (
+      !/^[a-z0-9-]+\/[a-z0-9-]+(?:\/[a-z0-9-]+){0,4}$/.test(id || "") ||
+      id.length > 250
+    )
+      throw Error("Invalid book edition.");
+    const { document } = parseHTML(
+      await remote(
+        "https://standardebooks.org/ebooks/" + id,
+        15000,
+        "text/html",
+      ),
+    );
+    const href = [...document.querySelectorAll("a[href]")]
+      .map((a) => a.getAttribute("href"))
+      .find((h) => /\.epub$/.test(h) && !/(_advanced|\.kepub)\.epub$/.test(h));
+    if (!href) throw Error("This edition has no downloadable EPUB.");
+    url = safeUrl(
+      new URL(href, "https://standardebooks.org/ebooks/" + id).href,
+    );
+    if (
+      url.hostname !== "standardebooks.org" ||
+      !url.pathname.startsWith("/ebooks/")
+    )
+      throw Error("Unrecognized edition host.");
+    url.searchParams.set("source", "download");
+  } else if (source === "archive") {
+    if (!/^[\w.-]{1,180}$/.test(id || "") || [".", ".."].includes(id))
+      throw Error("Invalid archive identity.");
+    const m = await json(
+      "https://archive.org/metadata/" + encodeURIComponent(id),
+    );
+    if (String(m.metadata?.["access-restricted-item"]) === "true" || m.is_dark)
+      throw Error(
+        "This archive item requires lending access; choose a public edition.",
+      );
+    const file = (m.files || []).find(
+      (f) =>
+        /\.epub$/i.test(f.name || "") &&
+        !f.private &&
+        !/encrypted/i.test(f.format || ""),
+    );
+    if (!file)
+      throw Error("This item has no public EPUB. Choose another edition.");
+    url = safeUrl(
+      "https://archive.org/download/" +
+        encodeURIComponent(id) +
+        "/" +
+        encodeURIComponent(file.name),
+    );
+  } else throw Error("Unsupported book source.");
+  let response;
+  for (let i = 0; i < 4; i++) {
+    response = await fetch(url.href, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(30000),
+    });
+    if (![301, 302, 303, 307, 308].includes(response.status)) break;
+    const location = response.headers.get("location");
+    await response.body?.cancel();
+    if (!location) throw Error("The source returned an invalid redirect.");
+    url = safeUrl(new URL(location, url).href);
+    if (
+      source === "archive"
+        ? !(
+            url.hostname === "archive.org" ||
+            url.hostname.endsWith(".archive.org")
+          )
+        : url.hostname !== "standardebooks.org"
+    )
+      throw Error("The download moved to an unrecognized host.");
+  }
+  if (!response?.ok)
+    throw Error(
+      "The edition could not be downloaded. Retry or choose another book.",
+    );
+  if (Number(response.headers.get("content-length")) > 100 * 1024 * 1024) {
+    await response.body?.cancel();
+    throw Error("Book exceeds 100 MB.");
+  }
+  const reader = response.body.getReader(),
+    prefix = [];
+  let size = 0;
+  while (size < 4) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    size += chunk.value.length;
+    if (size > 100 * 1024 * 1024) {
+      await reader.cancel();
+      throw Error("Book exceeds 100 MB.");
+    }
+    prefix.push(chunk.value);
+  }
+  const signature = new Uint8Array(4);
+  let offset = 0;
+  for (const chunk of prefix) {
+    const slice = chunk.subarray(0, 4 - offset);
+    signature.set(slice, offset);
+    offset += slice.length;
+    if (offset === 4) break;
+  }
+  if (
+    signature[0] !== 80 ||
+    signature[1] !== 75 ||
+    signature[2] !== 3 ||
+    signature[3] !== 4
+  ) {
+    await reader.cancel();
+    throw Error(
+      "The source returned a page instead of an EPUB. Try another edition.",
+    );
+  }
+  return new Response(
+    new ReadableStream({
+      start(controller) {
+        for (const chunk of prefix) controller.enqueue(chunk);
+      },
+      async pull(controller) {
+        try {
+          const chunk = await reader.read();
+          if (chunk.done) {
+            controller.close();
+            return;
+          }
+          size += chunk.value.length;
+          if (size > 100 * 1024 * 1024) {
+            await reader.cancel();
+            throw Error("Book exceeds 100 MB.");
+          }
+          controller.enqueue(chunk.value);
+        } catch (e) {
+          controller.error(e);
+        }
+      },
+      cancel(reason) {
+        return reader.cancel(reason);
+      },
+    }),
+    {
+      headers: {
+        "Content-Type": "application/epub+zip",
+        "Cache-Control": "public, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
+      },
+    },
+  );
+}

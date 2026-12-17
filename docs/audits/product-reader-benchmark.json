@@ -1,0 +1,9 @@
+{
+  "date": "2026-10-12",
+  "environment": "Chromium, loopback Worker, desktop viewport, same deterministic 100-page vertical chapter",
+  "before": {"observerInstances":100,"pages":100},
+  "after": {"observerInstances":1,"pages":100},
+  "reductionPercent":99,
+  "method":"Instrument the IntersectionObserver constructor for the reading anchor rootMargin; count created instances after all chapter figures mount. Run scripts/benchmark-reader.mjs against a built local QA Worker.",
+  "limitations":"This measures observer allocation count, not CPU latency, frame rate or peak decoded-image memory. External providers are mocked for equivalent input. Baseline was collected before the shared-observer change; it is not a frozen historical binary in the clean public repository."
+}

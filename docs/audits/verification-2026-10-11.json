@@ -1,0 +1,81 @@
+{
+  "date": "2026-10-11",
+  "baselineCommit": "042e10437fa1680a3df09567f3c2572fb54a7bcd",
+  "nodeRegressionTests": {
+    "passed": 30,
+    "failed": 0,
+    "instrumentedLinePercent": 63.4,
+    "instrumentedBranchPercent": 69.16,
+    "limits": "Imported Node modules and helpers only; not complete React/esbuild application coverage."
+  },
+  "deterministicBrowserTests": {
+    "passed": 84,
+    "failed": 0,
+    "outbound": "Explicit QA fixtures only; other provider outbound requests rejected.",
+    "durationReported": "5.5 minutes (Playwright rounded output)"
+  },
+  "liveBrowserTests": {
+    "passed": 4,
+    "failed": 0,
+    "providers": ["MangaDex", "MangaPill", "Weeb Central", "MangaFreak"],
+    "paperDOI": "10.1371/journal.pone.0280868",
+    "durationReported": "1.0 minute (Playwright rounded output)"
+  },
+  "readerAccessibility": {
+    "checks": 32,
+    "axeViolations": 0,
+    "overflowCases": 0,
+    "limits": "Exact EPUB chapter markup scanned outside script-free sandbox; does not replace human assistive-technology checks."
+  },
+  "dependencyAudit": {
+    "vulnerabilities": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0,
+      "total": 0
+    },
+    "dependencies": {
+      "prod": 208,
+      "dev": 524,
+      "optional": 173,
+      "peer": 12,
+      "peerOptional": 0,
+      "total": 757
+    }
+  },
+  "migrationGeneration": {
+    "schemaChanges": 0,
+    "databaseOperations": "None; repaired generator metadata only."
+  },
+  "linuxElectronDevelopmentRuntime": "Passed real seeded torrent -> loopback range -> HTML5 playback and isolation/IPC/fullscreen checks.",
+  "android": "Debug build succeeded with JDK 21 / SDK 36; native UI not certified in this no-KVM environment.",
+  "ios": "Source generated; build/signing/device testing require Xcode.",
+  "githubCI": "Pinned workflow added; equivalent local commands executed. Workflow not run on GitHub.",
+  "performanceReport": "engineering-benchmarks.json",
+  "fullBrowserTests": {
+    "passed": 88,
+    "failed": 0,
+    "viewports": [1440, 390],
+    "includesLiveProviders": true,
+    "durationReported": "5.1 minutes (Playwright rounded output)"
+  },
+  "workspaceAccessibility": {
+    "checks": 64,
+    "axeViolations": 0,
+    "overflowCases": 0
+  },
+  "interactionAccessibility": {
+    "checks": 16,
+    "axeViolations": 0,
+    "overflowCases": 0
+  },
+  "finalPresentationBrowserTests": {
+    "passed": 14,
+    "failed": 0,
+    "durationReported": "23.5 seconds",
+    "freshWorker": true
+  },
+  "linuxElectronPackagedRuntime": "Passed actual seeded torrent playback, isolated IPC and renderer/fullscreen checks."
+}
