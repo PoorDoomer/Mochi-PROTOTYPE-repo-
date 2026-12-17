@@ -1,4 +1,5 @@
 import type { Entry, Preferences, Addon } from "./types";
+import { normalizeHistory, type HistoryItem } from "./history";
 import { catalog } from "./catalog";
 import { apiOrigin } from "./platform";
 import { vault, vaultEnabled } from "./contentStore";
@@ -38,6 +39,8 @@ export const defaults: Preferences = {
 };
 export const storage = {
   entries: () => read<Entry[]>("mochi.library", []),
+  /** Device-local visit history. Never synced as credentials; bounded on read. */
+  history: () => normalizeHistory(read<HistoryItem[]>("mochi.history", [])),
   prefs: () => ({
     ...defaults,
     ...read<Partial<Preferences>>("mochi.preferences", {}),

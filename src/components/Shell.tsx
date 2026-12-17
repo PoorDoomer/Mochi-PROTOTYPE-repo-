@@ -22,6 +22,7 @@ import {
   Sparkles,
   BookOpen,
   BarChart3,
+    Clock,
 } from "lucide-react";
 import { useViewState } from "../core/navigation";
 import { useApp } from "../core/Store";
@@ -161,6 +162,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     ["/explore", "Discover", Compass],
     ["/manga", "Read manga", BookOpen],
     ["/library", "My library", Library],
+    ["/history", "History", Clock],
     ["/community", "Community", MessageCircle],
     ["/workbench", "Library tools", Blocks],
     ["/sources", "Sources & addons", Blocks],
@@ -255,6 +257,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
               <span>{label}</span>
               {path === "/library" && app.entries.length > 0 && (
                 <span className="nav-count">{app.entries.length}</span>
+              )}
+              {path === "/history" && app.history.length > 0 && (
+                <span className="nav-count">{app.history.length}</span>
               )}
               {route.group === path && <span className="active-dot" />}
             </button>
@@ -447,6 +452,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                         : "Your library stays on this device."}
                     </p>
                     {[
+                      ["/history", "History"],
                       ["/sources", "Sources & addons"],
                       ["/appearance", "Make it yours"],
                       ["/downloads", "Offline downloads"],

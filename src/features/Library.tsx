@@ -14,6 +14,8 @@ import {
 import { useUrlState } from "../core/navigation";
 import { useApp } from "../core/Store";
 import { MediaCard, Empty, Cover, kindLabels } from "../components/ui";
+import { RatingStars } from "../components/EntryActions";
+import { removalPrompt } from "../core/library";
 import type { Entry } from "../core/types";
 import { LibraryTools } from "./LibraryTools";
 export function Library({ offline = false }: { offline?: boolean }) {
@@ -43,7 +45,7 @@ export function Library({ offline = false }: { offline?: boolean }) {
     offline: filters.offline,
     favorite: filters.favorite,
   };
-  const [confirm, setConfirm] = useState("");
+  const [confirm, setConfirm] = useState<{ ids: string[] } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<string[]>([]);
   let entries = app.entries.filter(
@@ -91,8 +93,11 @@ export function Library({ offline = false }: { offline?: boolean }) {
             entries: app.entries,
             preferences: app.prefs,
             addons: app.addons,
-          },
-          null,
+              // Visit history and personal ratings are device-local; the
+              // export carries them so a backup restores both.
+              history: app.history,
+            },
+            null,
           2,
         ),
       ],
@@ -188,6 +193,7 @@ export function Library({ offline = false }: { offline?: boolean }) {
         ))}
       </div>
       <LibraryTools
+        onRemoveSelected={(ids) => setConfirm({ ids })}
         filters={{ ...organize, query: search, kind, shelf }}
         onChange={(f) => {
           setFilters((v) => ({
@@ -287,7 +293,18 @@ export function Library({ offline = false }: { offline?: boolean }) {
                   media={e.media}
                   entry={e}
                   onOpen={app.setSelected}
+                  onRate={(rating) => app.rate(e.media.id, rating)}
                 />
+                <div className="row" style={{ justifyContent: "flex-end" }}>
+                  <button
+                    className="icon-button"
+                    aria-label={"Remove " + e.media.title}
+                    title={"Remove " + e.media.title}
+                    onClick={() => setConfirm({ ids: [e.media.id] })}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="library-row" key={e.media.id}>
@@ -341,22 +358,27 @@ export function Library({ offline = false }: { offline?: boolean }) {
                 <span>
                   {e.progress}/{e.media.total} {e.media.unit}
                 </span>
-                <button
-                  className="icon-button"
+                <RatingStars
+                  value={e.rating}
+                  title={e.media.title}
+                  onRate={(rating) => app.rate(e.media.id, rating)}
+                  />
+                  <button
+                    className="icon-button"
                   aria-label={"Favorite " + e.media.title}
-                  onClick={() =>
+                    onClick={() =>
                     app.update(e.media.id, { favorite: !e.favorite })
                   }
                 >
-                  <Heart
-                    size={17}
-                    fill={e.favorite ? "currentColor" : "none"}
+                    <Heart
+                      size={17}
+                      fill={e.favorite ? "currentColor" : "none"}
                   />
                 </button>
-                <button
-                  className="icon-button"
+                  <button
+                    className="icon-button"
                   aria-label={"Remove " + e.media.title}
-                  onClick={() => setConfirm(e.media.id)}
+                  onClick={() => setConfirm({ ids: [e.media.id] })}
                 >
                   <Trash2 size={16} />
                 </button>
@@ -413,16 +435,30 @@ export function Library({ offline = false }: { offline?: boolean }) {
         </div>
       )}
       {confirm && (
-        <div className="confirm-bar">
-          <span>Remove this title and its local file from this device?</span>
-          <button className="button" onClick={() => setConfirm("")}>
-            Keep it
+        <div
+          className="confirm-bar"
+          role="group"
+            aria-label="Confirm removal"
+          >
+          <span>
+            {removalPrompt(
+                confirm.ids.map(
+                  (id) =>
+                    app.entries.find((e) => e.media.id === id)?.media.title ??
+                    "this title",
+                ),
+            )}
+          </span>
+            <button className="button" onClick={() => setConfirm(null)}>
+              Keep it
           </button>
           <button
             className="button danger"
             onClick={() => {
-              app.remove(confirm);
-              setConfirm("");
+              const ids = confirm.ids;
+              setConfirm(null);
+              setSelected((s) => s.filter((id) => !ids.includes(id)));
+              for (const id of ids) void app.remove(id);
             }}
           >
             Remove

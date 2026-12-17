@@ -329,17 +329,9 @@ export function MangaReader({
     if (loading || !pages.length) return;
     savePosition(source, chapter, page);
   }, [page, source, chapter, pages.length, loading]);
-  // Deep links also need a library entry, but only once the chapter exists.
+  // Deep links record a history visit, never an automatic library save.
   useEffect(() => {
-    if (
-      !loading &&
-      pages.length &&
-      media &&
-      !app.entries.some((e) => e.media.id === media.id)
-    ) {
-      app.add(media);
-      app.toast("");
-    }
+    if (!loading && pages.length && media) app.visit(media);
   }, [loading, pages.length, media?.id]);
   // Write library progress at navigation, not at every image intersection.
   useEffect(

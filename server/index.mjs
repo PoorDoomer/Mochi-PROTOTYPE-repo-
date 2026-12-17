@@ -9,6 +9,7 @@ import {
 } from "./security.mjs";
 import { pair, deviceRoute, deviceIdentity } from "./pairing.mjs";
 import { search, manifest, resource, animeMapping } from "./providers.mjs";
+import { streamIdMapping } from "./stream-ids.mjs";
 import { openapi } from "./openapi.mjs";
 import { openCinemaManifest, openCinema } from "./open-cinema.mjs";
 import { assetBytes } from "./assets.mjs";
@@ -34,6 +35,7 @@ const query =
   "SELECT t.id,t.media_id,t.media_title,t.title,t.body,t.author,t.category,t.spoiler,t.locked,t.created_at,t.channel,t.scope, (SELECT COUNT(*) FROM votes v WHERE v.thread_id=t.id) AS votes, (SELECT COUNT(*) FROM replies r WHERE r.thread_id=t.id) AS replies FROM threads t";
 const publicRoutes = new Set([
   "/api/anime-map",
+  "/api/stream-ids",
   "/api/search",
   "/api/addons/manifest",
   "/api/addons/resource",
@@ -117,6 +119,8 @@ async function api(request, env) {
   }
   if (path === "/api/anime-map" && request.method === "GET")
     return json(await animeMapping(u.searchParams.get("mal") || ""));
+  if (path === "/api/stream-ids" && request.method === "GET")
+    return json(await streamIdMapping(u.searchParams.get("mal") || ""));
   if (path === "/api/manga" && request.method === "GET") {
     if (!u.searchParams.get("action")) return json({ sources: mangaSources });
     return json(

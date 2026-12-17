@@ -120,6 +120,21 @@ export const openapi = {
         ],
       },
     },
+    "/api/stream-ids": {
+      get: {
+        ...get(
+          "Resolve one MAL anime id to the IMDb id stream addons accept",
+        ),
+        parameters: [
+          {
+            name: "mal",
+            in: "query",
+            required: true,
+            schema: { type: "string", pattern: "^[1-9][0-9]{0,8}$" },
+          },
+        ],
+      },
+    },
     "/api/playback-service": {
       get: get("Check whether Mochi's own media service is connected"),
     },

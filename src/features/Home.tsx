@@ -13,6 +13,7 @@ import { catalog } from "../core/catalog";
 import { Mascot } from "../components/Mascot";
 import { Hero } from "../components/Hero";
 import { MediaCard, Cover } from "../components/ui";
+import { mediaFromHistory } from "../core/history";
 
 const formats = [
   ["Manga", "/manga"],
@@ -116,6 +117,8 @@ export function Home() {
       ),
     )
     .slice(0, 4);
+  // Opening a title no longer saves it, so an unsaved trail continues here.
+  const recent = reading.length ? [] : app.history.slice(0, 4);
   function shortcut(path: string, icon: number, title: string, detail: string) {
     return (
       <button className="postcard" onClick={() => app.navigate(path)}>
@@ -140,7 +143,7 @@ export function Home() {
     );
   }
   const blocks: Record<string, React.ReactNode> = {
-    continue: reading.length > 0 && (
+    continue: (reading.length > 0 || recent.length > 0) && (
       <section className="home-resume">
         <div className="shelf-cap">
           <h2>
@@ -149,43 +152,61 @@ export function Home() {
           </h2>
           <button
             className="text-link"
-            onClick={() => app.navigate("/library")}
+            onClick={() => app.navigate(reading.length ? "/library" : "/history")}
           >
-            My library
+            {reading.length ? "My library" : "History"}
             <ArrowRight size={15} />
           </button>
         </div>
         <div className="resume-line">
-          {reading.map(({ media, progress, reader }) => (
-            <button
-              key={media.id}
-              data-title-id={media.id}
-              onClick={() => app.resume(media)}
-            >
-              <Cover media={media} />
-              <span>
-                <strong>{media.title}</strong>
-                <small>
-                  {media.unit === "%"
-                    ? Math.round(progress) + "%"
-                    : progress + " / " + media.total + " " + media.unit}
-                  {reader ? " · Resume chapter" : ""}
-                </small>
-                <span className="progress-track">
-                  <span
-                    style={{
-                      width:
-                        Math.min(
-                          100,
-                          (100 * progress) / Math.max(1, media.total),
-                        ) + "%",
-                    }}
-                  />
-                </span>
-              </span>
-              <ChevronRight />
-            </button>
-          ))}
+          {reading.length > 0
+            ? reading.map(({ media, progress, reader }) => (
+                <button
+                  key={media.id}
+                  data-title-id={media.id}
+                  onClick={() => app.resume(media)}
+                >
+                  <Cover media={media} />
+                  <span>
+                    <strong>{media.title}</strong>
+                    <small>
+                      {media.unit === "%"
+                        ? Math.round(progress) + "%"
+                        : progress + " / " + media.total + " " + media.unit}
+                      {reader ? " · Resume chapter" : ""}
+                    </small>
+                    <span className="progress-track">
+                      <span
+                        style={{
+                          width:
+                            Math.min(
+                              100,
+                              (100 * progress) / Math.max(1, media.total),
+                            ) + "%",
+                        }}
+                      />
+                    </span>
+                  </span>
+                  <ChevronRight />
+                </button>
+              ))
+            : recent.map((item) => (
+                <button
+                  key={item.mediaId}
+                  data-title-id={item.mediaId}
+                  onClick={() => app.resume(mediaFromHistory(item))}
+                >
+                  <Cover media={mediaFromHistory(item)} />
+                  <span>
+                    <strong>{item.media.title}</strong>
+                    <small>
+                      {"Recently opened"}
+                      {item.rating ? " · " + item.rating + "/5" : ""}
+                    </small>
+                  </span>
+                  <ChevronRight />
+                </button>
+              ))}
         </div>
       </section>
     ),

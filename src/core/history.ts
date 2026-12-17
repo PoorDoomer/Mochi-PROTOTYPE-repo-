@@ -1,0 +1,290 @@
+import type { Entry, Media, MediaKind, Rating, Shelf } from "./types";
+
+/** Device-local visit history. Bounded, allow-listed, never holds credentials. */
+export const HISTORY_LIMIT = 200;
+export const RATINGS: Rating[] = [1, 2, 3, 4, 5];
+
+export function isRating(value: unknown): value is Rating {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= 5
+  );
+}
+
+/** The only media fields a history record keeps. Anything else is dropped. */
+export interface HistoryMedia {
+  id: string;
+  title: string;
+  kind: MediaKind;
+  creator: string;
+  cover: string;
+  year: number;
+  score?: string;
+  description?: string;
+  tags?: string[];
+  source: string;
+  total: number;
+  unit: string;
+  sourceId?: string;
+  mangaSource?: string;
+  addonId?: string;
+  textUrl?: string;
+  localFile?: boolean;
+  fileType?: string;
+}
+
+export interface HistoryItem {
+  mediaId: string;
+  media: HistoryMedia;
+  lastOpenedAt: string;
+  opens: number;
+  rating?: Rating;
+  progress?: number;
+  shelf?: Shelf;
+  reader?: Entry["reader"];
+  position?: Entry["position"];
+}
+
+const clip = (value: unknown, max: number, fallback = "") =>
+  typeof value === "string" ? value.slice(0, max) : fallback;
+const optional = (value: unknown, max: number) =>
+  typeof value === "string" && value ? value.slice(0, max) : undefined;
+
+/** Snapshot of a title with hard bounds; unknown/credential fields never copy. */
+export function snapshotMedia(media: Media): HistoryMedia {
+  const snapshot: HistoryMedia = {
+    id: clip(media.id, 500),
+    title: clip(media.title, 200),
+    kind: media.kind,
+    creator: clip(media.creator, 200),
+    cover: clip(media.cover, 1000),
+    year: Number.isFinite(media.year) ? media.year : 0,
+    source: clip(media.source, 200),
+    total: Number.isFinite(media.total) && media.total > 0 ? media.total : 1,
+    unit: clip(media.unit, 50, "%"),
+  };
+  const score = optional(media.score, 20);
+  if (score) snapshot.score = score;
+  const description = optional(media.description, 400);
+  if (description) snapshot.description = description;
+  if (Array.isArray(media.tags)) {
+    const tags = media.tags
+      .slice(0, 8)
+      .map((t) => clip(t, 40))
+      .filter(Boolean);
+    if (tags.length) snapshot.tags = tags;
+  }
+  const sourceId = optional(media.sourceId, 200);
+  if (sourceId) snapshot.sourceId = sourceId;
+  const mangaSource = optional(media.mangaSource, 100);
+  if (mangaSource) snapshot.mangaSource = mangaSource;
+  const addonId = optional(media.addonId, 200);
+  if (addonId) snapshot.addonId = addonId;
+  const textUrl = optional(media.textUrl, 1000);
+  if (textUrl) snapshot.textUrl = textUrl;
+  const fileType = optional(media.fileType, 12);
+  if (fileType) snapshot.fileType = fileType;
+  if (media.localFile) snapshot.localFile = true;
+  return snapshot;
+}
+
+/** Rehydrate a Media object for resume/navigation from a stored snapshot. */
+export function mediaFromHistory(item: HistoryItem): Media {
+  return {
+    id: item.media.id,
+    title: item.media.title,
+    kind: item.media.kind,
+    creator: item.media.creator,
+    cover: item.media.cover,
+    year: item.media.year,
+    description: item.media.description || "",
+    tags: item.media.tags || [],
+    source: item.media.source,
+    total: item.media.total,
+    unit: item.media.unit,
+    ...(item.media.score ? { score: item.media.score } : {}),
+    ...(item.media.sourceId ? { sourceId: item.media.sourceId } : {}),
+    ...(item.media.mangaSource ? { mangaSource: item.media.mangaSource } : {}),
+    ...(item.media.addonId ? { addonId: item.media.addonId } : {}),
+    ...(item.media.textUrl ? { textUrl: item.media.textUrl } : {}),
+    ...(item.media.localFile ? { localFile: true } : {}),
+    ...(item.media.fileType ? { fileType: item.media.fileType } : {}),
+  };
+}
+
+/** A library-shaped view of a history visit so Continue keeps working unsaved. */
+export function visitEntry(item: HistoryItem): Entry {
+  return {
+    media: mediaFromHistory(item),
+    progress: item.progress ?? 0,
+    shelf: item.shelf ?? "Planned",
+    favorite: false,
+    addedAt: item.lastOpenedAt,
+    lastOpenedAt: item.lastOpenedAt,
+    ...(item.reader ? { reader: item.reader } : {}),
+    ...(item.position ? { position: item.position } : {}),
+    ...(item.rating ? { rating: item.rating } : {}),
+  };
+}
+
+/**
+ * Opening a title records exactly one history item per title: the newest
+ * visit moves to the front, refreshes lastOpenedAt and counts the open.
+ */
+export function recordVisit(
+  items: HistoryItem[],
+  media: Media,
+  entry?: Entry,
+  now = new Date().toISOString(),
+): HistoryItem[] {
+  if (!media?.id) return items;
+  const existing = items.find((item) => item.mediaId === media.id);
+  const next: HistoryItem = {
+    mediaId: media.id,
+    media: snapshotMedia(media),
+    lastOpenedAt: now,
+    opens: (existing?.opens ?? 0) + 1,
+  };
+  const rating = entry?.rating ?? existing?.rating;
+  if (isRating(rating)) next.rating = rating;
+  const progress = entry?.progress ?? existing?.progress;
+  if (typeof progress === "number" && Number.isFinite(progress))
+    next.progress = Math.max(0, progress);
+  const shelf = entry?.shelf ?? existing?.shelf;
+  if (shelf) next.shelf = shelf;
+  const reader = entry?.reader ?? existing?.reader;
+  if (reader) next.reader = reader;
+  const position = entry?.position ?? existing?.position;
+  if (position) next.position = position;
+  return [next, ...items.filter((item) => item.mediaId !== media.id)]
+    .sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt))
+    .slice(0, HISTORY_LIMIT);
+}
+
+export function removeVisit(items: HistoryItem[], mediaId: string): HistoryItem[] {
+  return items.filter((item) => item.mediaId !== mediaId);
+}
+
+export function rateVisit(
+  items: HistoryItem[],
+  mediaId: string,
+  rating: Rating | null,
+): HistoryItem[] {
+  return items.map((item) => {
+    if (item.mediaId !== mediaId) return item;
+    const next = { ...item };
+    if (isRating(rating)) next.rating = rating;
+    else delete next.rating;
+    return next;
+  });
+}
+
+export function clearVisits(): HistoryItem[] {
+  return [];
+}
+
+/** Defensive read of whatever sits in localStorage. */
+export function normalizeHistory(raw: unknown): HistoryItem[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const items: HistoryItem[] = [];
+  for (const value of raw) {
+    const record = value as Partial<HistoryItem> | null;
+    const media = record?.media as Partial<HistoryMedia> | undefined;
+    if (
+      !record ||
+      !media ||
+      typeof media.id !== "string" ||
+      !media.id ||
+      media.id.length > 500 ||
+      typeof media.title !== "string" ||
+      !media.title ||
+      typeof media.kind !== "string" ||
+      seen.has(media.id)
+    )
+      continue;
+    seen.add(media.id);
+    const item: HistoryItem = {
+      mediaId: media.id,
+      media: snapshotMedia({
+        ...(media as HistoryMedia),
+        description: media.description || "",
+        tags: Array.isArray(media.tags) ? media.tags : [],
+      } as Media),
+      lastOpenedAt:
+        typeof record.lastOpenedAt === "string" && record.lastOpenedAt
+          ? record.lastOpenedAt
+          : new Date(0).toISOString(),
+      opens:
+        Number.isInteger(record.opens) && (record.opens as number) > 0
+          ? (record.opens as number)
+          : 1,
+    };
+    if (isRating(record.rating)) item.rating = record.rating;
+    if (typeof record.progress === "number" && Number.isFinite(record.progress))
+      item.progress = Math.max(0, record.progress);
+    if (typeof record.shelf === "string" && record.shelf)
+      item.shelf = record.shelf as Shelf;
+    if (record.reader && typeof record.reader === "object") {
+      const r = record.reader as Entry["reader"];
+      if (
+        r &&
+        typeof r.source === "string" &&
+        typeof r.mangaId === "string" &&
+        typeof r.chapterId === "string"
+      )
+        item.reader = r;
+    }
+    if (record.position && typeof record.position === "object")
+      item.position = record.position as Entry["position"];
+    items.push(item);
+  }
+  return items
+    .sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt))
+    .slice(0, HISTORY_LIMIT);
+}
+
+const dayKey = (iso: string) => {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime())
+    ? "unknown"
+    : new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 10);
+};
+
+export function dayLabel(key: string, now = new Date()): string {
+  if (key === "unknown") return "Earlier";
+  const today = dayKey(now.toISOString());
+  const yesterday = dayKey(new Date(now.getTime() - 86400000).toISOString());
+  if (key === today) return "Today";
+  if (key === yesterday) return "Yesterday";
+  const date = new Date(key + "T00:00:00");
+  return Number.isNaN(date.getTime())
+    ? key
+    : date.toLocaleDateString(undefined, {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+}
+
+/** Newest-first day groups for the history page. */
+export function groupByDay(
+  items: HistoryItem[],
+  now = new Date(),
+): { key: string; label: string; items: HistoryItem[] }[] {
+  const groups = new Map<string, HistoryItem[]>();
+  for (const item of items) {
+    const key = dayKey(item.lastOpenedAt);
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
+  }
+  return [...groups.entries()]
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([key, list]) => ({ key, label: dayLabel(key, now), items: list }));
+}

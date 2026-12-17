@@ -61,6 +61,9 @@ const ReaderPage = lazy(() =>
 const Statistics = lazy(() =>
   import("./features/Statistics").then((m) => ({ default: m.Statistics })),
 );
+const HistoryPage = lazy(() =>
+  import("./features/History").then((m) => ({ default: m.HistoryPage })),
+);
 const Downloads = lazy(() =>
   import("./features/Downloads").then((m) => ({ default: m.Downloads })),
 );
@@ -110,6 +113,9 @@ function App() {
       break;
     case "/statistics":
       page = <Statistics />;
+      break;
+      case "/history":
+      page = <HistoryPage />;
       break;
     case "/explore":
       page = <Discover />;

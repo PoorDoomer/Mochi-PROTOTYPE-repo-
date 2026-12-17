@@ -52,7 +52,10 @@
     "soak:sessions": "node scripts/soak-sessions.mjs",
     "soak:reading": "node scripts/soak-reading.mjs",
     "addon:probe": "node sdk/manga-addon/probe.mjs --fixture all",
-    "source:health": "node scripts/check-source-health.mjs"
+    "source:health": "node scripts/check-source-health.mjs",
+    "test:library": "node --test tests/library-delete.test.mjs tests/history-visits.test.mjs tests/rating-personal.test.mjs",
+    "browser:library": "node tests/library-browser-check.mjs",
+    "probe:streaming": "node scripts/probe-streaming-live.mjs"
   },
   "dependencies": {
     "@citation-js/core": "^0.9.0",

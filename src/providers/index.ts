@@ -419,6 +419,18 @@ export async function addonCatalog(
   });
   return catalogItems(data.metas, addon, cat.type);
 }
+/** 
+ * The IMDb id a stream addon accepts for one MAL anime catalogue id.
+ * The mapping lives on the server so every client shares its cache.
+ */
+export async function resolveStreamId(mal: string, signal?: AbortSignal) {
+  if (!/^[1-9]\d{0,8}$/.test(mal))
+    throw new Error("Invalid MyAnimeList identifier.");
+  return api<{ id: string; type: "movie" | "series"; title?: string; year?: number }>(
+    "/stream-ids?mal=" + mal,
+    { signal },
+  );
+}
 export async function addonStreams(
   addon: Addon,
   media: Media,

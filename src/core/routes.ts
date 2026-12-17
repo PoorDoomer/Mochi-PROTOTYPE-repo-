@@ -5,6 +5,7 @@ const names: Record<string, [string, string]> = {
   "/search": ["Search your worlds", "Search"],
   "/manga": ["Your manga corner", "Read manga"],
   "/library": ["Your little collection", "My library"],
+  "/history": ["Everything you opened, newest first", "History"],
   "/community": ["The community corner", "Community"],
   "/workbench": ["Tools for your collection", "Library tools"],
   "/sources": ["Connect your worlds", "Sources & addons"],

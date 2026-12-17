@@ -1,6 +1,11 @@
 export type MediaKind =
   "anime" | "manga" | "book" | "movie" | "series" | "paper";
 export type Shelf = "Planned" | "In progress" | "Completed" | "On hold";
+/**
+ * The reader's own 1-5 star verdict. Strictly personal and separate from
+ * `Media.score`, which is the third-party catalogue score shown on covers.
+ */
+export type Rating = 1 | 2 | 3 | 4 | 5;
 export interface Media {
   id: string;
   title: string;
@@ -74,6 +79,8 @@ export interface Entry {
   videoPositions?: Record<string, { seconds: number; duration: number }>;
   collections?: string[];
   customTags?: string[];
+  /** Personal star rating. Never merged into `media.score`. */
+  rating?: Rating;
   lastOpenedAt?: string;
   updatedAt?: string;
 }

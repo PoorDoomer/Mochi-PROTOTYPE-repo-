@@ -5,6 +5,8 @@ import {
   streamSearch,
   streamDetails,
   rankStreams,
+  streamOutcomeLabel,
+  type StreamOutcome,
   type Stream,
 } from "../core/streamSearch";
 import { pageAnchor } from "../core/journeys";
@@ -22,16 +24,24 @@ import {
   Settings2,
   Maximize,
 } from "lucide-react";
-import type { Entry, Addon } from "../core/types";
+import type { Entry, Addon, Media } from "../core/types";
+import { visitEntry } from "../core/history";
 import { getFile } from "../core/storage";
 import { boundedBlob } from "../core/downloads";
-import { addonStreams, api } from "../providers";
+import { addonStreams, api, resolveStreamId } from "../providers";
 import {
   TORRENTIO_ID,
   streamTarget,
   supportsResource,
   selectTorrentFile,
 } from "../providers/stremio";
+import {
+  declaredIdPrefixes,
+  episodeStreamId,
+  malAnimeId,
+  needsStreamIdMapping,
+  unsupportedIdMessage,
+} from "../providers/streamIds";
 import { useApp } from "../core/Store";
 import { ArrowLeft } from "lucide-react";
 import { unpackAsync } from "../core/archive";
@@ -142,7 +152,13 @@ export function Reader({
     ["mp4", "webm"].includes(media.fileType || "");
   const [pending, setPending] = useState(0);
   const [checks, setChecks] = useState<
-    { name: string; elapsed: number; count: number }[]
+    {
+      name: string;
+      elapsed: number;
+      count: number;
+      outcome?: StreamOutcome;
+      detail?: string;
+    }[]
   >([]);
   const [limit, setLimit] = useState(30);
   const [order, setOrder] = useState(app.prefs.videoQuality || "auto");
@@ -167,8 +183,7 @@ export function Reader({
   const isKitsu =
     media.kind === "anime" &&
     !media.localFile &&
-    (/^kitsu:\d+$/.test(media.sourceId || "") ||
-      (!media.sourceId && /^mal:anime:\d+$/.test(media.id)));
+    /^kitsu:\d+$/.test(media.sourceId || "");
   const episode = episodes.find((e) => e.id === episodeFilter.episode);
   const episodeIndex = episode ? episodes.indexOf(episode) : -1;
   const streamMedia = episodeFilter.episode
@@ -245,20 +260,61 @@ export function Reader({
       ? entry.position
       : undefined);
   const subtitleRequest = useRef<AbortController | null>(null);
+  const firstEpisode = async (base: Media, signal: AbortSignal) => {
+    // Torrentio answers series/episode ids only (`<id>:<season>:<episode>`);
+    // a bare series id returns no streams at all.
+    const metaTarget = streamTarget(base);
+    const addon = addons.find((a) =>
+      supportsResource(a, "meta", metaTarget.type, metaTarget.id),
+    );
+    if (!addon) return "";
+    try {
+      const d = await api<{
+        meta?: {
+          videos?: { id?: string; season?: number; episode?: number }[];
+        };
+      }>("/addons/resource", {
+        method: "POST",
+        signal,
+        body: JSON.stringify({
+          endpoint: addon.endpoint,
+          resource: "meta",
+          type: metaTarget.type,
+          id: metaTarget.id,
+        }),
+      });
+      const videos = (d.meta?.videos || [])
+        .filter(
+          (v) =>
+            typeof v?.id === "string" &&
+            v.id.length > 0 &&
+            v.id.length < 500 &&
+            Number.isSafeInteger(v.season) &&
+            Number.isSafeInteger(v.episode),
+        )
+        .sort((a, b) => a.season! - b.season! || a.episode! - b.episode!);
+      // Season 0 holds specials; Torrentio indexes real episodes, so start with
+      // the first regular season when there is one.
+      const regular = videos.filter((v) => v.season! >= 1);
+      return (regular[0] || videos[0])?.id || "";
+    } catch {
+      return "";
+    }
+  };
   useEffect(() => {
-    if (isKitsu || !["anime", "series"].includes(media.kind) || media.localFile)
+    // A bundled anime id (mal:anime:1735) has to be mapped to the id the
+    // stream sources understand before episodes can be listed.
+    const metaId =
+      media.sourceId ||
+      (needsStreamIdMapping(media) ? "" : media.id.replace(/^imdb:/, ""));
+    const metaType =
+      media.sourceType || (media.kind === "movie" ? "movie" : "series");
+    if (isKitsu || !metaId || !["anime", "series"].includes(media.kind) || media.localFile)
       return;
     setEpisodeError(false);
     const c = new AbortController();
     const candidates = addons
-      .filter((a) =>
-        supportsResource(
-          a,
-          "meta",
-          media.sourceType || "series",
-          media.sourceId || media.id.replace(/^imdb:/, ""),
-        ),
-      )
+      .filter((a) => supportsResource(a, "meta", metaType, metaId))
       .slice(0, 4);
     void (async () => {
       for (const a of candidates) {
@@ -278,8 +334,8 @@ export function Reader({
             body: JSON.stringify({
               endpoint: a.endpoint,
               resource: "meta",
-              type: media.sourceType || "series",
-              id: media.sourceId || media.id.replace(/^imdb:/, ""),
+              type: metaType,
+              id: metaId,
             }),
           });
           if (c.signal.aborted) return;
@@ -317,7 +373,7 @@ export function Reader({
       if (!c.signal.aborted) setEpisodeError(true);
     })();
     return () => c.abort();
-  }, [media.id, retry]);
+  }, [media.id, retry, media.sourceId]);
   const typography = !!text || chapters.length > 0;
   useReadingSession(
     !loading && !error && (!isVideo || !!video) ? media : undefined,
@@ -524,50 +580,70 @@ export function Reader({
           media.kind === "movie" ||
           media.kind === "series"
         ) {
+          let streamMediaNow = streamMedia;
           if (isKitsu) {
-            const mapping = media.sourceId
-              ? { sourceId: media.sourceId, episodes: media.total }
-              : await api<{ sourceId: string; episodes: number | null }>(
-                  "/anime-map?mal=" + media.id.split(":").pop(),
-                  { signal },
-                );
-            signal.throwIfAborted();
-            const count = Math.min(3000, mapping.episodes || media.total || 1);
+            const count = Math.min(3000, media.total || 1);
             const list = Array.from({ length: count }, (_, i) => ({
-              id: mapping.sourceId + ":" + (i + 1),
+              id: episodeStreamId(media.sourceId!, 1, i + 1),
               season: 1,
               episode: i + 1,
             }));
             setEpisodes(list);
-            if (!media.sourceId)
-              app.update(media.id, {
-                media: {
-                  ...media,
-                  sourceId: mapping.sourceId,
-                  sourceType: "series",
-                  total: count,
-                },
-              });
             if (!episodeFilter.episode) return;
             if (!list.some((v) => v.id === episodeFilter.episode))
               throw Error(
                 "That episode doesn’t belong to this edition. Choose an episode from the list.",
               );
+          } else if (!media.sourceId && needsStreamIdMapping(media)) {
+            // mal:anime:1735 means nothing to a stream addon. Map it to the
+            // IMDb id the addon declares before asking for streams.
+            const mal = malAnimeId(media.id);
+            if (!mal)
+              throw Error(
+                "No stream source can search this identifier (" +
+                  (media.sourceId || media.id) +
+                  "). Open an IMDb or Kitsu edition instead.",
+              );
+            const mapping = await resolveStreamId(mal, signal);
+            signal.throwIfAborted();
+            app.update(media.id, {
+              media: {
+                ...media,
+                sourceId: mapping.id,
+                sourceType: mapping.type,
+              },
+            });
+            streamMediaNow = {
+              ...streamMedia,
+              sourceId: episodeFilter.episode || mapping.id,
+              sourceType: mapping.type,
+            };
           }
-          const target = streamTarget(streamMedia);
+          if (!episodeFilter.episode && media.kind !== "movie") {
+            const first = await firstEpisode(streamMediaNow, signal);
+            if (!cancelled && first) {
+              setEpisodeFilter({ episode: first });
+              return;
+            }
+          }
+          const target = streamTarget(streamMediaNow);
           const candidates = addons.filter((a) =>
             supportsResource(a, "stream", target.type, target.id),
           );
           if (!candidates.length)
             throw Error(
-              "No enabled stream addon supports this identifier. Select another edition or enable a matching source.",
+              unsupportedIdMessage(
+                target.id,
+                declaredIdPrefixes(addons, "stream", target.type),
+              ),
             );
           setPending(candidates.length);
           let found = 0,
             failed = 0;
+          const zero: string[] = [];
           await streamSearch(
             candidates,
-            (a) => addonStreams(a, streamMedia, signal),
+            (a) => addonStreams(a, streamMediaNow, signal),
             controller.signal,
             (result) => {
               setPending(result.remaining);
@@ -577,8 +653,22 @@ export function Reader({
                   name: result.source.name,
                   elapsed: result.elapsed,
                   count: result.streams.length,
+                  outcome: result.outcome,
+                  detail:
+                    result.outcome === "ok"
+                      ? result.streams.length + " results"
+                      : streamOutcomeLabel(
+                          result.outcome,
+                          result.source.name,
+                          target.id,
+                        ),
                 },
               ]);
+              if (result.outcome === "empty") {
+                // A source that answers with zero streams is reported per source
+                // in the checks list; it is not an unavailable source.
+                zero.push(result.source.name);
+              }
               if (result.error) {
                 failed++;
                 setStreamFailures((previous) => [
@@ -593,14 +683,14 @@ export function Reader({
               }
             },
           );
-          if (
-            !found &&
-            !failed &&
-            !cancelled &&
-            !(media.kind === "series" && !episodeFilter.episode)
-          )
+          if (!found && !failed && !cancelled && candidates.length)
             throw new Error(
-              "No streams found. Add a compatible Stremio stream addon in Sources, or import a video file.",
+              zero.length
+                ? `${zero.join(", ")} returned zero streams for ${target.id}.` +
+                    (target.type === "movie"
+                      ? ""
+                      : " Try another episode, or configure browser playback in Torrentio for direct HTTPS links.")
+                : "No streams found. Add a compatible Stremio stream addon in Sources, or import a video file.",
             );
           return;
         }
@@ -1549,7 +1639,8 @@ export function Reader({
               </p>
               {checks.map((check, i) => (
                 <div key={i}>
-                  {check.name} · {check.count} results · {check.elapsed} ms
+                  {check.name} · {check.detail || check.count + " results"} ·{" "}
+                  {check.elapsed} ms
                 </div>
               ))}
             </details>
@@ -1933,7 +2024,11 @@ export function Reader({
 }
 export function ReaderPage({ id }: { id: string }) {
   const app = useApp();
-  const entry = app.entries.find((e) => e.media.id === id);
+  const saved = app.entries.find((e) => e.media.id === id);
+  // Opening a title no longer saves it, so an unsaved visit carries its own
+  // lightweight entry (progress + position) and playback still works.
+  const visit = saved ? undefined : app.history.find((h) => h.mediaId === id);
+  const entry = saved ?? (visit ? visitEntry(visit) : undefined);
   if (!entry)
     return (
       <main id="main-content" tabIndex={-1} className="reader-notice">

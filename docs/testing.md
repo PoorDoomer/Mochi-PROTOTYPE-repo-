@@ -45,6 +45,20 @@ npm run source:health              # offline by default; append -- --live to opt
 
 No new dependencies were added for these. `benchmark:stream-network` and `soak:sessions` write the evidence under `docs/benchmarks/` and `docs/audits/`; rerunning them replaces those files. Status, evidence and limitations for all seven checklist items are in [audits/checklist-v4.1-report.md](audits/checklist-v4.1-report.md).
 
+## v5 library and streaming suites
+
+`npm test` includes the v5 suites: `tests/library-delete.test.mjs`, `tests/history-visits.test.mjs` and `tests/rating-personal.test.mjs` (20 tests, 20 pass) plus the extended id-mapping cases in `tests/torrentio.test.mjs`.
+
+```sh
+npm run test:library        # the three library/history/rating suites
+npm run browser:library     # Chromium run against a dev server started with npm run dev
+npm run probe:streaming     # live id-chain requests behind the v5 streaming audit (needs network)
+MOCHI_LIVE=1 node --test tests/torrentio.test.mjs
+MOCHI_LIVE=1 npx playwright test tests/e2e/live-naruto.spec.ts --project=desktop
+```
+
+`browser:library` expects `npm run dev` on 127.0.0.1:5173 and reuses the installed Playwright Chromium; it checks grid and bulk delete, the sync tombstone, history-only visits, rating persistence across reload and a 360 px overflow pass. `tests/e2e/live-naruto.spec.ts` is `@live` and therefore excluded from the deterministic run. Root causes, evidence and limitations are in [audits/v5-library-streaming-report.md](audits/v5-library-streaming-report.md).
+
 ## Reproducing optimization evidence
 
 ```sh

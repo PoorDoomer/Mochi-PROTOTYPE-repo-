@@ -8,7 +8,23 @@ import {
 } from "react";
 import { communitySession, sharedForum } from "./community";
 import { useNavigation, type NavigateOptions } from "./navigation";
-import type { Entry, Media, Preferences, Addon, User, Thread } from "./types";
+import type {
+  Entry,
+  Media,
+  Preferences,
+  Addon,
+  User,
+  Thread,
+  Rating,
+} from "./types";
+import {
+  clearVisits,
+  rateVisit,
+  recordVisit,
+  removeVisit,
+  type HistoryItem,
+} from "./history";
+import { removeFromLibrary, dropEntry, tombstone } from "./library";
 import {
   storage,
   saveFile,
@@ -54,6 +70,14 @@ interface State {
   ) => void;
   replaceLibrary: (entries: Entry[]) => void;
   resume: (media: Media) => void;
+    /** Visit history: every opened title, newest first. */
+  history: HistoryItem[];
+  /** Personal 1-5 stars. Updates history and, when saved, the entry. */
+  rate: (mediaId: string, rating: Rating | null) => void;
+  removeHistory: (mediaId: string) => void;
+  clearHistory: () => void;
+  /** Record a history visit without saving the title to the library. */
+  visit: (m: Media) => void;
 }
 const Context = createContext<State | null>(null);
 export const useApp = () => {
@@ -65,6 +89,7 @@ export function Store({ children }: { children: React.ReactNode }) {
   const navigation = useNavigation();
   const { path, navigate, selected, setSelected } = navigation;
   const [entries, setEntries] = useState<Entry[]>(storage.entries),
+    [history, setHistory] = useState<HistoryItem[]>(storage.history),
     [prefs, changePrefs] = useState<Preferences>(storage.prefs),
     [addons, changeAddons] = useState<Addon[]>(storage.addons),
     [user, setUser] = useState<User | null>(null),
@@ -125,6 +150,13 @@ export function Store({ children }: { children: React.ReactNode }) {
       notify((e as Error).message);
     }
   }, [entries]);
+  useEffect(() => {
+    try {
+      storage.save("history", history);
+    } catch (e) {
+      notify((e as Error).message);
+    }
+  }, [history]);
   useEffect(() => {
     try {
       storage.save("preferences", prefs);
@@ -207,11 +239,20 @@ export function Store({ children }: { children: React.ReactNode }) {
     const t = setTimeout(() => notify(""), 5000);
     return () => clearTimeout(t);
   }, [notice]);
+  const record = (m: Media) =>
+    setHistory((v) =>
+      recordVisit(
+        v,
+        m,
+        entries.find((e) => e.media.id === m.id),
+      ),
+    );
   const add = (m: Media) => {
     if (entries.some((e) => e.media.id === m.id)) {
       notify("Already tucked into your library ♡");
       return;
     }
+    const visit = history.find((h) => h.mediaId === m.id);
     setEntries((v) =>
       v.some((e) => e.media.id === m.id)
         ? v
@@ -219,20 +260,47 @@ export function Store({ children }: { children: React.ReactNode }) {
             ...v,
             {
               media: m,
-              progress: 0,
+              progress: visit?.progress ?? 0,
               shelf: "Planned",
               favorite: false,
               addedAt: new Date().toISOString(),
+              lastOpenedAt: visit?.lastOpenedAt,
+              ...(visit?.rating ? { rating: visit.rating } : {}),
+              ...(visit?.reader ? { reader: visit.reader } : {}),
+              ...(visit?.position ? { position: visit.position } : {}),
             },
           ],
     );
     notify("Added to your library ♡");
   };
+  const rate = (mediaId: string, rating: Rating | null) => {
+    setHistory((v) => rateVisit(v, mediaId, rating));
+    update(mediaId, { rating: rating ?? undefined });
+    notify(rating ? "Rated " + rating + " of 5 ♡" : "Rating cleared.");
+  };
   const update = (
     id: string,
     patch: Partial<Entry> | ((entry: Entry) => Partial<Entry>),
-  ) =>
-    setEntries((v) => {
+  ) => {
+    // A title that is only in history (never saved) keeps its reading position
+    // there, so "Continue" and a later "Save to library" resume correctly.
+    if (!entries.some((e) => e.media.id === id)) {
+      setHistory((v) =>
+        v.map((item) => {
+          if (item.mediaId !== id) return item;
+          const next = { ...item };
+          const p = typeof patch === "function" ? {} : patch;
+          if (typeof p.progress === "number")
+            next.progress = Math.max(0, p.progress);
+          if (p.shelf) next.shelf = p.shelf;
+          if (p.reader) next.reader = p.reader;
+          if (p.position) next.position = p.position;
+          return next;
+        }),
+      );
+      return;
+    }
+    return setEntries((v) => {
       let changed = false;
       const next = v.map((e) => {
         if (e.media.id !== id) return e;
@@ -247,6 +315,7 @@ export function Store({ children }: { children: React.ReactNode }) {
       });
       return changed ? next : v;
     });
+  };
   async function importFiles(files: FileList | File[]) {
     let count = 0;
     for (const f of Array.from(files)) {
@@ -327,21 +396,29 @@ export function Store({ children }: { children: React.ReactNode }) {
         add,
         update,
         remove: async (id) => {
-          try {
-            cancelMediaDownloads(id);
-            await removeFile(id);
-            await removeAssociatedDownloads(id);
-            setEntries((v) => v.filter((e) => e.media.id !== id));
-            changeWorkspace((w) => ({
-              ...w,
-              deleted: { ...w.deleted, [id]: new Date().toISOString() },
-            }));
-            notify("Removed from this device.");
-          } catch {
-            notify(
-              "Couldn’t remove the downloaded files. Try again after reloading.",
-            );
-          }
+          let cleaned = true;
+          await removeFromLibrary({
+            id,
+            cancel: () => cancelMediaDownloads(id),
+            removeFile: () => removeFile(id),
+            removeDownloads: () => removeAssociatedDownloads(id),
+            // The visible library always loses the title, and the sync
+            // tombstone keeps a stale copy from resurrecting it.
+            drop: () => {
+              setEntries((v) => dropEntry(v, id));
+              changeWorkspace((w) =>
+                tombstone(w, id, new Date().toISOString()),
+              );
+            },
+            onCleanupError: () => {
+              cleaned = false;
+            },
+          });
+          notify(
+            cleaned
+              ? "Removed from this device."
+              : "Removed from your library. The downloaded copy couldn’t be cleaned up — try again after reloading.",
+          );
         },
         setPrefs: (p) => changePrefs((v) => ({ ...v, ...p })),
         setAddons: changeAddons,
@@ -349,7 +426,6 @@ export function Store({ children }: { children: React.ReactNode }) {
         navigate,
         path,
         selected,
-        setSelected,
         threads,
         refreshThreads,
         adminConfigured,
@@ -359,15 +435,23 @@ export function Store({ children }: { children: React.ReactNode }) {
             typeof p === "function" ? p(w) : { ...w, ...p },
           ),
         replaceLibrary: setEntries,
+        history,
+        rate,
+        removeHistory: (mediaId) => setHistory((v) => removeVisit(v, mediaId)),
+        clearHistory: () => setHistory(clearVisits()),
+        visit: record,
+        setSelected: (media) => {
+          if (media) record(media);
+          setSelected(media);
+        },
         resume: (media) => {
           const entry = entries.find((e) => e.media.id === media.id);
-          const path = resumePath(media, entry);
-          if (path.startsWith("/read/")) {
-            if (!entry) add(media);
-            else update(media.id, { lastOpenedAt: new Date().toISOString() });
-          }
+          // Opening a title is a history visit, never an automatic save.
+          record(media);
+          if (entry)
+            update(media.id, { lastOpenedAt: new Date().toISOString() });
           notify("");
-          navigate(path, { focusTitle: media.id });
+          navigate(resumePath(media, entry), { focusTitle: media.id });
         },
       }}
     >

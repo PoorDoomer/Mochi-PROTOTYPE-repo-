@@ -6,11 +6,14 @@ export function LibraryTools({
   onChange,
   selected,
   onClear,
+  onRemoveSelected,
 }: {
   filters: Omit<LibrarySearch, "id" | "name">;
   onChange: (f: Omit<LibrarySearch, "id" | "name">) => void;
   selected: string[];
   onClear: () => void;
+  /** Bulk removal, confirmed by the library page before anything is dropped. */
+  onRemoveSelected?: (ids: string[]) => void;
 }) {
   const app = useApp(),
     [name, setName] = useState(""),
@@ -182,6 +185,16 @@ export function LibraryTools({
           <button className="button" onClick={onClear}>
             Clear selection
           </button>
+          {onRemoveSelected && (
+            <button
+              className="button danger"
+              aria-label="Remove selected titles"
+              disabled={!selected.length}
+              onClick={() => onRemoveSelected(selected)}
+            >
+              Remove selected
+            </button>
+          )}
         </div>
       </details>
     </section>

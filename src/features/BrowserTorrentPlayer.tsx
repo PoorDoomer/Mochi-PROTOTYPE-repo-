@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ExternalLink, RefreshCw, Settings2 } from "lucide-react";
 import { api } from "../providers";
+import {
+  detectPlatform,
+  playbackPlan,
+} from "../providers/playbackCapability";
 import { Mascot } from "../components/Mascot";
 import { useApp } from "../core/Store";
 
@@ -30,11 +34,19 @@ export function BrowserTorrentPlayer({
   direct?: { name: string; play: () => void };
 }) {
   const app = useApp();
-  const safari =
-    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ||
-    (/Safari/.test(navigator.userAgent) &&
-      !/Chrome|Chromium|Android/.test(navigator.userAgent));
+  const devicePlatform = detectPlatform({
+    userAgent: navigator.userAgent,
+    platform: navigator.platform,
+    maxTouchPoints: navigator.maxTouchPoints,
+  });
+  const safari = devicePlatform !== "desktop-browser";
+  const ios = devicePlatform === "ios-safari";
+  const plan = playbackPlan({
+    userAgent: navigator.userAgent,
+    platform: navigator.platform,
+    maxTouchPoints: navigator.maxTouchPoints,
+    infoHash: torrent.infoHash,
+  });
   const [tryEmbed, setTryEmbed] = useState(false);
   const [target, setTarget] = useState<{
     url: string;
@@ -72,7 +84,10 @@ export function BrowserTorrentPlayer({
     );
   }
   const canEmbed =
-    !!current?.embedAvailable && (!safari || tryEmbed) && validPath(path);
+    !!current?.embedAvailable &&
+    !ios &&
+    (!safari || tryEmbed) &&
+    validPath(path);
   useEffect(() => {
     const request = new AbortController();
     setTarget(null);
@@ -229,6 +244,11 @@ export function BrowserTorrentPlayer({
         <p className="error-box" role="alert">
           {error}
         </p>
+      ) : ios ? (
+        <div className="error-box" role="status">
+            <strong>iPhone and iPad Safari cannot play a torrent in Mochi</strong>
+          <p>{plan.message}</p>
+        </div>
       ) : !current ? (
         <p role="status">Preparing the browser player…</p>
       ) : !current.embedAvailable || (safari && !tryEmbed) ? (

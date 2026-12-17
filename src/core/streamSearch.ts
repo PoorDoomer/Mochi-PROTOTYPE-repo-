@@ -212,6 +212,21 @@ export function classifySourceHealth(result: unknown): SourceHealthVerdict {
 }
 
 
+export type StreamOutcome = "ok" | "empty" | "timeout" | "error";
+const TIMEOUT = /timed out|timeout|aborted|deadline/i;
+
+/** Say what happened to one source, so an empty list explains itself. */
+export function streamOutcomeLabel(
+  outcome: StreamOutcome,
+  source: string,
+  id: string,
+) {
+  if (outcome === "timeout") return `${source} timed out for ${id}.`;
+  if (outcome === "empty") return `${source} returned zero streams for ${id}.`;
+  if (outcome === "error") return `${source} could not be read for ${id}.`;
+  return `${source} returned streams for ${id}.`;
+}
+
 export async function streamSearch<T extends Source>(
   sources: T[],
   fetchStreams: (source: T) => Promise<{ streams: unknown[] }>,
@@ -220,6 +235,7 @@ export async function streamSearch<T extends Source>(
     source: T;
     streams: Stream[];
     error?: string;
+    outcome: StreamOutcome;
     remaining: number;
     elapsed: number;
   }) => void,
@@ -231,7 +247,8 @@ export async function streamSearch<T extends Source>(
       const source = sources[cursor++],
         start = performance.now();
       let streams: Stream[] = [],
-        error: string | undefined;
+        error: string | undefined,
+        outcome: StreamOutcome = "ok";
       try {
         const result = await fetchStreams(source);
         if (!Array.isArray(result.streams))
@@ -239,19 +256,26 @@ export async function streamSearch<T extends Source>(
         streams = result.streams
           .slice(0, 300)
           .flatMap((value) => normalize(value, source));
-        if (result.streams.length && !streams.length)
+        if (result.streams.length && !streams.length) {
+          outcome = "error";
           error = "No usable video links in this response.";
+        } else if (!result.streams.length) {
+          outcome = "empty";
+        }
       } catch (e) {
-        error =
+        const message =
           e instanceof Error && e.message
             ? e.message
             : "Source unavailable. Try again later.";
+        outcome = TIMEOUT.test(message) ? "timeout" : "error";
+        error = message;
       }
       if (!signal.aborted)
         publish({
           source,
           streams,
           error,
+          outcome,
           remaining: --remaining,
           elapsed: Math.round(performance.now() - start),
         });

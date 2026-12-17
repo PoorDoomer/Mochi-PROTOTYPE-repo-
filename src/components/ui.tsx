@@ -14,7 +14,8 @@ import {
 } from "lucide-react";
 import { useModalHistory } from "../core/navigation";
 import { useFocusScope } from "../core/focus";
-import type { Media, Entry } from "../core/types";
+import type { Media, Entry, Rating } from "../core/types";
+import { RatingStars } from "./EntryActions";
 import { useApp } from "../core/Store";
 import { Mascot } from "./Mascot";
 export function Modal({
@@ -125,11 +126,14 @@ export function MediaCard({
   entry,
   onOpen,
   onAdd,
+  onRate,
 }: {
   media: Media;
   entry?: Entry;
   onOpen: (m: Media) => void;
   onAdd?: (m: Media) => void;
+  /** Personal 1-5 stars; `media.score` stays the catalogue score on the cover. */
+  onRate?: (rating: Rating | null) => void;
 }) {
   const app = useApp();
   const action = actionLabel(media, entry);
@@ -177,6 +181,13 @@ export function MediaCard({
           </button>
         )}
       </div>
+      {(entry?.rating || onRate) && (
+        <RatingStars
+          value={entry?.rating}
+          title={media.title}
+          onRate={onRate}
+        />
+      )}
       <p className="card-creator">
         {kindLabels[media.kind]} · {media.creator}
       </p>

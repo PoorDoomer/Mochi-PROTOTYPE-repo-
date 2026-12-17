@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
 import {
   Heart,
-  Plus,
   Check,
   Play,
   BookOpen,
@@ -19,6 +18,7 @@ import { enqueue } from "../core/downloads";
 import { MediaComments } from "../components/MediaComments";
 import { catalog } from "../core/catalog";
 import { Cover, kindLabels } from "../components/ui";
+import { EntryActions } from "../components/EntryActions";
 export function Details({
   media,
   onClose,
@@ -126,10 +126,12 @@ export function Details({
                   ? "Find reading editions"
                   : "Read / open edition"}
             </button>
-            <button className="button" onClick={() => app.add(media)}>
-              {entry ? <Check size={16} /> : <Plus size={16} />}{" "}
-              {entry ? "In your library" : "Add to library"}
-            </button>
+            <EntryActions
+              media={media}
+              onSave={app.add}
+              onRate={app.rate}
+              onContinue={app.resume}
+            />
             {entry && (
               <button
                 className={"button " + (entry.favorite ? "favorite" : "")}
