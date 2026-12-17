@@ -28,17 +28,15 @@ Android/iOS projects and Electron sources remain in the repository. Browser veri
 
 ## Monitoring and health endpoints
 
-The servers ship a dependency-free monitoring module (`server/monitoring.mjs`). It is off by default: set `MOCHI_MONITORING=1` (or `true`/`on`) for the API/local runtime and for the media service (`server/media/index.mjs`). When disabled it allocates nothing per request and writes no logs.
+The servers ship a dependency-free monitoring module (`server/monitoring.mjs`). It is off by default: set `MOCHI_MONITORING=1` (or `true`/`on`) for the API and local runtime. When disabled it allocates nothing per request and writes no logs.
 
 | Endpoint | Auth | Purpose |
 | --- | --- | --- |
 | `GET /api/health` | public | Liveness: `status`, `service`, `version`, `uptimeSeconds`, `checks`. |
 | `GET /api/health/ready` | public | Readiness: runs `SELECT 1` against D1/SQLite; `200` with `checks.database: "ok"`, otherwise `503` with `status: "degraded"` (`unavailable` / `not_configured`). |
 | `GET /api/admin/metrics` | configured owner only (`403` otherwise) | Bounded monitoring snapshot (requests, latency, streams, jobs, log counter). |
-| `GET /health` (media service) | public | Liveness with `status`, `sessions`, `capacity`, `checks.sessions`. |
-| `GET /v1/status` (media service) | `Authorization: Bearer <MOCHI_MEDIA_SERVICE_KEY>` | Session counts plus `uptimeSeconds` and the monitoring snapshot. |
 
-Snapshot fields (`/api/admin/metrics`, `/v1/status`): `requests.{total, errors (5xx), clientErrors (4xx), errorRate, byRoute, byStatus, byMethod, latency.{count, avgMs, maxMs, buckets}}`, `streams.{relay, media, outcomes}` (media relay = `/api/playback-service*` requests, media = `/v1/media/*` requests; explicit outcomes via `monitor.stream(kind, outcome)`), `jobs.<name>.{runs, failures, items, avgMs, maxMs, lastOk}` and `logs` (lines written).
+Snapshot fields (`/api/admin/metrics`): `requests.{total, errors (5xx), clientErrors (4xx), errorRate, byRoute, byStatus, byMethod, latency.{count, avgMs, maxMs, buckets}}`, `streams.outcomes` (relay/media request counters retired with the removed playback-service relay; explicit outcomes via `monitor.stream(kind, outcome)`), `jobs.<name>.{runs, failures, items, avgMs, maxMs, lastOk}` and `logs` (lines written).
 
 Logs are one JSON object per line (`ts`, `level`, `service`, `event`, plus sanitized fields) written to stdout. Guarantees:
 

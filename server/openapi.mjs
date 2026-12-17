@@ -135,55 +135,6 @@ export const openapi = {
         ],
       },
     },
-    "/api/playback-service": {
-      get: get("Check whether Mochi's own media service is connected"),
-    },
-    "/api/playback-service/session": {
-      post: post(
-        "Create, inspect, select, change audio or release a private media session",
-        {
-          operation: {
-            enum: ["create", "status", "select", "audio", "delete"],
-          },
-          infoHash: { type: "string", pattern: "^[a-fA-F0-9]{40}$" },
-          fileIdx: { type: "integer", minimum: 0 },
-          filename: string,
-          supportedCodecs: {
-            type: "array",
-            maxItems: 8,
-            items: {
-              enum: [
-                "mp4-h264-aac",
-                "mp4-hevc-aac",
-                "mp4-av1-aac",
-                "webm-vp9-opus",
-                "webm-vp8-opus",
-              ],
-            },
-          },
-          forceHls: boolean,
-          wait: boolean,
-          state: {
-            enum: ["metadata", "probing", "choose-file", "ready", "error"],
-          },
-          id: string,
-          token: string,
-          audioIndex: { type: "integer", minimum: 0 },
-        },
-        ["operation"],
-      ),
-    },
-    "/api/torrent/browser": {
-      post: post(
-        "Prepare Webtor browser playback for a chosen torrent",
-        {
-          infoHash: { type: "string", pattern: "^[a-fA-F0-9]{40}$" },
-          filename: string,
-          fileIdx: { type: "integer", minimum: 0 },
-        },
-        ["infoHash"],
-      ),
-    },
     "/api/catalogs": {
       get: {
         ...get("Browse or search public acquisition catalogs"),

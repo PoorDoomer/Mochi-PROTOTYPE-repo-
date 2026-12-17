@@ -23,16 +23,11 @@ const mf = new Miniflare({
     INTEGRATION_KEY: "a".repeat(64),
     ADMIN_EMAIL: "owner@mochi.test",
     ADMIN_SETUP_TOKEN: "test-owner-token",
-    MOCHI_MEDIA_SERVICE_URL: process.env.MOCHI_MEDIA_SERVICE_URL || "",
-    MOCHI_MEDIA_SERVICE_KEY: process.env.MOCHI_MEDIA_SERVICE_KEY || "",
-  },
+    },
   outboundService: async (request) => {
     const fixture = await fixtureOutbound(request);
     if (fixture) return fixture;
-    const media =
-      process.env.MOCHI_MEDIA_SERVICE_URL &&
-      new URL(request.url).origin === process.env.MOCHI_MEDIA_SERVICE_URL;
-    if (process.env.MOCHI_QA_OFFLINE === "1" && !media)
+    if (process.env.MOCHI_QA_OFFLINE === "1")
       return new Response(
         JSON.stringify({
           error: "Live provider disabled in deterministic QA.",

@@ -19,6 +19,7 @@ import { MediaComments } from "../components/MediaComments";
 import { catalog } from "../core/catalog";
 import { Cover, kindLabels } from "../components/ui";
 import { EntryActions } from "../components/EntryActions";
+import { canWatchVideo } from "../core/nativeStreaming";
 export function Details({
   media,
   onClose,
@@ -118,7 +119,9 @@ export function Details({
                 <BookOpen size={16} />
               )}{" "}
               {["anime", "movie", "series"].includes(media.kind)
-                ? "Watch / find streams"
+                ? media.localFile || canWatchVideo()
+                    ? "Watch / find streams"
+                  : "Watch in Mochi app"
                 : !media.textUrl &&
                     !media.localFile &&
                     !entry?.offline &&

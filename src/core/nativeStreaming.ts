@@ -31,3 +31,6 @@ export function nativeTorrentBridge() {
     return mobile;
   return undefined;
 }
+export function canWatchVideo(): boolean {
+  return !!nativeTorrentBridge();
+}

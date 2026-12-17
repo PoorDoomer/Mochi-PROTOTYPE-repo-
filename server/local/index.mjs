@@ -168,10 +168,7 @@ export async function startLocal({
           LOCAL_RUNTIME: "true",
           INTEGRATION_KEY: vaultKey,
           MONITORING: metrics,
-          MOCHI_MEDIA_SERVICE_URL: process.env.MOCHI_MEDIA_SERVICE_URL,
-          MOCHI_MEDIA_SERVICE_KEY: process.env.MOCHI_MEDIA_SERVICE_KEY,
-            MOCHI_WEBTOR_EMBED_ENABLED: process.env.MOCHI_WEBTOR_EMBED_ENABLED,
-        });
+          });
       } else {
         let name = decodeURIComponent(url.pathname);
         if (name === "/api-docs" || name === "/api-docs/")

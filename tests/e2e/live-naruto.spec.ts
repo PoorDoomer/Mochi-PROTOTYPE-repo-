@@ -4,8 +4,8 @@ import { test, expect } from "@playwright/test";
  * Live streaming run (opt-in): MOCHI_LIVE=1 npx playwright test tests/e2e/live-naruto.spec.ts
  *
  * Opens the bundled Naruto Shippuden entry with the real network (no fixtures)
- * and records: the identifier chain, the number of streams Torrentio returns,
- * and how far the default playback path actually gets in Chromium.
+ * and records the identifier chain, the number of real streams and the native
+ * handoff. The plain web app is reader-only, so playback lives in the apps.
  */
 test.describe("live streaming for the bundled Naruto Shippuden entry", () => {
   test.skip(
@@ -13,73 +13,104 @@ test.describe("live streaming for the bundled Naruto Shippuden entry", () => {
     "Set MOCHI_LIVE=1 to run the live streaming check.",
   );
 
-  test("bundled Naruto Shippuden maps to tt0988824 and lists real streams", async ({
+  test("plain web shows the reader notice for Naruto and asks for no streams", async ({
     page,
   }) => {
     test.setTimeout(120000);
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (
+        url.pathname.startsWith("/api/stream-ids") ||
+        url.pathname.startsWith("/api/addons/resource") ||
+        url.pathname.startsWith("/api/playback-service") ||
+        url.pathname.startsWith("/api/torrent/browser")
+      )
+        requests.push(url.pathname);
+    });
+    await page.goto("/title/mal%3Aanime%3A1735");
+    await page
+      .getByRole("button", { name: "Watch in Mochi app", exact: true })
+      .click();
+    await expect(
+      page.getByRole("region", { name: "Watch in the Mochi apps" }),
+    ).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(requests).toEqual([]);
+  });
+
+  test("bundled Naruto Shippuden maps to tt0988824 and lists real streams in the native app", async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+    await page.addInitScript(() => {
+      window.mochiDesktop = {
+        platform: "live-native-fixture",
+        playExternal: async () => ({ ok: true }),
+        openTorrent: async () => {},
+        stopTorrent: async () => {},
+        streamTorrent: async () => ({
+          base: location.origin,
+          token: "fixture",
+          files: [{ index: 0, name: "episode.mkv", size: 100 }],
+        }),
+      };
+    });
     const requests: { url: string; status: number }[] = [];
     page.on("response", (response) => {
       const url = response.url();
-      if (url.includes("/api/stream-ids") || url.includes("/api/addons/resource"))
-        requests.push({ url: url.replace(/^https?:\/\/[^/]+/, ""), status: response.status() });
+      if (
+        url.includes("/api/stream-ids") ||
+        url.includes("/api/addons/resource")
+      )
+        requests.push({
+          url: url.replace(/^https?:\/\/[^/]+/, ""),
+          status: response.status(),
+        });
     });
     await page.goto("/title/mal%3Aanime%3A1735");
     await page.getByRole("button", { name: "Watch / find streams" }).click();
     // The mapping decides the stream id: the URL only carries an episode once
     // the catalogue id has been mapped to an id Torrentio accepts.
-    await expect(page).toHaveURL(/\/read\/mal%3Aanime%3A1735\?episode=tt0988824%3A1%3A1/, {
-      timeout: 60000,
-    });
-    await expect.poll(() => requests.some((r) => r.url.startsWith("/api/stream-ids?mal=1735"))).toBe(
-      true,
+    await expect(page).toHaveURL(
+      /\/read\/mal%3Aanime%3A1735\?episode=tt0988824%3A1%3A1/,
+      { timeout: 60000 },
     );
+    await expect
+      .poll(() =>
+        requests.some((r) => r.url.startsWith("/api/stream-ids?mal=1735")),
+      )
+      .toBe(true);
     const streams = page.locator(".stream");
     await expect(streams.first()).toBeVisible({ timeout: 90000 });
     const count = await streams.count();
     const first = await streams.first().innerText();
-    console.log(`LIVE e2e: ${count} stream rows; first row = ${JSON.stringify(first.slice(0, 120))}`);
+    console.log(
+      `LIVE e2e: ${count} stream rows; first row = ${JSON.stringify(first.slice(0, 120))}`,
+    );
     console.log(
       "LIVE e2e: api calls = " +
         [...new Set(requests.map((r) => `${r.status} ${r.url}`))].join(" | "),
     );
     expect(count).toBeGreaterThan(0);
-
-    // Playback: raw torrent results carry no direct HTTPS url by default.
-    const torrentRows = page.locator(".stream", {
-      has: page.getByRole("button", { name: "Watch in browser" }),
-    });
-    expect(await torrentRows.count()).toBeGreaterThan(0);
-    const directButtons = await page.getByRole("button", { name: "Play", exact: true }).count();
-    console.log(
-      `LIVE e2e: rows with a direct HTTPS url = ${directButtons}; torrent-only rows = ${await torrentRows.count()}`,
-    );
-    await torrentRows.first().getByRole("button", { name: "Watch in browser" }).click();
-    const player = page.locator(".browser-torrent-player");
-    await expect(player).toBeVisible();
-    const panel = (await player.innerText()).replace(/\s+/g, " ");
-    const webtorTab = player.getByRole("link", { name: /Continue with Webtor in a tab/ });
-    await expect(webtorTab).toBeVisible();
-    const torrentUrl = await webtorTab.getAttribute("href");
-    console.log(`LIVE e2e: player panel = ${JSON.stringify(panel.slice(0, 260))}`);
-    console.log(`LIVE e2e: external player link = ${torrentUrl}`);
-    // No <video> element can exist without a direct HTTPS url or an embed.
-    const videos = await page.locator("video").count();
-    console.log(`LIVE e2e: <video> elements on the page = ${videos}`);
-    // Record whether the external browser service answers at all.
-    const status = await page.request.get(torrentUrl!).then(
-      (response) => response.status(),
-      (error) => "error: " + error.message,
-    );
-    console.log(`LIVE e2e: ${torrentUrl} answered ${status}`);
   });
 
-  test("a direct HTTPS stream really starts playing bytes in Chromium", async ({
+  test("a native bridge plays a direct HTTPS stream in Chromium with live bytes", async ({
     page,
   }) => {
     test.setTimeout(120000);
-    // The bundled open film is the one catalogue title that ships a real
-    // direct HTTPS stream, so it proves the <video> path with live bytes.
     await page.addInitScript(() => {
+      window.mochiDesktop = {
+        platform: "live-native-fixture",
+        playExternal: async () => ({ ok: true }),
+        openTorrent: async () => {},
+        stopTorrent: async () => {},
+        streamTorrent: async () => ({
+          base: location.origin,
+          token: "fixture",
+          files: [{ index: 0, name: "film.mp4", size: 1 }],
+        }),
+      };
       localStorage.setItem(
         "mochi.library",
         JSON.stringify([

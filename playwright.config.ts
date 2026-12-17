@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "tests/e2e",
-  testIgnore: ["player.spec.ts","media-service.spec.ts"],
+  testIgnore: ["player.spec.ts"],
   webServer: {
     command: "node scripts/dev-worker.mjs",
     url: "http://127.0.0.1:8787",

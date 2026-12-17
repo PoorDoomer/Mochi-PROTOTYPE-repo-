@@ -60,7 +60,7 @@ export function TorrentioSetup({
           try {
             if (!link.trim() && service && !settings.get(service)?.trim())
               throw new Error(
-                "Enter your streaming service key, or choose Webtor without a service key.",
+                "Enter your streaming service key, or use direct streams without a service key.",
               );
             const next = configuredTorrentio(
               addon,
@@ -75,7 +75,7 @@ export function TorrentioSetup({
       >
         <p>Save directly into Mochi. Safari does not need the Stremio app.</p>
         <label className="field-label">
-          Browser playback
+          Streaming service
           <select
             aria-label="Torrentio playback service"
             value={service}
@@ -91,7 +91,7 @@ export function TorrentioSetup({
               setError("");
             }}
           >
-            <option value="">Webtor · no service key</option>
+            <option value="">Direct streams · no service key</option>
             {playbackServices.map(([key, name]) => (
               <option key={key} value={key}>
                 {name} · your account
@@ -117,11 +117,12 @@ export function TorrentioSetup({
           </label>
         )}
         <p className="small-note">
-          Webtor opens a browser player for raw torrents. A supported streaming
-          service can return HTTPS links for Mochi’s own player; it requires
-          your own account and may require a paid plan. Configured links stay in
-          local storage and are excluded from backups and sync. No account or
-          key is bundled.
+          Mochi’s web app is the reader; video plays in Mochi Desktop,
+          Mochi for Android and Mochi for iOS. A supported streaming service
+          can return HTTPS links for Mochi’s own player; it requires your own
+          account and may require a paid plan. Configured links stay in local
+          storage and are excluded from backups and sync. No account or key is
+            bundled.
         </p>
         <label className="field-label">
           Stream order
@@ -204,10 +205,9 @@ export function TorrentioSetup({
           </p>
         </details>
         <p className="small-note">
-          Raw torrents can use Webtor in your browser. Saving settings does not
-          guarantee source availability; Mochi checks streams when you open a
-          title.
-        </p>
+          Saving settings does not guarantee source availability; Mochi checks
+          streams when you open a title in the Mochi apps.
+          </p>
         {error && (
           <p className="error-box" role="alert">
             {error}

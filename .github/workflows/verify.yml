@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [desktop, mobile, experience, player, media]
+        suite: [desktop, mobile, experience, player]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -56,9 +56,9 @@ jobs:
       - run: npm run build
       - run: |
           browsers=chromium
-          if [[ "$SUITE" == experience || "$SUITE" == player || "$SUITE" == media ]]; then browsers="chromium firefox webkit"; fi
+          if [[ "$SUITE" == experience || "$SUITE" == player ]]; then browsers="chromium firefox webkit"; fi
           npx playwright install --with-deps $browsers
-          if [[ "$SUITE" == player || "$SUITE" == media ]]; then
+          if [[ "$SUITE" == player ]]; then
             sudo apt-get update && sudo apt-get install -y ffmpeg
             npm run fixtures:player
           fi
@@ -66,7 +66,6 @@ jobs:
             desktop|mobile) npm run test:e2e:deterministic -- --project="$SUITE" --reporter=list ;;
             experience) npm run test:e2e:experience -- --project=narrow-mobile --project=tablet --project=large-desktop --project=firefox --project=webkit ;;
             player) npm run test:player ;;
-            media) npm run test:e2e:media ;;
           esac
         env:
           SUITE: ${{ matrix.suite }}
@@ -79,7 +78,6 @@ jobs:
             playwright-report/
             test-results/
             player-results/
-            media-results/
             experience-results/
             audit-reports/
           retention-days: 7

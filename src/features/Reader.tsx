@@ -30,7 +30,6 @@ import { getFile } from "../core/storage";
 import { boundedBlob } from "../core/downloads";
 import { addonStreams, api, resolveStreamId } from "../providers";
 import {
-  TORRENTIO_ID,
   streamTarget,
   supportsResource,
   selectTorrentFile,
@@ -46,13 +45,8 @@ import { useApp } from "../core/Store";
 import { ArrowLeft } from "lucide-react";
 import { unpackAsync } from "../core/archive";
 import { EpubBook, openEpub, type EpubChapter } from "./EpubBook";
-import {
-  BrowserTorrentPlayer,
-  type BrowserTorrent,
-} from "./BrowserTorrentPlayer";
 import { VideoPlayer } from "./VideoPlayer";
 import { nativeTorrentBridge } from "../core/nativeStreaming";
-import { MochiTorrentPlayer } from "./MochiTorrentPlayer";
 import { useReadingSession } from "../core/reading";
 import { Annotations } from "./Annotations";
 import { PdfBook } from "./PdfBook";
@@ -105,14 +99,7 @@ export function Reader({
       url: string;
       key: string;
     } | null>(null);
-  const [browserTorrent, setBrowserTorrent] = useState<
-    (BrowserTorrent & { key: string }) | null
-  >(null);
   const [streamFailures, setStreamFailures] = useState<string[]>([]);
-  const [serviceTorrent, setServiceTorrent] = useState<
-    (BrowserTorrent & { key: string }) | null
-  >(null);
-  const [serviceConfigured, setServiceConfigured] = useState(false);
   const nativeStream = nativeTorrentBridge();
   const [nativeTorrent, setNativeTorrent] = useState<{
     token: string;
@@ -150,6 +137,9 @@ export function Reader({
   const isVideo =
     ["anime", "movie", "series"].includes(media.kind) ||
     ["mp4", "webm"].includes(media.fileType || "");
+  const remoteVideo = isVideo && !media.localFile;
+  const canWatch = !!nativeStream;
+  const watchBlocked = remoteVideo && !canWatch;
   const [pending, setPending] = useState(0);
   const [checks, setChecks] = useState<
     {
@@ -190,18 +180,6 @@ export function Reader({
     ? { ...media, sourceId: episodeFilter.episode }
     : media;
   const playbackKey = media.id + "|" + (episodeFilter.episode || "work");
-  useEffect(() => {
-    if (!isVideo || media.localFile) return;
-    const request = new AbortController();
-    void api<{ configured: boolean }>("/playback-service", {
-      signal: request.signal,
-    })
-      .then((result) => {
-        if (!request.signal.aborted) setServiceConfigured(result.configured);
-      })
-      .catch(() => {});
-    return () => request.abort();
-  }, []);
   const savePlaybackPosition = (result: {
     seconds?: number;
     duration?: number;
@@ -302,6 +280,7 @@ export function Reader({
     }
   };
   useEffect(() => {
+    if (watchBlocked) return;
     // A bundled anime id (mal:anime:1735) has to be mapped to the id the
     // stream sources understand before episodes can be listed.
     const metaId =
@@ -483,14 +462,16 @@ export function Reader({
     setPending(0);
     setStreamFilter("");
     setDirectOnly(false);
-    setBrowserTorrent(null);
-    setServiceTorrent(null);
     setNativeTorrent(null);
     setStreamFailures([]);
     setTorrentFiles([]);
     setTorrentLoading(false);
     torrentRequest.current++;
     setVideo("");
+    if (watchBlocked) {
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     const controller = new AbortController();
     const signal = AbortSignal.any([
@@ -689,7 +670,7 @@ export function Reader({
                 ? `${zero.join(", ")} returned zero streams for ${target.id}.` +
                     (target.type === "movie"
                       ? ""
-                      : " Try another episode, or configure browser playback in Torrentio for direct HTTPS links.")
+                      : " Try another episode.")
                 : "No streams found. Add a compatible Stremio stream addon in Sources, or import a video file.",
             );
           return;
@@ -853,15 +834,7 @@ export function Reader({
           .toLowerCase()
           .includes(filtering)),
   );
-  const directAlternative = browserTorrent
-    ? ranked.find((s) => s.url?.startsWith("https://"))
-    : undefined;
-  const selecting =
-    !video &&
-    !browserTorrent &&
-    !serviceTorrent &&
-    !nativeTorrent &&
-    !torrentFiles.length;
+  const selecting = !video && !nativeTorrent && !torrentFiles.length;
   // A stream row can be many screens below the player. Restore the same
   // choice when changing sources, even when other providers have since replied.
   const lastChoice = useRef<number | null>(null);
@@ -909,15 +882,18 @@ export function Reader({
           <ArrowLeft size={20} />
         </button>
         <h1>{media.title}</h1>
-        {isVideo && selecting && !media.localFile && (
-          <button
-            className="text-link"
-            onClick={() => app.navigate("/sources")}
-          >
-            Sources & addons
-          </button>
-        )}
-        {(!isVideo || browserTorrent) && (
+        {isVideo &&
+          selecting &&
+            !media.localFile &&
+            !watchBlocked && (
+              <button
+                className="text-link"
+                onClick={() => app.navigate("/sources")}
+              >
+                Sources & addons
+            </button>
+          )}
+        {!isVideo && (
           <button
             className="icon-button"
             aria-label="Fullscreen reader"
@@ -1000,7 +976,32 @@ export function Reader({
             </label>
           </div>
         )}
-        {isVideo && selecting && !media.localFile ? (
+        {watchBlocked ? (
+          <section
+            className="reader-notice"
+            role="region"
+            aria-labelledby="watch-in-apps-heading"
+          >
+            <Play size={35} aria-hidden="true" />
+            <h3 id="watch-in-apps-heading">Watch in the Mochi apps</h3>
+            <p>
+              Mochi’s web app is the reader for manga, books and files you
+              imported here. Films and anime play in Mochi Desktop, Mochi for
+              Android and Mochi for iOS.
+            </p>
+            <div className="row">
+              <button
+                className="button primary"
+                onClick={() => app.navigate("/guide")}
+              >
+                Read the guide
+              </button>
+              <button className="button" onClick={closeReader}>
+                {backLabel}
+              </button>
+            </div>
+          </section>
+          ) : isVideo && selecting && !media.localFile ? (
           <section className="screening">
             <Cover media={media} />
             <div>
@@ -1032,7 +1033,6 @@ export function Reader({
             </span>
             {video &&
               streams.length > 0 &&
-              !serviceTorrent &&
               !nativeTorrent &&
               !torrentFiles.length && (
                 <button
@@ -1089,7 +1089,7 @@ export function Reader({
             </select>
           </label>
         )}
-        {episodeError && !video && !browserTorrent && !nativeTorrent && (
+        {episodeError && !video && !nativeTorrent && (
           <div className="error-box" role="status">
             No episode list was available for this edition.{" "}
             <button className="button" onClick={() => setRetry((v) => v + 1)}>
@@ -1472,22 +1472,10 @@ export function Reader({
             </button>
           </div>
         )}
-        {serviceTorrent?.key === playbackKey && (
-          <MochiTorrentPlayer
-            torrent={serviceTorrent}
-            onReady={setVideo}
-            onClose={() => {
-              setVideo("");
-              setServiceTorrent(null);
-            }}
-          />
-        )}
         {video && (
           <VideoPlayer
             key={playbackKey}
             source={video}
-            adaptiveService={serviceTorrent?.key === playbackKey}
-            timeline={serviceTorrent?.key === playbackKey ? "vod" : undefined}
             subtitle={subtitleUrl}
             subtitleTracks={subtitles}
             subtitleScan={subtitleScan}
@@ -1510,33 +1498,6 @@ export function Reader({
             onError={() => {
               /* The player owns its actionable playback error. */
             }}
-          />
-        )}
-        {browserTorrent?.key === playbackKey && (
-          <BrowserTorrentPlayer
-            key={
-              browserTorrent.infoHash +
-              ":" +
-              browserTorrent.fileIdx +
-              ":" +
-              browserTorrent.filename
-            }
-            torrent={browserTorrent}
-            direct={
-              directAlternative?.url
-                ? {
-                    name:
-                      directAlternative.name ||
-                      directAlternative.mochiAddonName,
-                    play: () => {
-                      setBrowserTorrent(null);
-                      setError("");
-                      setVideo(directAlternative.url!);
-                    },
-                  }
-                : undefined
-            }
-            onClose={() => setBrowserTorrent(null)}
           />
         )}
         {streams.length > 0 && selecting && !torrentLoading && (
@@ -1644,34 +1605,6 @@ export function Reader({
                 </div>
               ))}
             </details>
-            {!nativeStream &&
-              streams.some(
-                (s) => s.infoHash && s.mochiAddonId === TORRENTIO_ID,
-              ) && (
-                <p className="small-note stream-note">
-                  {serviceConfigured ? (
-                    <>
-                      Mochi’s media service is configured. Use{" "}
-                      <strong>Play in Mochi</strong> for raw torrents, with
-                      compatibility streaming when needed.
-                    </>
-                  ) : (
-                    <>
-                      Raw torrent results offer{" "}
-                      <strong>Watch in browser</strong> through Webtor. On
-                      Safari, use Webtor’s own tab if its embedded session is
-                      refused. No separately hosted Mochi media service is
-                      required. Direct HTTPS streams also play here.
-                    </>
-                  )}{" "}
-                  <button
-                    className="text-link"
-                    onClick={() => app.navigate("/sources?configure=torrentio")}
-                  >
-                    Configure Torrentio
-                  </button>
-                </p>
-              )}
             {shown.slice(0, limit).map((s, i) => {
               const d = streamDetails(s);
               return (
@@ -1694,9 +1627,7 @@ export function Reader({
                         : s.externalUrl
                           ? "External player"
                           : s.infoHash
-                            ? nativeStream
-                              ? "Mochi Stream · on device"
-                              : "Torrent · Webtor"
+                            ? "Mochi Stream · on device"
                             : "Other"}{" "}
                       · {s.mochiAddonName}
                     </small>
@@ -1845,43 +1776,6 @@ export function Reader({
                         >
                           Open torrent client
                         </button>
-                      ) : s.infoHash && /^[a-f0-9]{40}$/i.test(s.infoHash) ? (
-                        <>
-                          {serviceConfigured && (
-                            <button
-                              className="button primary"
-                              onClick={() =>
-                                setServiceTorrent({
-                                  key: playbackKey,
-                                  infoHash: s.infoHash!,
-                                  fileIdx: s.fileIdx,
-                                  filename: s.behaviorHints?.filename,
-                                  name: s.name || "Selected torrent",
-                                })
-                              }
-                            >
-                              <Play size={15} />
-                              Play in Mochi
-                            </button>
-                          )}
-                          <button
-                            className={
-                              serviceConfigured ? "button" : "button primary"
-                            }
-                            onClick={() =>
-                              setBrowserTorrent({
-                                key: playbackKey,
-                                infoHash: s.infoHash!,
-                                fileIdx: s.fileIdx,
-                                filename: s.behaviorHints?.filename,
-                                name: s.name || "Selected torrent",
-                              })
-                            }
-                          >
-                            <Play size={15} />
-                            Watch in browser
-                          </button>
-                        </>
                       ) : (
                         <span>
                           This addon did not supply a playable URL or valid

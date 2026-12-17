@@ -201,10 +201,7 @@ export function createMonitoring({
     latencySum: 0,
     latencyMax: 0,
     buckets: new Array(LATENCY_BUCKETS.length + 1).fill(0),
-    streams: {
-      relay: { requests: 0, errors: 0, sumMs: 0, maxMs: 0 },
-      media: { requests: 0, errors: 0, sumMs: 0, maxMs: 0 },
-    },
+    streams: {},
     outcomes: new Map(),
     jobs: new Map(),
     logs: 0,
@@ -235,20 +232,10 @@ export function createMonitoring({
     } catch {}
   }
 
-  function recordStream(kind, durationMs, status) {
-    const health = counters.streams[kind];
-    if (!health) return;
-    health.requests++;
-    if (status >= 500) health.errors++;
-    health.sumMs += durationMs;
-    if (durationMs > health.maxMs) health.maxMs = durationMs;
-  }
-
   function request(method, pathname, status, durationMs) {
     const ms = finiteNonNegative(durationMs);
     const code = finiteNonNegative(status);
     const route = routeLabel(pathname);
-    const path = typeof pathname === "string" ? pathname.split("?")[0] : "/";
     // The route map is bounded: new labels past the limit fold into ":overflow".
     let routeKey = route;
     if (!counters.byRoute.has(routeKey)) {
@@ -275,8 +262,6 @@ export function createMonitoring({
     if (code >= 500) agg.errors = (agg.errors || 0) + 1;
     agg.sumMs = (agg.sumMs || 0) + ms;
     if (ms > (agg.maxMs || 0)) agg.maxMs = ms;
-    if (route.startsWith("/api/playback-service")) recordStream("relay", ms, code);
-    if (path.startsWith("/v1/media/")) recordStream("media", ms, code);
     return route;
   }
 
@@ -318,23 +303,7 @@ export function createMonitoring({
         avgMs: agg.count ? round(agg.sumMs / agg.count) : 0,
         maxMs: round(agg.maxMs || 0),
       };
-    const streamReport = (health) =>
-      health
-        ? {
-            requests: health.requests,
-            errors: health.errors,
-            successRate: health.requests
-              ? round(1 - health.errors / health.requests, 4)
-              : 1,
-            avgMs: health.requests ? round(health.sumMs / health.requests) : 0,
-            maxMs: round(health.maxMs),
-          }
-        : { requests: 0, errors: 0, successRate: 1, avgMs: 0, maxMs: 0 };
-    const streams = {
-      relay: streamReport(counters.streams.relay),
-      media: streamReport(counters.streams.media),
-      outcomes: {},
-    };
+    const streams = { outcomes: {} };
     for (const [key, count] of counters.outcomes) streams.outcomes[key] = count;
     const jobs = {};
     for (const [key, entry] of counters.jobs)

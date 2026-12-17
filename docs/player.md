@@ -24,7 +24,7 @@ The original player supported native/progressive media and hls.js, saved one wor
 | HLS on MSE browsers | hls.js | Mature ABR and retries, viewport/data caps, worker transmuxing |
 | Clear DASH on supported MSE browsers | Shaka DASH-only build | Lazy dependency; platform/container/codec checks still apply |
 | DRM-protected media | No connected license integration | EME capability is not an entitlement; no bypass is provided |
-| Raw torrent | Optional [Mochi media service](media-service.md), Webtor or isolated Desktop bridge | Dedicated Node/FFmpeg compute is needed for own browser streaming; resource and codec ceilings apply |
+| Raw torrent | Native Mochi Stream engine in Mochi Desktop, Android and iOS | The web app is reader-only; browser torrent playback was removed, and native resource/codec ceilings apply |
 | mpv/VLC | Explicit installed Desktop player | Native codec support; not an embedded libmpv/libVLC performance claim |
 
 [Public-source research](player-research.md) compares actual hls.js, Shaka, dash.js, mpv, VLC, AVPlayer, Media3, MSE/EME/WebCodecs and FFmpeg decisions. YouTube/Netflix claims are restricted to public documentation. No universal superiority claim follows from these tests.

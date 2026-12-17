@@ -121,13 +121,8 @@ test("route labels and counter maps stay bounded under arbitrary paths", () => {
   assert.equal(Object.hasOwn(s.requests.byRoute, "/api/route4"), true);
 });
 
-test("stream, media relay and job summaries keep bounded labels", () => {
+test("stream and job summaries keep bounded labels", () => {
   const mon = createMonitoring({ enabled: true, sink: () => {} });
-  mon.request("GET", "/api/playback-service", 200, 10);
-  mon.request("POST", "/api/playback-service/session", 200, 20);
-  mon.request("POST", "/api/playback-service/session", 503, 40);
-  mon.request("GET", "/api/playback-service/media/abc/test.m3u8", 206, 15);
-  mon.request("GET", "/v1/media/abc/test.ts", 200, 8);
   mon.stream("relay", "ok");
   mon.stream("relay", "denied");
   mon.stream("relay", "made-up-outcome");
@@ -136,10 +131,8 @@ test("stream, media relay and job summaries keep bounded labels", () => {
   mon.job("source-health-batch", { ok: false, ms: 120, items: 0 });
   for (let i = 0; i < 100; i++) mon.job("job" + i, { ok: true, ms: 1, items: 1 });
   const s = mon.snapshot();
-  assert.equal(s.streams.relay.requests, 4);
-  assert.equal(s.streams.relay.errors, 1);
-  assert.ok(s.streams.relay.successRate < 1 && s.streams.relay.successRate > 0.7);
-  assert.equal(s.streams.media.requests, 1);
+  assert.equal(Object.hasOwn(s.streams, "relay"), false);
+  assert.equal(Object.hasOwn(s.streams, "media"), false);
   assert.equal(s.streams.outcomes["relay:ok"], 1);
   assert.equal(s.streams.outcomes["relay:denied"], 1);
   assert.equal(s.streams.outcomes["relay:other"], 1);

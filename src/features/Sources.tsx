@@ -226,9 +226,8 @@ export function Sources() {
                   <SourceCheck key={a.endpoint} endpoint={a.endpoint} />
                   {a.id === TORRENTIO_ID && (
                     <p className="addon-help">
-                      Choose a movie or episode to see streams. Use direct links
-                      or Webtor on the web, or Mochi Stream on supported
-                      devices.
+                      Choose a movie or episode in Mochi Desktop or the Mochi
+                      mobile apps to see streams.
                     </p>
                   )}
                 </div>

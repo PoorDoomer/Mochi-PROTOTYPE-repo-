@@ -362,50 +362,6 @@ test("stream outcomes distinguish an empty answer from a timeout and a refusal",
   assert.match(search.streamOutcomeLabel("timeout", "Torrentio", "tt1"), /timed out/);
 });
 
-test("playback capability is explicit per platform and never a silent no-op", async () => {
-  const capability = await loadTs("src/providers/playbackCapability.ts");
-  const iphone =
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
-  const desktopChrome =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
-  const desktopSafari =
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15";
-  const ipad =
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15";
-  assert.equal(capability.detectPlatform({ userAgent: iphone }), "ios-safari");
-  assert.equal(
-    capability.detectPlatform({ userAgent: ipad, platform: "MacIntel", maxTouchPoints: 5 }),
-    "ios-safari",
-  );
-  assert.equal(capability.detectPlatform({ userAgent: desktopChrome }), "desktop-browser");
-  assert.equal(capability.detectPlatform({ userAgent: desktopSafari }), "desktop-safari");
-  // A magnet-only result can never play in iPhone Safari, and says so.
-  const ios = capability.playbackPlan({ userAgent: iphone, infoHash: "a".repeat(40) });
-  assert.equal(ios.platform, "ios-safari");
-  assert.equal(ios.embeddedTorrent, false);
-  assert.match(ios.message, /cannot stream a torrent in the browser/);
-  assert.match(ios.message, /debrid/);
-  // A debrid direct HTTPS link plays everywhere, iPhone included.
-  const iosDirect = capability.playbackPlan({
-    userAgent: iphone,
-    directUrl: "https://example.test/video.mp4",
-  });
-  assert.equal(iosDirect.direct, true);
-  assert.match(iosDirect.message, /Direct HTTPS/);
-  // Desktop Chrome gets the in-page torrent path plus the configuration advice.
-  const chrome = capability.playbackPlan({ userAgent: desktopChrome, infoHash: "a".repeat(40) });
-  assert.equal(chrome.embeddedTorrent, true);
-  assert.match(chrome.message, /debrid/);
-  // A native engine needs no browser path at all.
-  const native = capability.playbackPlan({
-    userAgent: desktopChrome,
-    infoHash: "a".repeat(40),
-    nativeEngine: true,
-  });
-  assert.equal(native.native, true);
-  assert.equal(native.embeddedTorrent, false);
-});
-
 test("LIVE: Torrentio returns real streams for Naruto Shippuden", { skip: process.env.MOCHI_LIVE !== "1" }, async () => {
   const { streamIdMapping, clearStreamIdCache } = await import("../server/stream-ids.mjs");
   clearStreamIdCache();

@@ -16,8 +16,6 @@ import { assetBytes } from "./assets.mjs";
 import { mangaSources, mangaResource, mangaImage } from "./manga.mjs";
 import { customMangaApi, customMangaImage } from "./manga-addons.mjs";
 import { readDiscussion, postComment, changeComment } from "./discussions.mjs";
-import { browserTorrent } from "./browser-torrents.mjs";
-import { mediaRelay } from "./media-relay.mjs";
 import { enhancedApi } from "./enhanced.mjs";
 import {
   createMonitoring,
@@ -39,9 +37,6 @@ const publicRoutes = new Set([
   "/api/search",
   "/api/addons/manifest",
   "/api/addons/resource",
-  "/api/torrent/browser",
-  "/api/playback-service",
-  "/api/playback-service/session",
   "/api/subtitle",
   "/api/opds",
   "/api/openapi.json",
@@ -144,8 +139,6 @@ async function api(request, env) {
       ![
         "/api/addons/manifest",
         "/api/addons/resource",
-        "/api/torrent/browser",
-        "/api/playback-service/session",
         "/api/subtitle",
         "/api/opds",
       ].includes(path) &&
@@ -187,8 +180,6 @@ async function api(request, env) {
   if (custom) return custom;
   const enhanced = await enhancedApi(request, env, user);
   if (enhanced) return enhanced;
-  const media = await mediaRelay(request, env);
-  if (media) return media;
   const methods = ["/api/forum", "/api/discussions"].includes(path)
     ? ["GET", "POST"]
     : [
@@ -219,11 +210,6 @@ async function api(request, env) {
       ),
     });
   }
-  if (path === "/api/torrent/browser" && request.method === "POST")
-    return json({
-      ...(await browserTorrent(await body(request))),
-      embedAvailable: env.MOCHI_WEBTOR_EMBED_ENABLED === "true",
-    });
   if (path === "/api/subtitle" && request.method === "POST") {
     const p = await body(request);
     return json({ text: await remote(p.url) });

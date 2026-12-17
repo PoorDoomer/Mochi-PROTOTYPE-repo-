@@ -695,7 +695,7 @@
     "id": "com.stremio.torrentio.addon",
     "name": "Torrentio",
     "version": "0.0.15",
-    "description": "Torrent streams for movies and series. Configure direct HTTPS streams for browser playback, or use Mochi Desktop for compatible torrent video.",
+    "description": "Torrent streams for movies and series. Configure direct HTTPS streams, or use Mochi Desktop or the mobile apps for compatible torrent video.",
     "resources": [
       {
         "name": "stream",

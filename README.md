@@ -28,7 +28,7 @@ The screenshots below the feature illustration document the earlier 3.x interfac
 - Read manga directly: **MangaDex, MangaPill, Weeb Central, MangaFreak, MangaKatana, MangaK (MangaBuddy), and Asura** ship bundled. Install more through the versioned manga addon contract.
 - Read public books from **Project Gutenberg, Standard Ebooks and unrestricted Internet Archive EPUBs**. Connect **OPDS 1/2** libraries or import EPUB, PDF, TXT and CBZ files.
 - Read open research from **arXiv, Europe PMC and OpenAlex**; resolve DOIs, import BibTeX/RIS and Zotero, and export citations.
-- Install HTTPS **Stremio manifests** for catalogs, metadata, streams and subtitles. Mochi Open Cinema, Cinemeta, **Torrentio**, OpenSubtitles v3 and WatchHub ship installed. [Configure Torrentio](docs/addons/torrentio.md) for your preferred providers and direct HTTPS playback; raw torrents use Webtor in browsers and [Mochi Stream](docs/native-stream.md) on-device in new desktop/Android builds. Desktop includes on-device audio compatibility, selectable languages and unified playback panels; installed mpv/VLC remain available for unsupported video codecs.
+- Install HTTPS **Stremio manifests** for catalogs, metadata, streams and subtitles. Mochi Open Cinema, Cinemeta, **Torrentio**, OpenSubtitles v3 and WatchHub ship installed. [Configure Torrentio](docs/addons/torrentio.md) for your preferred providers and direct HTTPS playback; the web app is reader-only (manga, books, imported files), while raw torrents stream through [Mochi Stream](docs/native-stream.md) on-device in Mochi Desktop, Mochi for Android and Mochi for iOS. Desktop includes on-device audio compatibility, selectable languages and unified playback panels; installed mpv/VLC remain available for unsupported video codecs.
 - Watch direct MP4/WebM, native HLS, adaptive **hls.js HLS** and lazy **Shaka DASH**. Choose data/smoothness/resolution limits, remember each episode’s position, recover with bounded retries and inspect local playback health. See [the playback architecture and measured limits](docs/player.md).
 - Use paged, spaced vertical or seamless webtoon reading; RTL/LTR, wide-screen spreads, clean fullscreen, typography, annotations and resume.
 - Preserve search, filters, results and scroll through Back/Forward. Download supported media for offline reading; backups can include files.
@@ -42,9 +42,9 @@ The player image uses an original generated video test pattern.
 [Mochi Stream](docs/native-stream.md) is bundled with new native builds. It uses a
 private loopback interface on desktop and an embedded shared library on mobile;
 there is no separate media host to configure. Its torrent core reuses anacrolix
-and the MIT-licensed cache from stremio-server-go. Browser playback stays on
-Webtor: Safari offers a first-party recovery tab when the provider refuses its
-embedded session. Provider verification, peers and codec support still apply.
+and the MIT-licensed cache from stremio-server-go. Streaming is native-only:
+Mochi's web app is the reader and no longer offers browser torrent playback.
+Provider verification, peers and codec support still apply.
 
 ## Run locally
 

@@ -4,8 +4,6 @@
   "private": false,
   "type": "module",
   "scripts": {
-    "media:start": "node server/media/index.mjs",
-    "test:media": "node --test tests/media-service.test.mjs",
     "dev": "vite --host 127.0.0.1",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
@@ -34,8 +32,6 @@
     "fixtures:player": "node scripts/generate-player-fixtures.mjs",
     "test:player": "playwright test --config=playwright.player.config.ts",
     "benchmark:player": "node scripts/benchmark-player.mjs",
-    "test:e2e:media": "playwright test --config=playwright.media.config.ts",
-    "benchmark:media": "node scripts/benchmark-media-service.mjs",
     "stream:build": "node scripts/build-stream.mjs",
     "test:stream": "cd native/stream && go test -p 2 -race ./...",
     "stream:android": "node scripts/build-stream-android.mjs",

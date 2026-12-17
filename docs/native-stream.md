@@ -1,9 +1,10 @@
 # Mochi Stream
 
-The web app uses Webtor for raw-torrent playback. New native builds bundle an
-on-device torrent engine: Electron owns a local process, Android loads the same
-core through JNI, and the iOS source provides a C/AVKit integration. There is no
-separate media server, service URL, or operator key to provision.
+The web app is reader-only: manga, books and locally imported files. Video
+streaming is native-only. New native builds bundle an on-device torrent engine:
+Electron owns a local process, Android loads the same core through JNI, and the
+iOS source provides a C/AVKit integration. There is no separate media server,
+service URL, or operator key to provision.
 
 ## Research and reuse
 
@@ -120,8 +121,8 @@ Public DHT/UDP connectivity cannot be established through this executor's HTTP
 proxy. Native Android instrumentation covers JNI request rejection and actual
 Media3 decoding of a private loopback fixture, seeking and activity recreation.
 
-Webtor's live embedded WebKit POST still returns CSRF mismatch despite including
-both `_csrf` and `_sessionID`. A first-party page reached its anti-bot check,
-which needs ordinary user verification. Mochi preserves the exact selected path
-and gives bounded failure/retry; it cannot certify that external service's
-availability. Existing 3.1 desktop/Android packages retain their previous engine.
+Browser torrent playback and the Webtor embed path were removed on 2026-12-18.
+The web reader never downloads torrents; raw video streams only through the
+native engine. See
+[web-reader-only](audits/web-reader-only-2026-12-18.md). Existing 3.1 desktop and
+Android packages retain their previous engine.
