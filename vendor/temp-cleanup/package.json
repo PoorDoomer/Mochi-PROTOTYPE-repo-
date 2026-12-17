@@ -1,0 +1,7 @@
+{
+  "name": "@mochi/temp-cleanup",
+  "version": "1.0.0",
+  "description": "Literal-path removal for temp@0.9.4 using Node's built-in fs.rm",
+  "license": "MIT",
+  "main": "index.cjs"
+}

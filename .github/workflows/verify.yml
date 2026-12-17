@@ -1,6 +1,7 @@
 name: Verify
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -30,18 +31,52 @@ jobs:
       - run: npm run test:coverage
       - run: npm audit --audit-level=moderate
       - run: npm run build
-      - run: npx playwright install --with-deps chromium firefox webkit
-      - run: npm run test:e2e:deterministic
-      - run: npm run fixtures:player
-      - run: npm run test:player
-      - run: npm run test:e2e:media
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - run: node scripts/verify-studio.mjs
+  journeys:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [desktop, mobile, experience, player, media]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm run build
+      - run: |
+          browsers=chromium
+          if [[ "$SUITE" == experience || "$SUITE" == player || "$SUITE" == media ]]; then browsers="chromium firefox webkit"; fi
+          npx playwright install --with-deps $browsers
+          if [[ "$SUITE" == player || "$SUITE" == media ]]; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+            npm run fixtures:player
+          fi
+          case "$SUITE" in
+            desktop|mobile) npm run test:e2e:deterministic -- --project="$SUITE" --reporter=list ;;
+            experience) npm run test:e2e:experience -- --project=narrow-mobile --project=tablet --project=large-desktop --project=firefox --project=webkit ;;
+            player) npm run test:player ;;
+            media) npm run test:e2e:media ;;
+          esac
+        env:
+          SUITE: ${{ matrix.suite }}
+          MOCHI_QA_OFFLINE: '1'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: failure()
         with:
-          name: browser-failures
+          name: browser-failures-${{ matrix.suite }}
           path: |
             playwright-report/
             test-results/
             player-results/
             media-results/
+            experience-results/
+            audit-reports/
           retention-days: 7

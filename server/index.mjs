@@ -38,6 +38,41 @@ const publicRoutes = new Set([
   "/api/manga",
   "/api/manga/image",
 ]);
+// A Capacitor origin identifies the transport, never a signed-in account.
+// Only guest resources belong here. Pairing has a separate bearer-token policy.
+const mobileCatalogs = new Map([
+  ...[
+    "books/public",
+    "books/file",
+    "catalogs",
+    "papers/fulltext",
+    "papers/doi",
+    "papers/zotero",
+    "opds/file",
+    "manga/custom",
+  ].map((name) => ["/api/" + name, "GET"]),
+  ...["opds/v2", "manga/addon", "source-health", "anilist"].map((name) => [
+    "/api/" + name,
+    "POST",
+  ]),
+]);
+function mobileOrigin(request, path) {
+  const origin = request.headers.get("Origin");
+  return mobileCatalogs.has(path) &&
+    (origin === "https://localhost" || origin === "capacitor://localhost")
+    ? origin
+    : null;
+}
+function withCors(request, path, response) {
+  if (publicRoutes.has(path) || deviceRoute(path))
+    response.headers.set("Access-Control-Allow-Origin", "*");
+  if (mobileCatalogs.has(path)) {
+    response.headers.append("Vary", "Origin");
+    const origin = mobileOrigin(request, path);
+    if (origin) response.headers.set("Access-Control-Allow-Origin", origin);
+  }
+  return response;
+}
 async function api(request, env) {
   const u = new URL(request.url),
     path = u.pathname,
@@ -49,7 +84,7 @@ async function api(request, env) {
       ? await deviceIdentity(request, db)
       : null;
   const user =
-    deviceRoute(path) && (cross || request.headers.has("authorization"))
+    cross || (deviceRoute(path) && request.headers.has("authorization"))
       ? device?.user || null
       : identity(request, env);
   if (path.startsWith("/api/pair/")) return pair(request, db, user, device);
@@ -99,6 +134,10 @@ async function api(request, env) {
         "/api/opds",
       ].includes(path) &&
       !device &&
+      !(
+        mobileOrigin(request, path) &&
+        mobileCatalogs.get(path) === request.method
+      ) &&
       origin &&
       origin !== u.origin &&
       !(env.DEV_AUTH === "true" && new URL(origin).hostname === "127.0.0.1")
@@ -479,25 +518,27 @@ export default {
       if (
         u.pathname.startsWith("/api/") &&
         request.method === "OPTIONS" &&
-        (publicRoutes.has(u.pathname) || deviceRoute(u.pathname))
+        (publicRoutes.has(u.pathname) ||
+          deviceRoute(u.pathname) ||
+          mobileOrigin(request, u.pathname))
       )
-        return new Response(null, {
-          status: 204,
-          headers: {
-            "Access-Control-Allow-Origin": "*",
-            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-            "Access-Control-Allow-Headers": deviceRoute(u.pathname)
-              ? "Content-Type, Authorization"
-              : "Content-Type",
-            "Access-Control-Max-Age": "600",
-          },
-        });
-      if (u.pathname.startsWith("/api/")) {
-        const response = await api(request, env);
-        if (publicRoutes.has(u.pathname) || deviceRoute(u.pathname))
-          response.headers.set("Access-Control-Allow-Origin", "*");
-        return response;
-      }
+        return withCors(
+          request,
+          u.pathname,
+          new Response(null, {
+            status: 204,
+            headers: {
+              "Access-Control-Allow-Methods":
+                (mobileCatalogs.get(u.pathname) || "GET, POST") + ", OPTIONS",
+              "Access-Control-Allow-Headers": deviceRoute(u.pathname)
+                ? "Content-Type, Authorization"
+                : "Content-Type",
+              "Access-Control-Max-Age": "600",
+            },
+          }),
+        );
+      if (u.pathname.startsWith("/api/"))
+        return withCors(request, u.pathname, await api(request, env));
       let asset =
         assets[
           u.pathname === "/api-docs" || u.pathname === "/api-docs/"
@@ -540,12 +581,7 @@ export default {
         },
         400,
       );
-      if (
-        publicRoutes.has(new URL(request.url).pathname) ||
-        deviceRoute(new URL(request.url).pathname)
-      )
-        response.headers.set("Access-Control-Allow-Origin", "*");
-      return response;
+      return withCors(request, new URL(request.url).pathname, response);
     }
   },
 };
