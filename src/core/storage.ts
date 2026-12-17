@@ -172,20 +172,29 @@ export async function saveFiles(files: { id: string; blob: Blob }[]) {
 export async function saveFile(id: string, file: Blob) {
   await saveFiles([{ id, blob: file }]);
 }
-export async function getFile(id: string): Promise<Blob | undefined> {
+// Issue every read before yielding. One readonly transaction gives a consistent
+// snapshot and avoids opening hundreds of IndexedDB transactions per chapter.
+export async function getFiles(
+  ids: string[],
+): Promise<Array<Blob | undefined>> {
+  if (!ids.length) return [];
   const db = await database();
   return new Promise((resolve, reject) => {
     const tx = db.transaction("files");
-    const request = tx.objectStore("files").get(id);
-    request.onsuccess = () => {
+    const store = tx.objectStore("files");
+    const requests = ids.map((id) => store.get(id));
+    tx.onabort = () => reject(tx.error || Error("File read interrupted."));
+    tx.oncomplete = () => {
       try {
-        resolve(storedBlob(request.result));
+        resolve(requests.map((request) => storedBlob(request.result)));
       } catch (error) {
         reject(error);
       }
     };
-    request.onerror = () => reject(request.error);
   });
+}
+export async function getFile(id: string) {
+  return (await getFiles([id]))[0];
 }
 export async function removeFile(id: string) {
   const db = await database();

@@ -1,0 +1,55 @@
+name: Signed Android candidate
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    if: github.ref == 'refs/heads/main'
+    environment: android-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: native/stream/go.mod
+          cache-dependency-path: native/stream/go.sum
+      - run: |
+          npm ci && npm run typecheck && npm audit --audit-level=moderate
+          npm run build && npx cap sync android
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          npm run stream:android
+      - name: Sign and verify without placing keys in the checkout
+        env:
+          KEYSTORE_B64: ${{ secrets.MOCHI_KEYSTORE_B64 }}
+          MOCHI_KEY_ALIAS: ${{ secrets.MOCHI_KEY_ALIAS }}
+          MOCHI_STORE_PASSWORD: ${{ secrets.MOCHI_STORE_PASSWORD }}
+          MOCHI_KEY_PASSWORD: ${{ secrets.MOCHI_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_B64:?Missing signing identity}" "${MOCHI_KEY_ALIAS:?}" "${MOCHI_STORE_PASSWORD:?}" "${MOCHI_KEY_PASSWORD:?}"
+          umask 077
+          export JAVA_HOME="$JAVA_HOME_21_X64" MOCHI_KEYSTORE="$RUNNER_TEMP/upload.jks"
+          trap 'rm -f "$MOCHI_KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$MOCHI_KEYSTORE"
+          unset KEYSTORE_B64
+          cd android
+          bash gradlew --no-daemon assembleRelease bundleRelease
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify app/build/outputs/apk/release/app-release.apk
+          "$JAVA_HOME/bin/jarsigner" -verify app/build/outputs/bundle/release/app-release.aab
+          mkdir ../releases
+          cp app/build/outputs/{apk/release/app-release.apk,bundle/release/app-release.aab} ../releases/
+          cd ../releases && sha256sum *.apk *.aab > SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-android-candidate
+          path: releases/
+          retention-days: 7

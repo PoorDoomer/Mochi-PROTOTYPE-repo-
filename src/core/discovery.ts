@@ -130,3 +130,24 @@ export function recommendations(
     for (const bin of buckets.values()) if (bin[i]) mix.push(bin[i]);
   return mix;
 }
+
+// Stable prefix for progressive results. Keep current metadata and remove
+// withdrawn picks, then append unseen works in their new ranking order.
+export function appendRecommendations(
+  previous: PickReason[],
+  ranked: PickReason[],
+) {
+  const waiting = new Map(
+    ranked.map((pick) => [discussionWork(pick.media), pick]),
+  );
+  const result: PickReason[] = [];
+  for (const { media } of previous) {
+    const key = discussionWork(media);
+    const current = waiting.get(key);
+    if (current) {
+      result.push(current);
+      waiting.delete(key);
+    }
+  }
+  return result.concat([...waiting.values()]);
+}

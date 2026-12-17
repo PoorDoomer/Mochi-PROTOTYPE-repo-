@@ -4,7 +4,12 @@ import { useViewState, withParams } from "../core/navigation";
 import { catalog } from "../core/catalog";
 import { useApp } from "../core/Store";
 import { MediaCard, kindLabels } from "../components/ui";
-import { recommendations, inApp } from "../core/discovery";
+import {
+  recommendations,
+  appendRecommendations,
+  inApp,
+  type PickReason,
+} from "../core/discovery";
 import { discussionWork } from "../../shared/media-identity";
 import { catalogItems } from "../providers/stremio";
 import { searchProvider, api, addonCatalog } from "../providers";
@@ -105,7 +110,8 @@ export function DailyMix() {
   const pending = app.online && tasks.some((n) => !sources[n]);
   const joined = useMemo(() => {
     const keys = new Set(featured.map((x) => discussionWork(x.media)));
-    const tail = tasks
+    const tail = Object.keys(sources)
+      .filter((name) => tasks.includes(name))
       .flatMap((n) => sources[n]?.items || [])
       .filter((m) => !keys.has(discussionWork(m)));
     return recommendations(tail, profile, day + "-" + seed);
@@ -116,7 +122,20 @@ export function DailyMix() {
       ? ["book", "paper", "manga"].includes(m.kind) && inApp(m)
       : ["movie", "anime", "series"].includes(m.kind));
   const local = featured.filter((x) => fits(x.media));
-  const extra = app.online ? joined.filter((x) => fits(x.media)) : [];
+  const [order, setOrder] = useViewState<{ key: string; picks: PickReason[] }>(
+    "mix-order",
+    { key: "", picks: [] },
+  );
+  const orderKey = [mode, seed, day, app.online].join(":");
+  const tail = [
+    ...(app.online ? joined.filter((x) => fits(x.media)) : []),
+    ...local.slice(count),
+  ];
+  const extra =
+    order.key === orderKey ? appendRecommendations(order.picks, tail) : tail;
+  useEffect(() => {
+    setOrder({ key: orderKey, picks: extra });
+  }, [joined, featured, orderKey, count]);
   function render(rows: typeof local) {
     return (
       <div className="media-grid library-grid mix-grid">
@@ -198,7 +217,10 @@ export function DailyMix() {
           <button
             key={id}
             aria-pressed={mode === id}
-            onClick={() => setMode(id)}
+            onClick={() => {
+              setMode(id);
+              setLimit(15);
+            }}
           >
             {label}
           </button>
@@ -234,13 +256,13 @@ export function DailyMix() {
           )}
         </div>
       )}
-      {render([...extra, ...local.slice(count)].slice(0, limit))}
+      {render(extra.slice(0, limit))}
       {!pending && !local.length && !extra.length && (
         <p>
           Nothing in this filter yet. Try Everything or choose another format.
         </p>
       )}
-      {extra.length + Math.max(0, local.length - count) > limit && (
+      {extra.length > limit && (
         <button
           className="button more-mix"
           onClick={() => setLimit((n) => n + 15)}

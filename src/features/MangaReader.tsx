@@ -17,7 +17,7 @@ import { MediaComments } from "../components/MediaComments";
 import { chapterScope } from "../../shared/media-identity";
 import { Mascot } from "../components/Mascot";
 import { Loading } from "../components/Loading";
-import { getFile } from "../core/storage";
+import { getFiles } from "../core/storage";
 import {
   mangaApi,
   mangaDetails,
@@ -259,13 +259,22 @@ export function MangaReader({
             : await cachedJson<DownloadedChapter>(
                 chapterKey(source, chapter),
               ).catch(() => undefined);
-        if (offline) {
-          const blobs = await Promise.all(
-            offline.pages.map((_, i) =>
-              getFile(chapterKey(source, chapter) + ":" + i),
-            ),
-          );
-          if (blobs.length && blobs.every(Boolean)) {
+        if (
+          offline &&
+          Array.isArray(offline.pages) &&
+          offline.pages.length <= 300 &&
+          (!offline.mediaId ||
+            !mediaRef.current ||
+            offline.mediaId === mediaRef.current.id)
+        ) {
+          const blobs = await getFiles(
+            offline.pages.map((_, i) => chapterKey(source, chapter) + ":" + i),
+          ).catch(() => []);
+          if (c.signal.aborted) return;
+          if (
+            blobs.length &&
+            blobs.every((b) => b?.size && b.type.startsWith("image/"))
+          ) {
             created = blobs.map((b) => URL.createObjectURL(b!));
             if (c.signal.aborted) {
               created.forEach((u) => URL.revokeObjectURL(u));

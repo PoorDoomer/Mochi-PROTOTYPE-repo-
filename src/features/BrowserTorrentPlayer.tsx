@@ -23,9 +23,11 @@ type Phase = "loading" | "ready" | "preparing" | "playing" | "error";
 export function BrowserTorrentPlayer({
   torrent,
   onClose,
+  direct,
 }: {
   torrent: BrowserTorrent;
   onClose: () => void;
+  direct?: { name: string; play: () => void };
 }) {
   const app = useApp();
   const safari =
@@ -56,7 +58,11 @@ export function BrowserTorrentPlayer({
   const current =
     target?.hash === torrent.infoHash.toLowerCase() ? target : null;
   const path = chosenPath || current?.selectedPath || torrent.filename || "";
-  const firstPartyUrl = current ? new URL(current.url) : null;
+  // An ordinary user-initiated link works even if the metadata relay times out.
+  // Build the destination locally so a relay cannot supply extra URL parameters.
+  const firstPartyUrl = /^[0-9a-f]{40}$/i.test(torrent.infoHash)
+    ? new URL("https://webtor.io/" + torrent.infoHash.toLowerCase())
+    : null;
   if (firstPartyUrl && validPath(path)) {
     const fullPath = path.startsWith("/") ? path : "/" + path;
     firstPartyUrl.searchParams.set("file", fullPath);
@@ -121,6 +127,7 @@ export function BrowserTorrentPlayer({
     if (!canEmbed) return;
     setPhase("loading");
     let timer: ReturnType<typeof setTimeout>;
+    let preparing = false;
     const fail = () => {
       setPhase("error");
       setError(
@@ -150,7 +157,10 @@ export function BrowserTorrentPlayer({
         clearTimeout(timer);
         fail();
       } else if (["ready", "playing"].includes(state)) clearTimeout(timer);
-      else if (state === "preparing") deadline(95000);
+      else if (state === "preparing" && !preparing) {
+        preparing = true;
+        deadline(95000);
+      }
     };
     window.addEventListener("message", receive);
     return () => {
@@ -179,6 +189,17 @@ export function BrowserTorrentPlayer({
         filename are sent to its player; service availability and peers still
         apply.
       </p>
+      {direct && (
+        <div className="playback-escape">
+          <div>
+            <strong>Play here instead</strong>
+            <p>Direct stream for this title · {direct.name}</p>
+          </div>
+          <button className="button primary" onClick={direct.play}>
+            Play direct stream
+          </button>
+        </div>
+      )}
       <div className="browser-torrent-actions">
         <button className="button" onClick={reset}>
           <RefreshCw size={15} />
@@ -191,10 +212,12 @@ export function BrowserTorrentPlayer({
           <Settings2 size={15} />
           Configure HTTPS playback
         </button>
-        {current && (
+        {firstPartyUrl && (
           <a
-            className={safari || failed ? "button primary" : "button"}
-            href={firstPartyUrl!.href}
+            className={
+              safari || failed || !canEmbed ? "button primary" : "button"
+            }
+            href={firstPartyUrl.href}
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -217,8 +240,8 @@ export function BrowserTorrentPlayer({
           </strong>
           <p>
             {safari
-              ? "Webtor currently returns a CSRF error in Safari’s embedded player. Continue with Webtor in its own tab so it runs as a first-party site. Your selected torrent and filename are preserved. You can also try the embed or configure direct HTTPS playback; a separate Mochi media server is not needed."
-              : "The isolated browser service is not active on this deployment. Configure direct HTTPS playback, choose another source, or use the optional service tab."}
+              ? "Open the selected file in a new tab so Safari can verify the Webtor session. For playback inside Mochi, choose a direct HTTPS stream."
+              : "Open Webtor in a tab for this torrent, or choose a direct HTTPS stream to watch here."}
           </p>
           {safari && current.embedAvailable && (
             <button className="button" onClick={() => setTryEmbed(true)}>

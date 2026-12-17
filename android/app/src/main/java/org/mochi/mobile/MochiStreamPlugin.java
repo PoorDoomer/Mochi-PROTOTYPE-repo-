@@ -29,14 +29,20 @@ public class MochiStreamPlugin extends Plugin {
                 || bridge.getConfig().isUsingLegacyBridge()) {
             call.reject("Update Android System WebView to use native streaming."); return false;
         }
-        Uri url = Uri.parse(bridge.getWebView().getUrl());
-        if (!"https".equals(url.getScheme()) || !"localhost".equals(url.getHost())) {
+        String current = bridge.getWebView().getUrl();
+        if (current == null || worker.isShutdown()) { call.reject("Mochi is closing."); return false; }
+        Uri url = Uri.parse(current);
+        if (url.getPort() != -1 || !"https".equals(url.getScheme()) || !"localhost".equals(url.getHost())) {
             call.reject("Native streaming is available only to the bundled Mochi app."); return false;
         }
         return true;
     }
 
     @PluginMethod public void streamTorrent(PluginCall call) {
+        // Capacitor dispatches plugins on a background thread. WebView and activity APIs require main.
+        bridge.executeOnMainThread(() -> streamTorrentOnMain(call));
+    }
+    private void streamTorrentOnMain(PluginCall call) {
         if (!trusted(call)) return;
         String hash = call.getString("hash", "");
         if (!hash.matches("[a-fA-F0-9]{40}")) {call.reject("Invalid torrent hash.");return;}
@@ -47,20 +53,32 @@ public class MochiStreamPlugin extends Plugin {
             if (request != generation.get()) {call.reject("Torrent startup superseded.");return;}
             try {
                 JSObject result = new JSObject(StreamNative.start(hash, request));
-                if (request != generation.get()) {call.reject("Torrent startup superseded.");return;}
-                if (result.has("error")) {call.reject(result.getString("error"));return;}
-                session = result;
                 result.put("base", result.getString("url"));
-                call.resolve(result);
+                bridge.executeOnMainThread(() -> {
+                    if (request != generation.get()) {call.reject("Torrent startup superseded.");return;}
+                    if (result.has("error")) {call.reject(result.getString("error"));return;}
+                    session = result;
+                    call.resolve(result);
+                });
             } catch (Exception | LinkageError error) {call.reject("Mochi Stream could not start: " + error.getMessage());}
         });
     }
     @PluginMethod public void stopTorrent(PluginCall call) {
+        // Capacitor dispatches plugins on a background thread. WebView and activity APIs require main.
+        bridge.executeOnMainThread(() -> stopTorrentOnMain(call));
+    }
+    private void stopTorrentOnMain(PluginCall call) {
         if (!trusted(call)) return;
-        long request = StreamNative.nextRequest(); generation.set(request); session = null;
+        final long request;
+        try {request = StreamNative.nextRequest();} catch(LinkageError missing) {call.resolve();return;}
+        generation.set(request); session = null;
         worker.execute(() -> {StreamNative.stop(request);call.resolve();});
     }
     @PluginMethod public void playTorrent(PluginCall call) {
+        // Capacitor dispatches plugins on a background thread. WebView and activity APIs require main.
+        bridge.executeOnMainThread(() -> playTorrentOnMain(call));
+    }
+    private void playTorrentOnMain(PluginCall call) {
         if (!trusted(call)) return;
         JSObject current = session;
         Integer index = call.getInt("index");
@@ -92,7 +110,10 @@ public class MochiStreamPlugin extends Plugin {
         call.resolve(response);
     }
     @Override protected void handleOnDestroy() {
-        long request=StreamNative.nextRequest();generation.set(request);session=null;
-        worker.execute(() -> StreamNative.stop(request));worker.shutdown();
+        try {
+            long request=StreamNative.nextRequest();generation.set(request);session=null;
+            worker.execute(() -> StreamNative.stop(request));
+        } catch (LinkageError missing) { /* No native session to release. */ }
+        finally { worker.shutdown(); }
     }
 }

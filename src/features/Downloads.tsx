@@ -1,6 +1,16 @@
 import { useEffect, useState } from "react";
-import { useDownloads, changeTask, startDownloads } from "../core/downloads";
-import { removeFile, removeAssociatedDownloads } from "../core/storage";
+import {
+  useDownloads,
+  changeTask,
+  startDownloads,
+  cancelMediaDownloads,
+} from "../core/downloads";
+import { offlineIssue } from "../core/readiness";
+import {
+  getFile,
+  removeFile,
+  removeAssociatedDownloads,
+} from "../core/storage";
 import { useApp } from "../core/Store";
 import { Library } from "./Library";
 export function Downloads() {
@@ -8,42 +18,91 @@ export function Downloads() {
     tasks = useDownloads(),
     [size, setSize] = useState(0),
     [quota, setQuota] = useState(0);
+  const [checking, setChecking] = useState(false);
+  const [report, setReport] = useState<{
+    tasks: typeof tasks;
+    issues: Map<string, string>;
+  }>();
+  const complete = tasks.filter((t) => t.status === "complete");
+  const check = async () => {
+    setChecking(true);
+    try {
+      const issues = new Map<string, string>();
+      for (const t of complete) {
+        const issue = await offlineIssue(t, getFile);
+        if (issue) issues.set(t.id, issue);
+      }
+      setReport({ tasks, issues });
+    } catch {
+      app.toast(
+        "Storage could not be checked. Reopen Downloads and try again.",
+      );
+    } finally {
+      setChecking(false);
+    }
+  };
+  const results = report?.tasks === tasks ? report.issues : undefined;
+  useEffect(() => startDownloads(), []);
   useEffect(() => {
-    startDownloads();
-    void navigator.storage?.estimate().then((s) => {
-      setSize(s.usage || 0);
-      setQuota(s.quota || 0);
-    });
-  }, [tasks]);
+    void navigator.storage
+      ?.estimate()
+      .then((s) => {
+        setSize(s.usage || 0);
+        setQuota(s.quota || 0);
+      })
+      .catch(() => {});
+  }, [complete.length]);
   return (
     <>
       <section className="settings-section">
         <h2>Your travel bag ♡</h2>
         <p>
-          Downloads resume when Mochi is open and online. Completed chapters are
-          checked before being marked available.
+          Downloads resume when Mochi is open and online. Check completed
+          downloads before you travel.
         </p>
         <p>
           {(size / 1048576).toFixed(1)} MB used{" "}
           {quota > 0 &&
             "of " + (quota / 1073741824).toFixed(1) + " GB available"}
         </p>
-        <button
-          className="button"
-          onClick={() =>
-            void navigator.storage
-              ?.persist()
-              .then((v) =>
-                app.toast(
-                  v
-                    ? "Storage protection enabled"
-                    : "Your browser manages storage protection.",
-                ),
-              )
-          }
-        >
-          Protect offline storage
-        </button>
+        {navigator.storage?.persist && (
+          <button
+            className="button"
+            onClick={() =>
+              void navigator.storage
+                ?.persist()
+                .then((v) =>
+                  app.toast(
+                    v
+                      ? "Storage protection enabled"
+                      : "Your browser manages storage protection.",
+                  ),
+                )
+                .catch(() => app.toast("Storage protection is unavailable."))
+            }
+          >
+            Protect offline storage
+          </button>
+        )}
+        {complete.length > 0 && (
+          <>
+            <button
+              className="button primary"
+              disabled={checking}
+              onClick={check}
+            >
+              {checking ? "Checking saved files…" : "Check offline files"}
+            </button>
+            <p role="status">
+              {results &&
+                (results.size
+                  ? results.size + " downloads need repair"
+                  : "All " +
+                    complete.length +
+                    " downloads passed the file check.")}
+            </p>
+          </>
+        )}
         <div className="download-queue">
           {tasks.length === 0 ? (
             <p>No downloads waiting. A little room for your next adventure ✿</p>
@@ -54,7 +113,15 @@ export function Downloads() {
                   {t.media.title}
                   {t.chapter ? " · chapter download" : ""}
                 </strong>
-                <span className="pill">{t.status}</span>
+                <span className="pill">{results?.get(t.id) || t.status}</span>
+                {results?.has(t.id) && (
+                  <button
+                    className="button primary"
+                    onClick={() => changeTask(t.id, "resume")}
+                  >
+                    Repair download
+                  </button>
+                )}
                 <progress
                   aria-label={"Download " + t.media.title}
                   max={t.total || 1}
@@ -104,6 +171,7 @@ export function Downloads() {
                 <button
                   className="button danger"
                   onClick={async () => {
+                    cancelMediaDownloads(e.media.id);
                     await removeFile(e.media.id);
                     await removeAssociatedDownloads(e.media.id);
                     app.update(e.media.id, { offline: false });

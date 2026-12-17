@@ -98,13 +98,18 @@ const skip = new Set([
   ".gradle",
   "build",
   "Pods",
+  "DerivedData",
+  "MochiStreamCore.xcframework",
+  ".idea",
+  ".vscode",
+  ".swiftpm",
   ".DS_Store",
 ]);
 async function collect(dir = "") {
   for (const entry of await readdir(dir || ".", { withFileTypes: true })) {
     if (
       skip.has(entry.name) ||
-      entry.name === "local.properties" ||
+      /^(?:local|key|signing)\.properties$|^\.(?:npmrc|netrc)|^google-services\.json$|^GoogleService-Info\.plist$|\.(?:jks|keystore|p12|pfx|pem|key|mobileprovision|apk|aab|ipa|dmg|exe|sqlite|db)$/i.test(entry.name) ||
       entry.name.startsWith(".env") ||
       entry.name === "mochi-source.zip" ||
       entry.name.endsWith(".log") ||

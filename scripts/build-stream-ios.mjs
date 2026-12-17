@@ -58,7 +58,9 @@ for (const [sdk, target] of [
   );
   libraries.push("-library", archive, "-headers", headers);
 }
-const output = path.resolve("native/stream/build/MochiStreamCore.xcframework");
+// SwiftPM resolves local binary targets relative to the package root and
+// rejects targets outside that directory. Keep derived code out of Git.
+const output = path.resolve("ios/App/CapApp-SPM/MochiStreamCore.xcframework");
 await rm(output, { recursive: true, force: true });
 run("xcodebuild", ["-create-xcframework", ...libraries, "-output", output]);
 // Run after cap sync: Capacitor regenerates this package manifest.
@@ -67,7 +69,7 @@ let manifest = await readFile(file, "utf8");
 if (!manifest.includes('name: "MochiStreamCore"')) {
   manifest = manifest.replace(
     "    targets: [",
-    '    targets: [\n        .binaryTarget(name: "MochiStreamCore", path: "../../../native/stream/build/MochiStreamCore.xcframework"),',
+    '    targets: [\n        .binaryTarget(name: "MochiStreamCore", path: "MochiStreamCore.xcframework"),',
   );
   manifest = manifest.replace(
     "            dependencies: [",
@@ -78,3 +80,7 @@ if (!manifest.includes('name: "MochiStreamCore"')) {
 console.log(
   "iOS device and Apple Silicon simulator streaming libraries built. Validate the Xcode app before release.",
 );
+
+if(!manifest.includes('.binaryTarget(name: "MochiStreamCore", path: "MochiStreamCore.xcframework")') ||
+   !manifest.includes('"MochiStreamCore",\n                .product('))
+  throw Error("Missing iOS binary target. Run cap sync ios and inspect the generated Swift package.");

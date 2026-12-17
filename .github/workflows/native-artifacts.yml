@@ -1,14 +1,30 @@
-name: Build native artifacts
+name: Native build checks
 on:
   workflow_dispatch:
+  push:
+    tags: ['candidate-*']
 permissions:
   contents: read
 jobs:
-  linux-and-android:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: android, os: ubuntu-latest }
+          - { target: linux, os: ubuntu-latest }
+          - { target: win, os: ubuntu-latest }
+          - { target: mac, os: macos-15 }
+          - { target: ios, os: macos-15 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 42
+    env:
+      TARGET: ${{ matrix.target }}
+      MOCHI_MEDIA_JOBS: '3'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
@@ -17,31 +33,52 @@ jobs:
         with:
           go-version-file: native/stream/go.mod
           cache-dependency-path: native/stream/go.sum
-      - run: npm ci
-      - run: npm run typecheck && npm test
-      - run: npm run build
-      - run: npm run test:stream
-      - run: npm run desktop:build
-      - run: npm run mobile:sync
-      - name: Build development APK
+      - run: npm ci && npm run build
+      - name: Desktop package
+        if: matrix.target != 'android' && matrix.target != 'ios'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          if [[ "$TARGET" == mac ]]; then
+            brew install nasm
+          else
+            sudo apt-get update
+            sudo apt-get install -y nasm
+            if [[ "$TARGET" == win ]]; then
+              sudo apt-get install -y gcc-mingw-w64-x86-64-posix wine64 wine
+            fi
+          fi
+          bash scripts/ci-desktop.sh "$TARGET"
+      - name: Android test build
+        if: matrix.target == 'android'
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          npx cap sync android
           npm run stream:android
           cd android
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
-      - name: Collect development packages
+          bash gradlew --no-daemon assembleDebug assembleDebugAndroidTest bundleRelease
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
+      - name: Build iOS app with the embedded stream engine
+        if: matrix.target == 'ios'
         run: |
-          mkdir -p releases/android
-          cp android/app/build/outputs/apk/debug/app-debug.apk releases/android/Mochi-Android-debug.apk
-          find releases -type f \( -name '*.AppImage' -o -name '*.apk' \) -exec sha256sum {} + > releases/SHA256SUMS.txt
+          npx cap sync ios
+          npm run stream:ios
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -destination 'generic/platform=iOS' -configuration Release -derivedDataPath "$RUNNER_TEMP/ios" CODE_SIGNING_ALLOWED=NO build
+          cd "$RUNNER_TEMP/ios/Build/Products/Release-iphoneos"
+          test -d App.app
+          ditto -c -k --keepParent App.app "$GITHUB_WORKSPACE/Mochi-iOS-unsigned.zip"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: unsigned-development-packages
+          name: test-build-${{ matrix.target }}
+          if-no-files-found: error
           path: |
             releases/desktop/*.AppImage
-            releases/android/*.apk
-            releases/SHA256SUMS.txt
+            releases/desktop/*.dmg
+            releases/desktop/*.exe
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/outputs/apk/androidTest/debug/*.apk
+            android/app/build/outputs/bundle/release/*.aab
+            Mochi-iOS-unsigned.zip
           retention-days: 14

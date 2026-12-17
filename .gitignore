@@ -47,3 +47,21 @@ native/stream/build/
 android/app/src/main/jniLibs/
 
 /native-stream-benchmark.json
+
+# Keep distribution identities and generated Apple frameworks out of all exports.
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.mobileprovision
+*.xcframework/
+key.properties
+signing.properties
+google-services.json
+GoogleService-Info.plist
+*.apk
+*.aab
+*.ipa
+*.dmg

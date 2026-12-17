@@ -16,7 +16,7 @@ await readFile(path.join(source, "configure"));
 const destination = path.resolve(
   "desktop/native",
   platform === "win32" ? "win" : platform === "darwin" ? "mac" : "linux",
-  "x64",
+  platform === "win32" ? "x64" : process.arch,
   "ffmpeg",
 );
 const flags = [

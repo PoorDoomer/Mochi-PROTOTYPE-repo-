@@ -259,22 +259,36 @@ export async function downloadChapter(
   signal: AbortSignal,
   mediaId: string,
 ) {
+  if (!pages.length) throw Error("This chapter has no downloadable pages.");
   if (pages.length > 300)
     throw new Error("This chapter exceeds the 300 page download limit.");
   let bytes = 0;
   const k = chapterKey(source, chapter);
-  const signature = pages.map((p) => new URL(p.url).pathname).join("|");
+  const signature = JSON.stringify(
+    pages.map((p) => {
+      const url = new URL(p.url, location.origin);
+      return url.origin + url.pathname + url.search;
+    }),
+  );
+  const previous = await cachedJson<DownloadedChapter>(k);
+  if (previous) {
+    if (previous.mediaId && previous.mediaId !== mediaId)
+      throw Error("This cached chapter belongs to another edition.");
+    // Retrying a damaged completed download must not reuse corrupted pages.
+    await removeFilesWithPrefix(k);
+  }
   const pending = await cachedJson<{ signature: string }>(k + ":pending");
   if (pending && pending.signature !== signature)
     await removeFilesWithPrefix(k);
   await cacheJson(k + ":pending", { mediaId, signature });
   // Two requests in flight; sequential pairs avoid flooding source hosts.
   for (let i = 0; i < pages.length; i += 2) {
-    await Promise.all(
+    const pair = await Promise.allSettled(
       pages.slice(i, i + 2).map(async (p, j) => {
         signal.throwIfAborted();
         let blob = await getFile(k + ":" + (i + j));
-        if (!blob) {
+        const cached = !!blob?.size && blob.type.startsWith("image/");
+        if (!blob || !cached) {
           const r = await fetch(pageProxy(p.url, source), { signal });
           if (!r.ok)
             throw new Error(
@@ -283,16 +297,18 @@ export async function downloadChapter(
                 " could not be downloaded. Retry to continue.",
             );
           blob = await r.blob();
-          if (!blob.type.startsWith("image/"))
+          if (!blob.size || !blob.type.startsWith("image/"))
             throw new Error("The source did not provide an image.");
         }
         bytes += blob.size;
         if (bytes > 200 * 1024 * 1024)
           throw new Error("This chapter exceeds the 200 MB offline limit.");
         signal.throwIfAborted();
-        await saveFile(k + ":" + (i + j), blob);
+        if (!cached) await saveFile(k + ":" + (i + j), blob);
       }),
     );
+    for (const result of pair)
+      if (result.status === "rejected") throw result.reason;
     onProgress(Math.min(i + 2, pages.length));
   }
   signal.throwIfAborted();

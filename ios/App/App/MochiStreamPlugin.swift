@@ -18,14 +18,15 @@ public class MochiStreamPlugin: CAPPlugin, CAPBridgedPlugin {
     private var playerController: MochiNativePlayer?
 
     private func trusted(_ call: CAPPluginCall) -> Bool {
-        guard bridge?.webView?.url?.scheme == "capacitor", bridge?.webView?.url?.host == "localhost" else {
+        guard let origin = bridge?.webView?.url, origin.scheme == "capacitor", origin.host == "localhost", origin.port == nil else {
             call.reject("Native streaming is available only to the bundled Mochi app."); return false
         }
         return true
     }
     @objc func streamTorrent(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            guard self.trusted(call), let hash = call.getString("hash"), hash.range(of: "^[a-fA-F0-9]{40}$", options: .regularExpression) != nil else {call.reject("Invalid torrent request.");return}
+            guard self.trusted(call) else { return }
+            guard let hash = call.getString("hash"), hash.range(of: "^[a-fA-F0-9]{40}$", options: .regularExpression) != nil else {call.reject("Invalid torrent request.");return}
             let request = MochiNextRequest(); self.generation = request; self.session = nil
             DispatchQueue.global(qos: .userInitiated).async {
                 guard let output = hash.withCString({ MochiStartRequest(UnsafeMutablePointer(mutating: $0), request) }) else {call.reject("Native engine returned no response.");return}
@@ -48,7 +49,9 @@ public class MochiStreamPlugin: CAPPlugin, CAPBridgedPlugin {
     }
     @objc func playTorrent(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            guard self.trusted(call), self.playerController == nil, let session = self.session,
+            guard self.trusted(call) else {return}
+            guard let presenter = self.bridge?.viewController, presenter.presentedViewController == nil,
+                presenter.viewIfLoaded?.window != nil, self.playerController == nil, let session = self.session,
                 let index = call.getInt("index"), let token = session["token"] as? String, token == call.getString("token"),
                 let files = session["files"] as? [[String:Any]], files.contains(where: {($0["index"] as? Int) == index}),
                 let base = session["url"] as? String, let url = URL(string: base + "/?index=\(index)&token=\(token)") else {call.reject("Select an active torrent first.");return}
@@ -62,7 +65,7 @@ public class MochiStreamPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.resolve(["seconds":seconds.isFinite ? seconds : 0,"duration":duration.isFinite ? duration : 0])
             }
             self.playerController = controller
-            self.bridge?.viewController?.present(controller, animated: true) {controller.player?.play()}
+            presenter.present(controller, animated: true) {controller.player?.play()}
         }
     }
 }

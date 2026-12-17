@@ -17,8 +17,19 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (System.getenv("MOCHI_KEYSTORE")) {
+            production {
+                storeFile file(System.getenv("MOCHI_KEYSTORE"))
+                storePassword System.getenv("MOCHI_STORE_PASSWORD")
+                keyAlias System.getenv("MOCHI_KEY_ALIAS")
+                keyPassword System.getenv("MOCHI_KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
+            if (System.getenv("MOCHI_KEYSTORE")) signingConfig signingConfigs.production
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

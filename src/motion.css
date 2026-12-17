@@ -523,3 +523,34 @@
     animation: drift-in 0.23s var(--ease-ui) backwards;
   }
 }
+
+.playback-escape {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.playback-escape p {
+  color: var(--muted);
+  margin: 4px 0 0;
+}
+.playback-escape > div {
+  min-width: 0;
+  flex: 1 1 14rem;
+}
+.browser-torrent-actions a.button.primary {
+  order: -1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduced"])
+    :is(.playback-escape, .download-queue article) {
+    animation: drift-in var(--motion-normal) var(--ease-ui);
+  }
+}

@@ -763,6 +763,9 @@ export function Reader({
           .toLowerCase()
           .includes(filtering)),
   );
+  const directAlternative = browserTorrent
+    ? ranked.find((s) => s.url?.startsWith("https://"))
+    : undefined;
   const selecting =
     !video &&
     !browserTorrent &&
@@ -1413,6 +1416,20 @@ export function Reader({
               browserTorrent.filename
             }
             torrent={browserTorrent}
+            direct={
+              directAlternative?.url
+                ? {
+                    name:
+                      directAlternative.name ||
+                      directAlternative.mochiAddonName,
+                    play: () => {
+                      setBrowserTorrent(null);
+                      setError("");
+                      setVideo(directAlternative.url!);
+                    },
+                  }
+                : undefined
+            }
             onClose={() => setBrowserTorrent(null)}
           />
         )}

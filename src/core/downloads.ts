@@ -121,7 +121,7 @@ export async function boundedBlob(
     throw Error("Download exceeds 100 MB.");
   }
   const reader = response.body?.getReader();
-  if (!reader) return new Blob();
+  if (!reader) throw Error("The download was empty.");
   const chunks: Uint8Array[] = [];
   let size = 0;
   const cancel = () => {
@@ -139,6 +139,7 @@ export async function boundedBlob(
       chunks.push(value);
       progress?.(size, total);
     }
+    if (!size) throw Error("The download was empty.");
     if (total && size !== total)
       throw Error("Download was interrupted. Retry to finish it.");
     return new Blob(chunks as BlobPart[], {

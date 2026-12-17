@@ -51,7 +51,9 @@
         "filter": [
           "mochi-stream",
           "mochi-stream.exe",
-          "ffmpeg/**/*"
+          "ffmpeg/**/*",
+          "THIRD-PARTY-LICENSE.txt",
+          "UPSTREAM.md"
         ]
       }
     ]
