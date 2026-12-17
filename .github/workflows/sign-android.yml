@@ -21,6 +21,11 @@ jobs:
         with:
           go-version-file: native/stream/go.mod
           cache-dependency-path: native/stream/go.sum
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
       - run: |
           npm ci && npm run typecheck && npm audit --audit-level=moderate
           npm run build && npx cap sync android
@@ -37,7 +42,7 @@ jobs:
           set -euo pipefail
           : "${KEYSTORE_B64:?Missing signing identity}" "${MOCHI_KEY_ALIAS:?}" "${MOCHI_STORE_PASSWORD:?}" "${MOCHI_KEY_PASSWORD:?}"
           umask 077
-          export JAVA_HOME="$JAVA_HOME_21_X64" MOCHI_KEYSTORE="$RUNNER_TEMP/upload.jks"
+          export MOCHI_KEYSTORE="$RUNNER_TEMP/upload.jks"
           trap 'rm -f "$MOCHI_KEYSTORE"' EXIT
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$MOCHI_KEYSTORE"
           unset KEYSTORE_B64

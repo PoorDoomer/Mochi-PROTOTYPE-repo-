@@ -323,11 +323,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
       {mobile && (
         <button
           className="mobile-backdrop"
+          tabIndex={-1}
+          aria-hidden="true"
           aria-label="Close navigation"
           onClick={() => setMobile(false)}
         />
       )}
-      <div className="main-shell" inert={mobile}>
+      <div className="main-shell" inert={mobile} aria-hidden={mobile || undefined}>
         <header className={"station-header" + (home ? " at-home" : "")}>
           <div className="station-bar">
             <button

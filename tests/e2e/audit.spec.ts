@@ -1,7 +1,8 @@
-import { test, expect } from "@playwright/test";
+import { restoreAddons } from "../../shared/portable";
+import { test, expect, type Request } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
-test("reviewed device restore brings source settings and saved searches without rewriting the cloud", async ({
+test("reviewed device restore keeps private sources local and restores saved searches without rewriting the cloud", async ({
   page,
   context,
 }) => {
@@ -13,6 +14,10 @@ test("reviewed device restore brings source settings and saved searches without 
     page.getByRole("button", { name: "Sync workspace", exact: true }),
   ).toBeVisible();
   const current = await (await context.request.get("/api/sync")).json();
+  const local = await page.evaluate(() => ({
+    addons: JSON.parse(localStorage.getItem("mochi.addons") || "[]"),
+    manga: JSON.parse(localStorage.getItem("mochi.workspace") || "{}").mangaAddons || [],
+  }));
   const remote = await page.evaluate(() => ({
     schemaVersion: 2,
     entries: JSON.parse(localStorage.getItem("mochi.library") || "[]"),
@@ -82,10 +87,11 @@ test("reviewed device restore brings source settings and saved searches without 
   expect(restored.workspace.savedSearches).toEqual(
     remote.workspace.savedSearches,
   );
-  expect(restored.workspace.mangaAddons).toEqual(remote.workspace.mangaAddons);
+  expect(restored.workspace.mangaAddons).toEqual(local.manga);
+  expect(restored.workspace.mangaAddons).not.toContainEqual(remote.workspace.mangaAddons[0]);
   expect(restored.workspace.goal).toEqual(remote.workspace.goal);
   expect(restored.prefs.theme).toBe("matcha");
-  expect(restored.addons).toEqual([]);
+  expect(restored.addons).toEqual(restoreAddons([], local.addons));
   expect(cloudWrites).toBe(0);
   expect((await (await context.request.get("/api/sync")).json()).version).toBe(
     revision,
@@ -113,9 +119,10 @@ test("search cancellation stops outstanding requests and caps provider fan-out",
       ),
     );
   });
-  const outstanding = new Set<string>();
+  // Catalog POST requests share a URL but have independent cancellation.
+  const outstanding = new Set<Request>();
   let peak = 0;
-  page.on("requestfailed", (r) => outstanding.delete(r.url()));
+  page.on("requestfailed", (r) => outstanding.delete(r));
   await page.route("**/api/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (
@@ -127,7 +134,7 @@ test("search cancellation stops outstanding requests and caps provider fan-out",
       ].includes(path)
     )
       return route.continue();
-    outstanding.add(route.request().url());
+    outstanding.add(route.request());
     peak = Math.max(peak, outstanding.size);
     // A slow source stays pending until its client cancels; no provider requests.
   });

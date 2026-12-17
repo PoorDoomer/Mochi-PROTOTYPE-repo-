@@ -16,6 +16,7 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:8787",
     headless: true,
+    actionTimeout: 12000,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },

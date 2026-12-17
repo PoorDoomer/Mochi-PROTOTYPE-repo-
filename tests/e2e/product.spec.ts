@@ -303,7 +303,7 @@ test("EPUB and research comments use whole-work identity, and OPDS source setup 
     .getByLabel("Import media files")
     .setInputFiles("tests/fixtures/little-book.epub");
   await page
-    .getByRole("button", { name: "Continue little-book", exact: true })
+    .getByRole("button", { name: "Read now little-book", exact: true })
     .click();
   await expect(
     page
@@ -416,7 +416,7 @@ test("a failed comment post retains its draft and retries with the same request 
     .getByLabel("Import media files")
     .setInputFiles("tests/fixtures/little-book.epub");
   await page
-    .getByRole("button", { name: "Continue little-book", exact: true })
+    .getByRole("button", { name: "Read now little-book", exact: true })
     .click();
   await page.getByRole("button", { name: /Whole work comments/ }).click();
   let calls = 0;
@@ -459,7 +459,7 @@ test("EPUB, PDF and comics offer clean immersive reading with an accessible exit
       .getByLabel("Import media files")
       .setInputFiles("tests/fixtures/" + file);
     await page
-      .getByRole("button", { name: "Continue " + title, exact: true })
+      .getByRole("button", { name: "Read now " + title, exact: true })
       .click();
     await expect(page.locator(".file-reader .loading-garden")).toHaveCount(0);
     await page
@@ -514,7 +514,7 @@ test("an SVG-wrapped EPUB cover stays readable without enabling SVG scripts, and
     buffer: Buffer.from(zipSync(files)),
   });
   await page
-    .getByRole("button", { name: "Continue safe-cover", exact: true })
+    .getByRole("button", { name: "Read now safe-cover", exact: true })
     .click();
   const frame = page.frameLocator(".epub-reader iframe");
   await expect(frame.getByAltText("Garden cover")).toBeVisible();

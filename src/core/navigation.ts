@@ -15,6 +15,9 @@ export type NavigateOptions = {
   detail?: Media;
   focusTitle?: string;
 };
+// The in-reader return action goes to the originating list. Browser Back
+// still traverses individual chapters and title pages in chronological order.
+const isReadingStep = (url: string) => /^\/(?:read|manga\/title|title)\//.test(url);
 const views = new Map<string, Record<string, unknown>>();
 const scrolls = new Map<string, number>();
 const limit = 48;
@@ -182,8 +185,7 @@ export function useNavigation() {
       while (
         index >= 0 &&
         (to === "@browse"
-          ? current.trail[index].url.startsWith("/read/") ||
-            current.trail[index].url.startsWith("/manga/title/")
+          ? isReadingStep(current.trail[index].url)
           : current.trail[index].url.split("?")[0] !== to)
       )
         index--;
@@ -203,10 +205,7 @@ export function useNavigation() {
   let returnVisit: Visit | undefined;
   for (let index = visit.trail.length - 1; index >= 0; index--) {
     const candidate = visit.trail[index];
-    if (
-      !candidate.url.startsWith("/read/") &&
-      !candidate.url.startsWith("/manga/title/")
-    ) {
+    if (!isReadingStep(candidate.url)) {
       returnVisit = candidate;
       break;
     }

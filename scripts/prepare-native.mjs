@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { transform } from "esbuild";
 import { cp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 const root = JSON.parse(await readFile("package.json", "utf8"));
@@ -35,7 +36,9 @@ const electron = JSON.parse(
 );
 pkg.build.electronVersion = electron.version;
 // Reuse npm's verified distribution, including in proxied/offline builds.
-pkg.build.electronDist = "../node_modules/electron/dist";
+if (existsSync("node_modules/electron/dist/version"))
+  pkg.build.electronDist = "../node_modules/electron/dist";
+else delete pkg.build.electronDist;
 await cp("vendor", "desktop/vendor", { recursive: true });
 pkg.overrides = { ...(pkg.overrides || {}), ip: "file:./vendor/ip-compat" };
 delete pkg.dependencies.webtorrent; // torrent transport is the bundled Go engine

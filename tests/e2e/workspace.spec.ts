@@ -5,7 +5,8 @@ async function nav(page: Page, label: string) {
     exact: true,
   });
   if (await trigger.isVisible()) await trigger.click();
-  await page.getByRole("button", { name: label, exact: true }).click();
+  const menu = page.getByRole("dialog", { name: "Primary navigation" });
+  await menu.getByRole("button", { name: label, exact: true }).click();
 }
 const signIn = async (context: any) =>
   context.addCookies([
@@ -18,7 +19,7 @@ async function importFile(page: any, file = "little-book.epub") {
     .setInputFiles("tests/fixtures/" + file);
   await expect(
     page.getByRole("button", {
-      name: "Continue " + file.replace(/\.[^.]+$/, ""),
+      name: (file.endsWith(".mp4") ? "Play " : "Read now ") + file.replace(/\.[^.]+$/, ""),
       exact: true,
     }),
   ).toBeVisible();
@@ -26,6 +27,10 @@ async function importFile(page: any, file = "little-book.epub") {
 async function resume(page: any, title: string) {
   await page
     .getByRole("button", { name: "Continue " + title, exact: true })
+    .or(page.getByRole("button", {
+      name: (title === "little-video" ? "Play " : "Read now ") + title,
+      exact: true,
+    }))
     .click();
 }
 test("collections, tags, bulk shelves and saved searches persist", async ({
@@ -51,7 +56,7 @@ test("collections, tags, bulk shelves and saved searches persist", async ({
     .selectOption({ label: "Cozy stories" });
   await expect(page.getByLabel("Filter collection")).toHaveValue("Cozy shelf");
   await expect(
-    page.getByRole("button", { name: "Continue little-book" }),
+    page.getByRole("button", { name: "Read now little-book" }),
   ).toBeVisible();
 });
 test("appearance presets, real home ordering and settings portability", async ({
@@ -282,7 +287,7 @@ test("signed-in sync merges devices and preserves private access", async ({
   await expect(p.getByText(/Workspace synced/)).toBeVisible();
   await p.goto("/library");
   await expect(
-    p.getByRole("button", { name: "Continue little-book" }).first(),
+    p.getByRole("button", { name: "Read now little-book" }).first(),
   ).toBeVisible();
   await other.close();
 });
@@ -753,6 +758,6 @@ test("large libraries keep a bounded grid and search beyond the visible page", a
   await page.getByLabel("Search library", { exact: true }).fill("Garden 09999");
   await expect(page.locator(".selectable-card")).toHaveCount(1);
   await expect(
-    page.getByRole("button", { name: "Continue Garden 09999", exact: true }),
+    page.getByRole("button", { name: "Find editions Garden 09999", exact: true }),
   ).toBeVisible();
 });

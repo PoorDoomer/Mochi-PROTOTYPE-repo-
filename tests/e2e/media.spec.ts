@@ -7,7 +7,8 @@ async function nav(page: any, label: string) {
     await page
       .getByRole("button", { name: "Open navigation", exact: true })
       .click();
-  await page.getByRole("button", { name: label, exact: true }).click();
+  const menu = page.getByRole("dialog", { name: "Primary navigation" });
+  await menu.getByRole("button", { name: label, exact: true }).click();
 }
 test("guest browses, saves a title, tracks progress, favorites, and keeps data after reload", async ({
   page,

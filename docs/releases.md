@@ -2,7 +2,7 @@
 
 GitHub begins with one initial snapshot commit; earlier development Git history is not imported. Tags point to release snapshots. Future updates should use reviewable commits, without force-rewriting public history.
 
-The [Android 4.0.1 prerelease](https://github.com/PoorDoomer/Mochi-PROTOTYPE-repo-/releases/tag/android-v4.0.1-test) provides a debug APK and its SHA-256 checksum. This version number applies to the Android package. Desktop and store distribution require separate builds, signing and verification.
+The [Android 4.0.2 prerelease](https://github.com/PoorDoomer/Mochi-PROTOTYPE-repo-/releases/tag/android-v4.0.2-test) provides a debug APK and its SHA-256 checksum. This version number applies to the Android package. Desktop and store distribution require separate builds, signing and verification.
 
 1. Update root/desktop versions and lockfiles, Android's monotonic `versionCode`/`versionName`, and iOS marketing version.
 2. Run type checks, unit/integration tests, build, deterministic E2E and the experience matrix. Test native packages and document unavailable gates.

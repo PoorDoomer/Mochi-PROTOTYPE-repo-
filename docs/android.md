@@ -1,6 +1,6 @@
 # Mochi on Android
 
-Open the [Android 4.0.1 test release](https://github.com/PoorDoomer/Mochi-PROTOTYPE-repo-/releases/tag/android-v4.0.1-test) in your Android browser and choose **Mochi-4.0.1-test.apk**. The build supports Android 7 or later on ARM64 and x86-64. It is **debug-signed**, exposes WebView debugging and has yet to be tested on a physical device. Use it for evaluation only.
+Open the [Android 4.0.2 test release](https://github.com/PoorDoomer/Mochi-PROTOTYPE-repo-/releases/tag/android-v4.0.2-test) in your Android browser and choose **Mochi-4.0.2-test.apk**. The build supports Android 7 or later on ARM64 and x86-64. It is **debug-signed**, exposes WebView debugging and has yet to be tested on a physical device. Use it for evaluation only.
 
 1. Compare the downloaded file's SHA-256 with the release checksum.
 2. Open the APK in Downloads. If prompted, allow installation from that browser or file manager for this install, then turn that permission back off.

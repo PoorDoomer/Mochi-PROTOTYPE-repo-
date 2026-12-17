@@ -2,9 +2,9 @@
 
 A cozy, open-source media library and reader for manga, manhwa, books, anime, films and research papers. Built with React, TypeScript, a small HTTP backend and SQLite/D1. MIT licensed.
 
-[**Download the Android test APK**](https://github.com/PoorDoomer/Mochi-PROTOTYPE-repo-/releases/tag/android-v4.0.1-test) · [Try the web app](https://mochi-media-garden.poordoomer.chatgpt.site) · [Source ZIP](https://github.com/PoorDoomer/Mochi-PROTOTYPE-repo-/archive/refs/heads/main.zip) · [User guide](docs/user-guide.md) · [Developer guide](CONTRIBUTING.md)
+[**Download the Android test APK**](https://github.com/PoorDoomer/Mochi-PROTOTYPE-repo-/releases/tag/android-v4.0.2-test) · [Try the web app](https://mochi-media-garden.poordoomer.chatgpt.site) · [Source ZIP](https://github.com/PoorDoomer/Mochi-PROTOTYPE-repo-/archive/refs/heads/main.zip) · [User guide](docs/user-guide.md) · [Developer guide](CONTRIBUTING.md)
 
-Android 4.0.1 is a debug-signed build for testing on Android 7+ (ARM64 or x86-64). Choose `Mochi-4.0.1-test.apk` on the release page. See the [installation guide](docs/android.md) before replacing an existing install. The hosted site and desktop builds may run earlier versions.
+Android 4.0.2 is a debug-signed build for testing on Android 7+ (ARM64 or x86-64). Choose `Mochi-4.0.2-test.apk` on the release page. See the [installation guide](docs/android.md) before replacing an existing install. The hosted site and desktop builds may run earlier versions.
 
 ![The Last Delivery, the illustrated home feature in Mochi](public/assets/mochi-journey.webp)
 
