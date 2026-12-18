@@ -1,3 +1,4 @@
+import { canWatchVideo } from "../core/nativeStreaming";
 import { useState, useEffect, useRef } from "react";
 import { Search, ArrowRight, Sparkles } from "lucide-react";
 import { DailyMix } from "./DailyMix";
@@ -370,7 +371,7 @@ export function Discover() {
                     }));
                   }}
                 >
-                  Open films · direct playback
+                  {canWatchVideo() ? "Open films · direct playback" : "Browse open films"}
                 </button>
               )}
           </div>

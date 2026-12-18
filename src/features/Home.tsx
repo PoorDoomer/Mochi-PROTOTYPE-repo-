@@ -1,3 +1,4 @@
+import { requiresNativePlayback } from "../core/nativeStreaming";
 import {
   ArrowRight,
   ChevronLeft,
@@ -110,7 +111,7 @@ function Picks() {
 export function Home() {
   const app = useApp();
   const reading = app.entries
-    .filter((e) => e.shelf === "In progress")
+    .filter((e) => e.shelf === "In progress" && !requiresNativePlayback(e.media))
     .sort((a, b) =>
       (b.updatedAt || b.lastOpenedAt || b.addedAt).localeCompare(
         a.updatedAt || a.lastOpenedAt || a.addedAt,
@@ -118,7 +119,7 @@ export function Home() {
     )
     .slice(0, 4);
   // Opening a title no longer saves it, so an unsaved trail continues here.
-  const recent = reading.length ? [] : app.history.slice(0, 4);
+  const recent = reading.length ? [] : app.history.filter((item) => !requiresNativePlayback(mediaFromHistory(item))).slice(0, 4);
   function shortcut(path: string, icon: number, title: string, detail: string) {
     return (
       <button className="postcard" onClick={() => app.navigate(path)}>

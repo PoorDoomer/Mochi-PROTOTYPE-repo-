@@ -1,3 +1,4 @@
+import { requiresNativePlayback } from "./nativeStreaming";
 import {
   createContext,
   useContext,
@@ -21,6 +22,8 @@ import {
   clearVisits,
   rateVisit,
   recordVisit,
+  updateVisit,
+  visitEntry,
   removeVisit,
   type HistoryItem,
 } from "./history";
@@ -45,6 +48,7 @@ interface State {
   toast: (m: string) => void;
   notice: string;
   add: (m: Media) => void;
+  importEntries: (batch: Pick<Entry, "media" | "progress" | "shelf">[]) => number;
   update: (
     id: string,
     p: Partial<Entry> | ((entry: Entry) => Partial<Entry>),
@@ -70,6 +74,7 @@ interface State {
   ) => void;
   replaceLibrary: (entries: Entry[]) => void;
   resume: (media: Media) => void;
+  openedEdition: (id: string) => Media | undefined;
     /** Visit history: every opened title, newest first. */
   history: HistoryItem[];
   /** Personal 1-5 stars. Updates history and, when saved, the entry. */
@@ -88,6 +93,9 @@ export const useApp = () => {
 export function Store({ children }: { children: React.ReactNode }) {
   const navigation = useNavigation();
   const { path, navigate, selected, setSelected } = navigation;
+  // Acquisition URLs are needed for the active reader, but can carry private
+  // catalog credentials. Keep the original edition only in this session.
+  const openedEditions = useRef(new Map<string, Media>());
   const [entries, setEntries] = useState<Entry[]>(storage.entries),
     [history, setHistory] = useState<HistoryItem[]>(storage.history),
     [prefs, changePrefs] = useState<Preferences>(storage.prefs),
@@ -261,17 +269,39 @@ export function Store({ children }: { children: React.ReactNode }) {
             {
               media: m,
               progress: visit?.progress ?? 0,
-              shelf: "Planned",
+              shelf: visit?.shelf ?? "Planned",
               favorite: false,
               addedAt: new Date().toISOString(),
               lastOpenedAt: visit?.lastOpenedAt,
               ...(visit?.rating ? { rating: visit.rating } : {}),
               ...(visit?.reader ? { reader: visit.reader } : {}),
               ...(visit?.position ? { position: visit.position } : {}),
+              ...(visit?.videoPositions ? { videoPositions: visit.videoPositions } : {}),
             },
           ],
     );
     notify("Added to your library ♡");
+  };
+  const importEntries: State["importEntries"] = (batch) => {
+    const incoming = new Map(batch.map((entry) => [entry.media.id, entry]));
+    if (!incoming.size) return 0;
+    const now = new Date().toISOString();
+    setEntries((current) => {
+      const next = new Map(current.map((entry) => [entry.media.id, entry]));
+      for (const [id, { media, progress, shelf }] of incoming) {
+        const previous = next.get(id);
+        const visit = history.find((item) => item.mediaId === id);
+        next.set(id, {
+          ...(previous ?? (visit ? visitEntry(visit) : { favorite: false, addedAt: now })),
+          media: previous?.media ?? media,
+          progress: Math.max(0, Math.min((previous?.media ?? media).total, progress)),
+          shelf,
+          updatedAt: now,
+        });
+      }
+      return [...next.values()];
+    });
+    return incoming.size;
   };
   const rate = (mediaId: string, rating: Rating | null) => {
     setHistory((v) => rateVisit(v, mediaId, rating));
@@ -288,14 +318,7 @@ export function Store({ children }: { children: React.ReactNode }) {
       setHistory((v) =>
         v.map((item) => {
           if (item.mediaId !== id) return item;
-          const next = { ...item };
-          const p = typeof patch === "function" ? {} : patch;
-          if (typeof p.progress === "number")
-            next.progress = Math.max(0, p.progress);
-          if (p.shelf) next.shelf = p.shelf;
-          if (p.reader) next.reader = p.reader;
-          if (p.position) next.position = p.position;
-          return next;
+          return updateVisit(item, typeof patch === "function" ? patch(visitEntry(item)) : patch);
         }),
       );
       return;
@@ -435,6 +458,7 @@ export function Store({ children }: { children: React.ReactNode }) {
             typeof p === "function" ? p(w) : { ...w, ...p },
           ),
         replaceLibrary: setEntries,
+        importEntries,
         history,
         rate,
         removeHistory: (mediaId) => setHistory((v) => removeVisit(v, mediaId)),
@@ -444,14 +468,34 @@ export function Store({ children }: { children: React.ReactNode }) {
           if (media) record(media);
           setSelected(media);
         },
+        openedEdition: (id) => openedEditions.current.get(id),
         resume: (media) => {
+          if (requiresNativePlayback(media)) {
+            if (!selected) {
+              record(media);
+              setSelected(media);
+            } else {
+              navigate("/guide?q=watch");
+            }
+            return;
+          }
           const entry = entries.find((e) => e.media.id === media.id);
           // Opening a title is a history visit, never an automatic save.
-          record(media);
+          const visit = history.find((item) => item.mediaId === media.id);
+          const destination = resumePath(media, entry ?? (visit && visitEntry(visit)));
+          if (!destination.startsWith("/read/manga/")) {
+            record(media);
+            if (destination.startsWith("/read/")) {
+              const opened = openedEditions.current;
+              opened.delete(media.id);
+              opened.set(media.id, media);
+              if (opened.size > 24) opened.delete(opened.keys().next().value!);
+            }
+          }
           if (entry)
             update(media.id, { lastOpenedAt: new Date().toISOString() });
           notify("");
-          navigate(resumePath(media, entry), { focusTitle: media.id });
+          navigate(destination, { focusTitle: media.id });
         },
       }}
     >

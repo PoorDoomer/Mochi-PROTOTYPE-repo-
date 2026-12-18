@@ -11,6 +11,7 @@ import {
   removeVisit,
   snapshotMedia,
   visitEntry,
+  updateVisit,
 } from "../src/core/history.ts";
 
 const media = (id, extra = {}) => ({
@@ -165,4 +166,32 @@ test("visits group by local day, newest first", () => {
   assert.equal(groups[0].label, "Today");
   assert.equal(groups[1].label, "Yesterday");
   assert.equal(groups[0].items[0].mediaId, "today");
+});
+
+test("private cover and acquisition URLs are scrubbed on write and reload", () => {
+  for (const url of [
+    "https://private.example/library/sentinel/book.epub",
+    "https://arxiv.org/pdf/1706.03762?token=sentinel",
+    "https://arxiv.org/pdf/1706.03762#sentinel",
+    "/api/opds/file?url=https%3A%2F%2Fexample.test%2Fsentinel.epub",
+  ]) {
+    const item = recordVisit([], media("a", { cover: url, textUrl: url }))[0];
+    assert.equal(item.media.cover, "");
+    assert.equal(item.media.textUrl, undefined);
+    assert.equal(JSON.stringify(normalizeHistory([{ ...item, media: { ...item.media, cover: url, textUrl: url } }])).includes("sentinel"), false);
+  }
+  assert.equal(snapshotMedia(media("a", { textUrl: "/assets/alice.txt" })).textUrl, "/assets/alice.txt");
+});
+
+test("unsaved episodes keep independent bounded checkpoints through reload and save", () => {
+  const title = media("imdb:tt42", { kind: "series" });
+  let [item] = recordVisit([], title);
+  let position = { seconds: 7, duration: 50 };
+  item = updateVisit(item, { videoPositions: { "imdb:tt42|tt42:1:1": position } });
+  item = updateVisit(item, { videoPositions: { ...visitEntry(item).videoPositions, "imdb:tt42|tt42:1:2": { seconds: 9, duration: 40 } } });
+  const entry = visitEntry(normalizeHistory(JSON.parse(JSON.stringify([item])))[0]);
+  assert.deepEqual(entry.videoPositions, {
+    "imdb:tt42|tt42:1:1": position,
+    "imdb:tt42|tt42:1:2": { seconds: 9, duration: 40 },
+  });
 });

@@ -1,3 +1,4 @@
+import { canWatchVideo } from "../core/nativeStreaming";
 import { useEffect, useMemo, useState } from "react";
 import { Shuffle, Sparkles, Search } from "lucide-react";
 import { useViewState, withParams } from "../core/navigation";
@@ -27,7 +28,9 @@ export function DailyMix() {
     new Date().toISOString().slice(0, 10),
   );
   const [seed, shuffle] = useViewState("mix-seed", 0);
-  const [mode, setMode] = useViewState("mix-mode", "all");
+  const [savedMode, setMode] = useViewState("mix-mode", "all");
+  const canWatch = canWatchVideo();
+  const mode = savedMode === "watch" && !canWatch ? "all" : savedMode;
   const [query, setQuery] = useViewState("mix-query", "");
   const [sources, setSources] = useViewState<Record<string, Section>>(
     "mix-sources",
@@ -212,7 +215,7 @@ export function DailyMix() {
         {[
           ["all", "Everything"],
           ["read", "Read now"],
-          ["watch", "Watch"],
+          ...(canWatch ? [["watch", "Watch"]] : []),
         ].map(([id, label]) => (
           <button
             key={id}

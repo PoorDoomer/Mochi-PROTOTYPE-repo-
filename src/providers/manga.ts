@@ -3,6 +3,7 @@ import { api } from "./index";
 import { apiOrigin } from "../core/platform";
 import {
   getFile,
+  fileKeys,
   saveFile,
   removeFile,
   removeFilesWithPrefix,
@@ -249,7 +250,21 @@ export interface DownloadedChapter {
   bytes: number;
   title: string;
   mediaId?: string;
+  mangaId?: string;
 }
+export async function savedChapters() {
+  const keys = (await fileKeys("manga:")).filter(
+    (key): key is string => typeof key === "string" && key.endsWith(":download"),
+  );
+  const chapters = await Promise.all(keys.map(async (key) => {
+    const match = /^manga:([^:]+):(.+):download$/.exec(key);
+    const saved = await cachedJson<DownloadedChapter>(key);
+    if (!match || !saved?.pages?.length) return null;
+    return { ...saved, key, source: match[1], chapter: match[2] };
+  }));
+  return chapters.flatMap((chapter) => chapter ? [chapter] : []);
+}
+
 export async function downloadChapter(
   source: string,
   chapter: string,
@@ -258,6 +273,7 @@ export async function downloadChapter(
   onProgress: (n: number) => void,
   signal: AbortSignal,
   mediaId: string,
+  mangaId?: string,
 ) {
   if (!pages.length) throw Error("This chapter has no downloadable pages.");
   if (pages.length > 300)
@@ -318,8 +334,10 @@ export async function downloadChapter(
     bytes,
     title,
     mediaId,
+    mangaId,
   } satisfies DownloadedChapter);
   await removeFile(k + ":pending");
+  window.dispatchEvent(new Event("mochi:chapter-downloads"));
 }
 export function readPosition(source: string, chapter: string) {
   try {

@@ -37,7 +37,6 @@ const killChild = (child) => {
   if (child.pid !== undefined) child.kill("SIGKILL");
 };
 
-
 const inputArgs = (input) => [
   "-rw_timeout",
   "15000000",
@@ -53,7 +52,7 @@ const noCache = {
   "X-Content-Type-Options": "nosniff",
 };
 
-function inspect(binary, args, signal) {
+function inspect(binary, args, signal, timeout = 25000) {
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(Error("Media preparation cancelled."));
     const child = spawn(binary, args, {
@@ -70,14 +69,16 @@ function inspect(binary, args, signal) {
     const timer = setTimeout(() => {
       failure = Error("Audio inspection timed out. Check the source or retry.");
       killChild(child);
-    }, 25000);
+    }, timeout);
     signal.addEventListener("abort", abort, { once: true });
     child.stdout.on("data", (chunk) => {
-      data += chunk;
-      if (data.length > 256 * 1024) {
-          failure = Error("Too many media tracks.");
-          killChild(child);
+      if (failure) return;
+      if (data.length + chunk.length > 256 * 1024) {
+        failure = Error("Media metadata exceeds the inspection limit.");
+        killChild(child);
+        return;
       }
+      data += chunk;
     });
     child.on("error", () => {
       failure = Error(
@@ -137,45 +138,74 @@ export function desktopMedia({ ffmpeg, ffprobe, resolveInput }) {
       stop();
       const current = generation;
       const controller = (operation = new AbortController());
+      const args = [
+        "-v",
+        "error",
+        ...inputArgs(input),
+        "-probesize",
+        "2097152",
+        "-analyzeduration",
+        "3000000",
+        "-i",
+        input.url,
+      ];
+      const deadline = performance.now() + 25000;
       const metadata =
         cached?.url === url
           ? cached.metadata
           : await inspect(
               ffprobe,
               [
-                "-v",
-                "error",
-                ...inputArgs(input),
-                "-probesize",
-                "2097152",
-                "-analyzeduration",
-                "3000000",
-                "-i",
-                input.url,
+                ...args,
                 "-show_entries",
-                "format=duration:stream=index,codec_type,codec_name,extradata:stream_tags=language,title",
-                "-show_data",
+                "format=duration:stream=index,codec_type,codec_name:stream_disposition=attached_pic:stream_tags=language,title",
                 "-of",
                 "json",
               ],
               controller.signal,
             );
       if (current !== generation) throw Error("Media preparation superseded.");
-      cached = { url, metadata };
       const duration = Number(metadata.format?.duration);
       if (!Number.isFinite(duration) || duration <= 0 || duration > 86400)
         throw Error("This media has no supported finite timeline.");
-      const video = metadata.streams?.find((t) => t.codec_type === "video");
+      const video = metadata.streams?.find(
+        (t) => t.codec_type === "video" && !t.disposition?.attached_pic,
+      );
       if (!video || !["h264", "hevc", "av1"].includes(video.codec_name))
         throw Error(
           "This video codec needs VLC or mpv. Audio conversion cannot change its video codec.",
         );
+      if (video.extradata === undefined) {
+        // FFprobe hex-dumps font attachments when show_data is applied to
+        // every stream. Only the selected picture stream needs that data.
+        const config = await inspect(
+          ffprobe,
+          [
+            ...args,
+            "-select_streams",
+            String(video.index),
+            "-show_entries",
+            "stream=index,extradata",
+            "-show_data",
+            "-of",
+            "json",
+          ],
+          controller.signal,
+          Math.max(1, deadline - performance.now()),
+        );
+        if (current !== generation)
+          throw Error("Media preparation superseded.");
+        video.extradata = config.streams?.find(
+          (stream) => stream.index === video.index,
+        )?.extradata;
+      }
       const codec = codecIdentity(video);
+      cached = { url, metadata };
       const audio = metadata.streams
         .filter((t) => t.codec_type === "audio")
         .map((t) => ({
           id: t.index,
-                      language: languageTag(t.tags?.language),
+          language: languageTag(t.tags?.language),
           name: t.tags?.title || "",
           codec: t.codec_name,
         }));
@@ -201,7 +231,7 @@ export function desktopMedia({ ffmpeg, ffprobe, resolveInput }) {
             "-i",
             input.url,
             "-select_streams",
-            "v:0",
+            String(video.index),
             "-show_packets",
             "-show_entries",
             "packet=pts_time,flags",
@@ -320,7 +350,7 @@ export function desktopMedia({ ffmpeg, ffprobe, resolveInput }) {
         },
       );
       let ready = false;
-              const kill = () => killChild(child);
+      const kill = () => killChild(child);
       job.controller.signal.addEventListener("abort", kill, { once: true });
       request.signal.addEventListener("abort", kill, { once: true });
       const timer = setTimeout(kill, 25000);

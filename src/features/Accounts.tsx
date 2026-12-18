@@ -66,13 +66,14 @@ export function Accounts() {
       ];
       if (!nodes.length)
         throw new Error("No anime or manga entries found in the MAL export.");
+      const batch: Parameters<typeof app.importEntries>[0] = [];
       for (const n of nodes) {
         const isAnime = n.tagName === "anime";
         const get = (tag: string) =>
           n.getElementsByTagName(tag)[0]?.textContent || "";
         const id = get(isAnime ? "series_animedb_id" : "series_mangadb_id"),
           title = get("series_title");
-        if (!id || !title) continue;
+        if (!/^\d+$/.test(id) || !title.trim()) continue;
         const total =
           Number(get(isAnime ? "series_episodes" : "series_chapters")) || 100;
         const media: Media = {
@@ -93,9 +94,9 @@ export function Accounts() {
             "/" +
             id,
         };
-        app.add(media);
         const status = get("my_status");
-        app.update(media.id, {
+        batch.push({
+          media,
           progress:
             Number(get(isAnime ? "my_watched_episodes" : "my_read_chapters")) ||
             0,
@@ -108,8 +109,9 @@ export function Accounts() {
                 : "Planned",
         });
       }
+      const count = app.importEntries(batch);
       storage.save("tracker.mal", { imported: new Date().toISOString() });
-      app.toast(nodes.length + " MAL entries imported ♡");
+      app.toast(count + " MAL entries imported. " + (nodes.length - batch.length) + " invalid rows skipped.");
     } catch (e) {
       app.toast((e as Error).message);
     }
@@ -123,7 +125,7 @@ export function Accounts() {
           "Choose a Goodreads library export CSV with a Title column.",
         );
       const index = (key: string) => header.indexOf(key);
-      let count = 0;
+      const batch: Parameters<typeof app.importEntries>[0] = [];
       for (const r of rows) {
         const title = r[index("Title")];
         if (!title) continue;
@@ -131,8 +133,10 @@ export function Accounts() {
           /[^0-9X]/g,
           "",
         );
-        const id = isbn ? "isbn:" + isbn : "goodreads:" + r[index("Book Id")];
-        app.add({
+        const bookId = r[index("Book Id")];
+        if (!isbn && !/^\d+$/.test(bookId || "")) continue;
+        const id = isbn ? "isbn:" + isbn : "goodreads:" + bookId;
+        const media: Media = {
           id,
           title,
           kind: "book",
@@ -147,8 +151,10 @@ export function Accounts() {
           total: Number(r[index("Number of Pages")]) || 100,
           unit: "pages",
           url: "https://www.goodreads.com/book/show/" + r[index("Book Id")],
-        });
-        app.update(id, {
+        };
+        batch.push({
+          media,
+          progress: r[index("Exclusive Shelf")] === "read" ? media.total : 0,
           shelf:
             r[index("Exclusive Shelf")] === "read"
               ? "Completed"
@@ -156,8 +162,8 @@ export function Accounts() {
                 ? "In progress"
                 : "Planned",
         });
-        count++;
       }
+      const count = app.importEntries(batch);
       storage.save("tracker.goodreads", { imported: new Date().toISOString() });
       app.toast(count + " books imported from Goodreads ♡");
     } catch (e) {
@@ -172,12 +178,13 @@ export function Accounts() {
         method: "POST",
         body: JSON.stringify({ username }),
       });
-      let count = 0;
+      const batch: Parameters<typeof app.importEntries>[0] = [];
       for (const list of d.lists || [])
         for (const e of list.entries) {
-          const m = e.media;
+          const m = e?.media;
+          if (!Number.isSafeInteger(m?.id) || !m.title) continue;
           const id = m.idMal ? "mal:anime:" + m.idMal : "anilist:" + m.id;
-          app.add({
+          const media: Media = {
             id,
             title: m.title.english || m.title.romaji,
             kind: "anime",
@@ -190,9 +197,10 @@ export function Accounts() {
             total: m.episodes || 100,
             unit: "episodes",
             url: "https://anilist.co/anime/" + m.id,
-          });
-          app.update(id, {
-            progress: e.progress,
+          };
+          batch.push({
+            media,
+            progress: Number.isFinite(e.progress) ? e.progress : 0,
             shelf:
               e.status === "COMPLETED"
                 ? "Completed"
@@ -202,8 +210,8 @@ export function Accounts() {
                     ? "On hold"
                     : "Planned",
           });
-          count++;
         }
+      const count = app.importEntries(batch);
       storage.save("tracker.anilist", {
         username,
         imported: new Date().toISOString(),

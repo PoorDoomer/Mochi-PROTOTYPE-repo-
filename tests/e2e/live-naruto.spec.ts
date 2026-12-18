@@ -32,6 +32,8 @@ test.describe("live streaming for the bundled Naruto Shippuden entry", () => {
     await page
       .getByRole("button", { name: "Watch in Mochi app", exact: true })
       .click();
+    await expect(page.getByLabel("Search user guide")).toHaveValue("watch");
+    await page.goto("/read/mal%3Aanime%3A1735");
     await expect(
       page.getByRole("region", { name: "Watch in the Mochi apps" }),
     ).toBeVisible();

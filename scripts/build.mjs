@@ -3,8 +3,16 @@ import { build } from "esbuild";
 import { readFile, readdir, mkdir, writeFile, cp, rm } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 await rm("dist", { recursive: true, force: true });
 await import("./prepare-docs.mjs");
+const pkg = JSON.parse(await readFile("package.json", "utf8"));
+let revision = "source";
+try {
+  revision = execFileSync("git", ["rev-parse", "--short=12", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+} catch {}
+process.env.VITE_MOCHI_VERSION = pkg.version;
+process.env.VITE_MOCHI_REVISION = revision;
 await viteBuild();
 const csp =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' blob: https:; media-src 'self' blob: https:; frame-src 'self' blob: https:; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'";

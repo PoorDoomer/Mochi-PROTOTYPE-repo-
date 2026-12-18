@@ -19,12 +19,13 @@ for (const name of ["media-identity", "portable", "workspace"]) {
   });
   await writeFile("desktop/" + file + ".mjs", code);
 }
-for (const module of ["discussions", "enhanced"]) {
+await cp("shared/open-films.json", "desktop/shared/open-films.json");
+for (const module of ["discussions", "enhanced", "local/backup"]) {
   const path = "desktop/server/" + module + ".mjs";
   const code = await readFile(path, "utf8");
   await writeFile(
     path,
-    code.replace(/(from "\.\.\/shared\/[\w-]+)\.ts"/g, '$1.mjs"'),
+    code.replace(/(from "(?:\.\.\/)+shared\/[\w-]+)\.ts"/g, '$1.mjs"'),
   );
 }
 await cp("drizzle", "desktop/drizzle", { recursive: true });

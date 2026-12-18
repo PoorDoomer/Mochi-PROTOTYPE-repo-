@@ -22,6 +22,7 @@ export function useDesktopMedia(
     new URL(source, location.href).pathname === "/api/native-torrent/stream";
   const [info, setInfo] = useState<DesktopMediaInfo | null>(null);
   const [loading, setLoading] = useState(enabled);
+  const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState("");
   const request = useRef(0);
   const ready = useRef(!enabled);
@@ -36,6 +37,7 @@ export function useDesktopMedia(
       return;
     pending.current = { seconds, audioId };
     const version = ++request.current;
+    const started = performance.now();
     target.current = seconds;
     ready.current = false;
     setLoading(true);
@@ -57,6 +59,7 @@ export function useDesktopMedia(
     } finally {
       if (version === request.current) {
         pending.current = null;
+        setElapsed(Math.round(performance.now() - started));
         setLoading(false);
       }
     }
@@ -82,6 +85,7 @@ export function useDesktopMedia(
     info,
     loading,
     error,
+    elapsed,
     ready,
     source: enabled ? (!loading && !error ? info?.url || "" : "") : source,
     requestedTime: target.current,

@@ -1,3 +1,4 @@
+import { copyPlaybackReport, playbackFailureCode } from "../core/playbackReport";
 import { useEffect, useRef, useState } from "react";
 import {
   Play,
@@ -619,6 +620,44 @@ export function VideoPlayer({
                     : "Preparing playback…"}
           </div>
         )}
+      {native.error && (
+        <div className="player-error" role="alert">
+          <p>{native.error}</p>
+          <button className="button" onClick={() => void copyPlaybackReport({
+            stage: "media-inspection",
+            code: playbackFailureCode(native.error, "media-inspection"),
+            elapsed: native.elapsed,
+          }).catch(() => app.toast("Could not copy the playback report."))}>Copy playback report</button>
+          <button className="button" onClick={() => void native.retry()}>
+            <RefreshCw size={14} /> Retry playback
+          </button>
+          <button
+            className="button"
+            onClick={(e) => openPanel("settings", e.currentTarget)}
+          >
+            Choose another player
+          </button>
+        </div>
+      )}
+      {!native.error && playback.phase === "error" && (
+        <div className="player-error" role="alert">
+          <p>{playback.message}</p>
+          <button
+            className="button"
+            onClick={() => {
+              setExternalError("");
+              if (native.enabled) {
+                continuePlaying.current = playing;
+                void native.prepare(
+                  lastPosition.current?.seconds ?? native.requestedTime,
+                );
+              } else setRetryVersion((v) => v + 1);
+            }}
+          >
+            <RefreshCw size={14} /> Retry playback
+          </button>
+        </div>
+      )}
       </div>
       <div className="player-controls">
         {player !== "native" && (
@@ -854,39 +893,6 @@ export function VideoPlayer({
           diagnostics={diagnostics}
           setDiagnostics={setDiagnostics}
         />
-      )}
-      {native.error && (
-        <div className="player-error" role="alert">
-          <p>{native.error}</p>
-          <button className="button" onClick={() => void native.retry()}>
-            <RefreshCw size={14} /> Retry playback
-          </button>
-          <button
-            className="button"
-            onClick={(e) => openPanel("settings", e.currentTarget)}
-          >
-            Choose another player
-          </button>
-        </div>
-      )}
-      {playback.phase === "error" && (
-        <div className="player-error" role="alert">
-          <p>{playback.message}</p>
-          <button
-            className="button"
-            onClick={() => {
-              setExternalError("");
-              if (native.enabled) {
-                continuePlaying.current = playing;
-                void native.prepare(
-                  lastPosition.current?.seconds ?? native.requestedTime,
-                );
-              } else setRetryVersion((v) => v + 1);
-            }}
-          >
-            <RefreshCw size={14} /> Retry playback
-          </button>
-        </div>
       )}
       {diagnostics && (
         <section

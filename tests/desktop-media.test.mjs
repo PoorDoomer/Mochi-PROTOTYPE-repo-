@@ -1,12 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { readFile } from "node:fs/promises";
-import { spawn } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { spawn, execFileSync } from "node:child_process";
 import { desktopMedia } from "../server/native/media.mjs";
 
-async function sourceServer() {
-  const bytes = await readFile("tests/fixtures/player-generated/audio-ac3.mkv");
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+const mediaFixture = "tests/fixtures/player-generated/audio-ac3.mkv";
+
+async function sourceServer(bytes = null) {
+  bytes ??= await readFile(mediaFixture);
   const server = http.createServer((req, res) => {
     const r = /bytes=(\d+)-(\d*)/.exec(req.headers.range || "");
     const start = r ? Number(r[1]) : 0,
@@ -208,5 +212,52 @@ test("source codec descriptors preserve actual AVC/HEVC/AV1 profiles and reject 
   assert.throws(
     () => codecIdentity({ codec_name: "h264", extradata: "" }),
     /configuration/,
+  );
+});
+
+test("desktop inspects MKV audio and video without dumping a large font attachment", async (t) => {
+  try {
+    await readFile(mediaFixture);
+  } catch {
+    t.skip("Generate original player fixtures first.");
+    return;
+  }
+  const dir = await mkdtemp(join(tmpdir(), "mochi-media-font-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const font = join(dir, "fixture.ttf");
+  // FFprobe only inspects attachment bytes. An opaque dummy blob is enough.
+  await writeFile(font, Buffer.alloc(220000, 1));
+  const file = join(dir, "attached.mkv");
+  execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-i",
+    mediaFixture,
+    "-map",
+    "0",
+    "-c",
+    "copy",
+    "-attach",
+    font,
+    "-metadata:s:t",
+    "mimetype=application/x-truetype-font",
+    file,
+  ]);
+  const server = await sourceServer(await readFile(file));
+  t.after(() => server.close());
+  const desktop = desktopMedia({
+    ffmpeg: "ffmpeg",
+    ffprobe: "ffprobe",
+    resolveInput: () => ({
+      url: server.url,
+      headers: "x-mochi-native-token: test\r\n",
+    }),
+  });
+  t.after(() => desktop.stop());
+  const info = await desktop.prepare({ url: "fixture" });
+  assert.equal(info.videoCodec, "h264");
+  assert.deepEqual(
+    info.audio.map((track) => track.language),
+    ["eng", "fra"],
   );
 });

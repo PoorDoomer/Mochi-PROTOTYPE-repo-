@@ -1,3 +1,4 @@
+import { mockDesktopCapability } from "./native-fixture";
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
@@ -329,6 +330,7 @@ test("EPUB and research comments use whole-work identity, and OPDS source setup 
 test("selected episode drives stream IDs, shares the correct episode room and survives refresh", async ({
   page,
 }) => {
+  await mockDesktopCapability(page);
   await page.addInitScript(() => {
     localStorage.setItem(
       "mochi.library",

@@ -1,3 +1,4 @@
+import { requiresNativePlayback } from "../core/nativeStreaming";
 import { useRef, useState } from "react";
 import {
   Plus,
@@ -321,7 +322,7 @@ export function Library({ offline = false }: { offline?: boolean }) {
                   }
                 />
                 <button className="button" onClick={() => app.resume(e.media)}>
-                  Continue
+                  {requiresNativePlayback(e.media) ? "View details" : "Continue"}
                 </button>
                 <button
                   className="list-cover"

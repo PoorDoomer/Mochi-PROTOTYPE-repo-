@@ -19,7 +19,7 @@ import { MediaComments } from "../components/MediaComments";
 import { catalog } from "../core/catalog";
 import { Cover, kindLabels } from "../components/ui";
 import { EntryActions } from "../components/EntryActions";
-import { canWatchVideo } from "../core/nativeStreaming";
+import { canWatchVideo, requiresNativePlayback } from "../core/nativeStreaming";
 export function Details({
   media,
   onClose,
@@ -110,7 +110,8 @@ export function Details({
             <button
               className="button primary"
               onClick={() => {
-                app.resume(media);
+                if (requiresNativePlayback(media)) app.navigate("/guide?q=watch");
+                else app.resume(media);
               }}
             >
               {["anime", "movie", "series"].includes(media.kind) ? (
@@ -133,7 +134,7 @@ export function Details({
               media={media}
               onSave={app.add}
               onRate={app.rate}
-              onContinue={app.resume}
+              onContinue={requiresNativePlayback(media) ? undefined : app.resume}
             />
             {entry && (
               <button

@@ -1,3 +1,4 @@
+import type { Media } from "./types";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 
 type TorrentSession = {
@@ -23,6 +24,7 @@ const mobile = {
     plugin.playTorrent(options),
 };
 export function nativeTorrentBridge() {
+  if (typeof window === "undefined") return undefined;
   if (window.mochiDesktop?.streamTorrent) return window.mochiDesktop;
   if (
     Capacitor.isNativePlatform() &&
@@ -34,3 +36,9 @@ export function nativeTorrentBridge() {
 export function canWatchVideo(): boolean {
   return !!nativeTorrentBridge();
 }
+
+export const isRemoteVideo = (media: Media) =>
+  !media.localFile && ["movie", "series", "anime"].includes(media.kind);
+
+export const requiresNativePlayback = (media: Media) =>
+  isRemoteVideo(media) && !canWatchVideo();

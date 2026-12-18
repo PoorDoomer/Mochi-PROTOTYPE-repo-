@@ -1,3 +1,4 @@
+import { mockDesktopCapability } from "./native-fixture";
 import { test, expect, type Page } from "@playwright/test";
 async function nav(page: Page, label: string) {
   const trigger = page.getByRole("button", {
@@ -612,6 +613,7 @@ test("HLS audio selection and real subtitle cues respond without cumulative drif
   page,
 }) => {
   const fs = await import("node:fs/promises");
+  await mockDesktopCapability(page);
   await page.addInitScript(() => {
     localStorage.setItem("mochi.bundled.v2", "1");
     localStorage.setItem(

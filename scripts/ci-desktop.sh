@@ -22,6 +22,7 @@ cp native/stream/{THIRD-PARTY-LICENSE.txt,UPSTREAM.md} "$native/"
 npm run stream:build
 node scripts/prepare-native.mjs
 npm --prefix desktop ci --omit=dev --ignore-scripts
+node --no-experimental-strip-types -e 'Promise.all([import("./desktop/server/local/index.mjs"), import("./desktop/server/local/backup.mjs")])'
 if [[ "$platform" == win ]]; then
   # electron-builder must fetch the verified Windows runtime on a cross build.
   node -e "let p=require('./desktop/package.json');delete p.build.electronDist;require('fs').writeFileSync('desktop/package.json',JSON.stringify(p))"

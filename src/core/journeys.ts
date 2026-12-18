@@ -1,7 +1,9 @@
+import { requiresNativePlayback } from "./nativeStreaming.ts";
 import type { Media, Entry } from "./types";
 import { resumePath } from "./workspace.ts";
 
 export function actionLabel(media: Media, entry?: Entry) {
+  if (requiresNativePlayback(media)) return "View details";
   const path = resumePath(media, entry);
   if (path.startsWith("/search")) return "Find editions";
   if (path.startsWith("/manga/search")) return "Find chapters";

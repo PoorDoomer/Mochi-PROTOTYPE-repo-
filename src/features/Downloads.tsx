@@ -10,8 +10,10 @@ import {
   getFile,
   removeFile,
   removeAssociatedDownloads,
+  removeFilesWithPrefix,
 } from "../core/storage";
 import { useApp } from "../core/Store";
+import { chapterPath, savedChapters } from "../providers/manga";
 import { Library } from "./Library";
 export function Downloads() {
   const app = useApp(),
@@ -23,6 +25,27 @@ export function Downloads() {
     tasks: typeof tasks;
     issues: Map<string, string>;
   }>();
+  const [chapters, setChapters] = useState<Awaited<ReturnType<typeof savedChapters>>>([]);
+  const [chapterError, setChapterError] = useState(false);
+  const [chapterBusy, setChapterBusy] = useState("");
+  const [inventoryRevision, refreshInventory] = useState(0);
+  useEffect(() => {
+    let active = true;
+    savedChapters().then((items) => {
+      if (active) {
+        setChapters(items);
+        setChapterError(false);
+      }
+    }, () => {
+      if (active) setChapterError(true);
+    });
+    return () => { active = false; };
+  }, [tasks, inventoryRevision]);
+  useEffect(() => {
+    const refresh = () => refreshInventory((revision) => revision + 1);
+    window.addEventListener("mochi:chapter-downloads", refresh);
+    return () => window.removeEventListener("mochi:chapter-downloads", refresh);
+  }, []);
   const complete = tasks.filter((t) => t.status === "complete");
   const check = async () => {
     setChecking(true);
@@ -161,6 +184,45 @@ export function Downloads() {
             ))
           )}
         </div>
+        <h3>Saved chapters</h3>
+        {chapterError && <p role="alert">Could not read the saved chapter list. Reopen Downloads to retry.</p>}
+        {chapters.map((item) => {
+          const media = app.entries.find((entry) => entry.media.id === item.mediaId)?.media ??
+            app.history.find((visit) => visit.mediaId === item.mediaId)?.media;
+          const mangaId = item.mangaId ?? media?.sourceId;
+          return (
+            <div className="setting-row" key={item.key}>
+              <span>{item.title} · {item.pages.length} pages</span>
+              {mangaId && <button className="button primary" onClick={() =>
+                app.navigate(chapterPath(item.source, mangaId, item.chapter))
+              }>Open {item.title}</button>}
+              {!mangaId && <small>Open the original edition to recover this chapter link.</small>}
+              <button
+                className="button danger"
+                disabled={!!chapterBusy || tasks.some((task) =>
+                  task.source === item.source && task.chapter === item.chapter &&
+                  ["running", "queued"].includes(task.status))}
+                onClick={async () => {
+                  setChapterBusy(item.key);
+                  try {
+                    await removeFile(item.key);
+                    await removeFilesWithPrefix(item.key + ":");
+                    changeTask(item.source + ":" + item.chapter, "remove");
+                    refreshInventory((revision) => revision + 1);
+                    if (item.mediaId && !chapters.some((other) =>
+                      other.key !== item.key && other.mediaId === item.mediaId
+                    )) app.update(item.mediaId, { offline: false });
+                    app.toast("Saved chapter removed.");
+                  } catch {
+                    app.toast("Could not finish removing the chapter. Retry from Downloads.");
+                  } finally {
+                    setChapterBusy("");
+                  }
+                }}
+              >Delete chapter</button>
+            </div>
+          );
+        })}
         <details>
           <summary>Manage downloaded files</summary>
           {app.entries
@@ -174,6 +236,7 @@ export function Downloads() {
                     cancelMediaDownloads(e.media.id);
                     await removeFile(e.media.id);
                     await removeAssociatedDownloads(e.media.id);
+                    refreshInventory((revision) => revision + 1);
                     app.update(e.media.id, { offline: false });
                     app.toast("Download removed. Your library entry is kept.");
                   }}

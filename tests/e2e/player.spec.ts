@@ -1,3 +1,4 @@
+import { mockDesktopCapability } from "./native-fixture";
 import { test, expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -7,6 +8,7 @@ const origin = "https://player.mochi.test";
 const id = "imdb:tt0000001";
 const generated = path.resolve("tests/fixtures/player-generated");
 async function fixture(page: Page, protocol = "direct", series = false) {
+  await mockDesktopCapability(page);
   await page.addInitScript(
     ({ id, origin, series }) => {
       if (localStorage.getItem("qa.player")) return;

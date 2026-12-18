@@ -183,6 +183,7 @@ async function pump() {
         (n) => progress(n, d.pages.length),
         signal,
         task.media.id,
+        task.media.sourceId,
       );
     } else {
       if (!task.media.textUrl)

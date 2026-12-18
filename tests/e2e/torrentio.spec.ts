@@ -135,6 +135,8 @@ test("plain web shows the Watch in the Mochi apps notice without stream requests
   });
   await expect(action).toBeVisible();
   await action.click();
+  await expect(page.getByLabel("Search user guide")).toHaveValue("watch");
+  await page.goto("/read/imdb%3Att1254207");
   const notice = page.getByRole("region", { name: "Watch in the Mochi apps" });
   await expect(notice).toBeVisible();
   await expect(notice).toContainText("Mochi’s web app is the reader");
@@ -151,7 +153,7 @@ test("plain web shows the Watch in the Mochi apps notice without stream requests
   await expect(page).toHaveURL(/\/guide$/);
   await page.goto(original);
   await expect(notice).toBeVisible();
-  await notice
+  await page
     .getByRole("button", { name: "Back to library", exact: true })
     .click();
   await expect(page).toHaveURL(/\/library$/);
@@ -175,6 +177,8 @@ test("bundled Naruto shows the web reader notice and never asks for streams", as
   await page
     .getByRole("button", { name: "Watch in Mochi app", exact: true })
     .click();
+  await expect(page.getByLabel("Search user guide")).toHaveValue("watch");
+  await page.goto("/read/mal%3Aanime%3A1735");
   await expect(
     page.getByRole("region", { name: "Watch in the Mochi apps" }),
   ).toBeVisible();

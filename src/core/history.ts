@@ -45,12 +45,112 @@ export interface HistoryItem {
   shelf?: Shelf;
   reader?: Entry["reader"];
   position?: Entry["position"];
+  videoPositions?: Entry["videoPositions"];
 }
 
 const clip = (value: unknown, max: number, fallback = "") =>
   typeof value === "string" ? value.slice(0, max) : fallback;
 const optional = (value: unknown, max: number) =>
   typeof value === "string" && value ? value.slice(0, max) : undefined;
+
+// Only known public asset routes belong in portable history. Addon URLs can
+// carry credentials in any part of the URL, including an opaque path segment.
+function publicAsset(value: unknown, kind: "cover" | "text"): string {
+  if (typeof value !== "string" || value.length > 1000) return "";
+  if (/^\/assets\/[a-z0-9_-]+\.(?:png|webp|jpg|jpeg|svg|txt)$/i.test(value))
+    return value;
+  let url: URL;
+  try {
+    url = new URL(value, "https://history.invalid");
+  } catch {
+    return "";
+  }
+  if (url.protocol !== "https:" || url.username || url.password || url.hash)
+    return "";
+  const { hostname, pathname, search } = url;
+  if (
+    kind === "cover" &&
+    !search &&
+    ((hostname === "covers.openlibrary.org" &&
+      /^\/b\/(?:isbn|id)\/[0-9X]+-[SML]\.jpg$/i.test(pathname)) ||
+      (hostname === "archive.org" &&
+        /^\/services\/img\/[\w.-]+$/.test(pathname)))
+  )
+    return value;
+  if (kind !== "text") return "";
+  if (
+    hostname === "arxiv.org" &&
+    !search &&
+    /^\/pdf\/\d{4}\.\d{4,5}(?:v\d+)?(?:\.pdf)?$/.test(pathname)
+  )
+    return value;
+  const params = url.searchParams;
+  if (pathname === "/api/books/file" && [...params].length === 2) {
+    const source = params.get("source"),
+      id = params.get("id");
+    if (
+      id &&
+      ((source === "standardebooks" && /^[\w-]+(?:\/[\w-]+){1,2}$/.test(id)) ||
+        (source === "archive" && /^[\w.-]+$/.test(id)))
+    )
+      return pathname + "?" + new URLSearchParams({ source, id });
+  }
+  if (pathname === "/api/papers/fulltext" && /^\?id=PMC\d+$/.test(search))
+    return pathname + search;
+  if (pathname === "/api/opds/file" && [...params].length === 1) {
+    const target = params.get("url");
+    if (
+      target &&
+      (/^https:\/\/www\.gutenberg\.org\/cache\/epub\/\d+\/pg\d+\.txt$/.test(
+        target,
+      ) ||
+        /^https:\/\/arxiv\.org\/pdf\/\d{4}\.\d{4,5}(?:v\d+)?(?:\.pdf)?$/.test(
+          target,
+        ))
+    )
+      return pathname + "?" + new URLSearchParams({ url: target });
+  }
+  return "";
+}
+
+export function updateVisit(
+  item: HistoryItem,
+  patch: Partial<Entry>,
+): HistoryItem {
+  const next = { ...item };
+  if (typeof patch.progress === "number" && Number.isFinite(patch.progress))
+    next.progress = Math.max(0, patch.progress);
+  if (patch.shelf) next.shelf = patch.shelf;
+  if (patch.reader) next.reader = patch.reader;
+  if (patch.position) next.position = patch.position;
+  if (patch.videoPositions)
+    next.videoPositions = videoCheckpoints(patch.videoPositions, item.mediaId);
+  return next;
+}
+
+function videoCheckpoints(
+  value: unknown,
+  mediaId: string,
+): Entry["videoPositions"] {
+  if (!value || typeof value !== "object") return;
+  const pairs = Object.entries(value)
+    .filter(
+      ([key, position]) =>
+        key.startsWith(mediaId + "|") &&
+        /^(work|[\w:-]{1,180})$/.test(key.slice(mediaId.length + 1)) &&
+        Number.isFinite(position?.seconds) &&
+        position.seconds >= 0 &&
+        Number.isFinite(position?.duration) &&
+        position.duration > 0,
+    )
+    .slice(-200);
+  return Object.fromEntries(
+    pairs.map(([key, { seconds, duration }]) => [
+      key,
+      { seconds: Math.min(seconds, duration), duration },
+    ]),
+  );
+}
 
 /** Snapshot of a title with hard bounds; unknown/credential fields never copy. */
 export function snapshotMedia(media: Media): HistoryMedia {
@@ -59,7 +159,7 @@ export function snapshotMedia(media: Media): HistoryMedia {
     title: clip(media.title, 200),
     kind: media.kind,
     creator: clip(media.creator, 200),
-    cover: clip(media.cover, 1000),
+    cover: publicAsset(media.cover, "cover"),
     year: Number.isFinite(media.year) ? media.year : 0,
     source: clip(media.source, 200),
     total: Number.isFinite(media.total) && media.total > 0 ? media.total : 1,
@@ -82,7 +182,7 @@ export function snapshotMedia(media: Media): HistoryMedia {
   if (mangaSource) snapshot.mangaSource = mangaSource;
   const addonId = optional(media.addonId, 200);
   if (addonId) snapshot.addonId = addonId;
-  const textUrl = optional(media.textUrl, 1000);
+  const textUrl = publicAsset(media.textUrl, "text");
   if (textUrl) snapshot.textUrl = textUrl;
   const fileType = optional(media.fileType, 12);
   if (fileType) snapshot.fileType = fileType;
@@ -125,6 +225,7 @@ export function visitEntry(item: HistoryItem): Entry {
     lastOpenedAt: item.lastOpenedAt,
     ...(item.reader ? { reader: item.reader } : {}),
     ...(item.position ? { position: item.position } : {}),
+    ...(item.videoPositions ? { videoPositions: item.videoPositions } : {}),
     ...(item.rating ? { rating: item.rating } : {}),
   };
 }
@@ -139,7 +240,7 @@ export function recordVisit(
   entry?: Entry,
   now = new Date().toISOString(),
 ): HistoryItem[] {
-  if (!media?.id) return items;
+  if (!media?.id || /(?:https?:|%3a%2f%2f)/i.test(media.id)) return items;
   const existing = items.find((item) => item.mediaId === media.id);
   const next: HistoryItem = {
     mediaId: media.id,
@@ -158,12 +259,19 @@ export function recordVisit(
   if (reader) next.reader = reader;
   const position = entry?.position ?? existing?.position;
   if (position) next.position = position;
+  next.videoPositions = videoCheckpoints(
+    entry?.videoPositions ?? existing?.videoPositions,
+    media.id,
+  );
   return [next, ...items.filter((item) => item.mediaId !== media.id)]
     .sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt))
     .slice(0, HISTORY_LIMIT);
 }
 
-export function removeVisit(items: HistoryItem[], mediaId: string): HistoryItem[] {
+export function removeVisit(
+  items: HistoryItem[],
+  mediaId: string,
+): HistoryItem[] {
   return items.filter((item) => item.mediaId !== mediaId);
 }
 
@@ -199,6 +307,7 @@ export function normalizeHistory(raw: unknown): HistoryItem[] {
       typeof media.id !== "string" ||
       !media.id ||
       media.id.length > 500 ||
+      /(?:https?:|%3a%2f%2f)/i.test(media.id) ||
       typeof media.title !== "string" ||
       !media.title ||
       typeof media.kind !== "string" ||
@@ -239,6 +348,7 @@ export function normalizeHistory(raw: unknown): HistoryItem[] {
     }
     if (record.position && typeof record.position === "object")
       item.position = record.position as Entry["position"];
+    item.videoPositions = videoCheckpoints(record.videoPositions, media.id);
     items.push(item);
   }
   return items

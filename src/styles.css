@@ -5163,3 +5163,21 @@ html[data-theme="midnight"] .intro-banner.mint h2 {
   width: 52px;
   height: 48px;
 }
+
+.mochi-player .player-stage .player-error {
+  position: absolute;
+  z-index: 6;
+  inset: 12px 12px auto;
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  margin: 0;
+  color: #fff8fc;
+  background: #302537;
+  border: 1px solid var(--player-line);
+  border-radius: 12px;
+}
+.stream-recovery {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}

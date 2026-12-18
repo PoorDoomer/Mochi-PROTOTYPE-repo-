@@ -1,3 +1,4 @@
+import { requiresNativePlayback } from "../core/nativeStreaming";
 import { useState } from "react";
 import {
   Bookmark,
@@ -34,6 +35,7 @@ function HistoryRow({
   const app = useApp();
   const media = mediaFromHistory(item);
   const entry = app.entries.find((e) => e.media.id === item.mediaId);
+  const resumeLabel = requiresNativePlayback(media) ? "View details" : "Continue";
   const rating = entry?.rating ?? item.rating;
   const title = item.media.title;
   return (
@@ -72,11 +74,11 @@ function HistoryRow({
       </div>
       <button
         className="button primary"
-        aria-label={"Continue " + title}
+        aria-label={resumeLabel + " " + title}
         onClick={() => app.resume(media)}
       >
         <Play size={15} />
-        Continue
+        {resumeLabel}
       </button>
       {entry ? (
         <span className="pill" aria-label={title + " is in your library"}>

@@ -1,3 +1,4 @@
+import { buildInfo } from "../core/playbackReport";
 import { useState } from "react";
 import {
   BookOpen,
@@ -122,7 +123,7 @@ const topics = [
 ];
 export function Guide() {
   const app = useApp(),
-    [query, setQuery] = useState("");
+    [query, setQuery] = useState(() => new URLSearchParams(app.search).get("q") || "");
   return (
     <>
       <div className="intro-banner">
@@ -130,6 +131,7 @@ export function Guide() {
           <span className="eyebrow">A LITTLE HELP, A LOT OF WORLDS</span>
           <h2>Settle in. We’ll show you around.</h2>
           <p>Your guide to a cozy, personal and open media home.</p>
+          <p className="muted">Mochi {buildInfo.version} · {buildInfo.revision}</p>
         </div>
         <BookOpen size={54} strokeWidth={1} />
       </div>

@@ -68,7 +68,7 @@ const file = "ios/App/CapApp-SPM/Package.swift";
 let manifest = await readFile(file, "utf8");
 if (!manifest.includes('name: "MochiStreamCore"')) {
   manifest = manifest.replace(
-    "    targets: [",
+    /^    targets: \[/m,
     '    targets: [\n        .binaryTarget(name: "MochiStreamCore", path: "MochiStreamCore.xcframework"),',
   );
   manifest = manifest.replace(

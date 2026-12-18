@@ -417,7 +417,6 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
     }
   };
   function openChapter(c: Chapter) {
-    if (media) app.visit(media);
     app.toast("");
     void cacheJson(windowKey(source, id, language), {
       chapters,

@@ -17,6 +17,20 @@ buildscript {
 
 apply from: "variables.gradle"
 
+// Align the legacy JDK extensions in Capacitor's generated modules as well
+// as the app. The generated Cordova module has its own instrumentation graph.
+subprojects {
+    configurations.configureEach {
+        resolutionStrategy.eachDependency { dependency ->
+            if (dependency.requested.group == 'org.jetbrains.kotlin' &&
+                dependency.requested.name in ['kotlin-stdlib', 'kotlin-stdlib-jdk7', 'kotlin-stdlib-jdk8']) {
+                dependency.useVersion('1.9.24')
+                dependency.because('Use one Kotlin standard library across app and test modules')
+            }
+        }
+    }
+}
+
 allprojects {
     repositories {
         google()

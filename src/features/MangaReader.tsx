@@ -329,10 +329,14 @@ export function MangaReader({
     if (loading || !pages.length) return;
     savePosition(source, chapter, page);
   }, [page, source, chapter, pages.length, loading]);
-  // Deep links record a history visit, never an automatic library save.
+  const openedChapter = useRef("");
+  // Record once after a playable chapter loads, including a direct link.
   useEffect(() => {
-    if (!loading && pages.length && media) app.visit(media);
-  }, [loading, pages.length, media?.id]);
+    const visitKey = chapterKey(source, chapter);
+    if (loading || !pages.length || !media || openedChapter.current === visitKey) return;
+    openedChapter.current = visitKey;
+    app.visit(media);
+  }, [source, chapter, loading, pages.length, media?.id]);
   // Write library progress at navigation, not at every image intersection.
   useEffect(
     () => () => {
@@ -545,6 +549,7 @@ export function MangaReader({
         setDownloaded,
         c.signal,
         media?.id || source + ":" + id,
+        id,
       );
       setSaved(true);
       if (media) app.update(media.id, { offline: true });
