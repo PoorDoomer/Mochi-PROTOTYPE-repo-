@@ -84,6 +84,8 @@ test("metadata retry preserves the selected release and filters", async ({
   });
   await page.goto("/title/imdb%3Att1254207");
   await page.getByRole("button", { name: "Watch / find streams" }).click();
+  const filter = page.getByLabel("Filter streams");
+  await filter.fill("Test release");
   await page
     .getByRole("button", { name: "Stream in Mochi", exact: true })
     .click();
@@ -94,6 +96,7 @@ test("metadata retry preserves the selected release and filters", async ({
     page.getByRole("button", { name: "Stream in Mochi", exact: true }),
   ).toBeFocused();
   await page.getByRole("button", { name: "Retry this stream" }).click();
+  await expect(filter).toHaveValue("Test release");
   await expect
     .poll(() =>
       page.evaluate(() =>

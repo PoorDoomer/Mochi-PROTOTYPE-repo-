@@ -25,7 +25,7 @@ import {
   Maximize,
 } from "lucide-react";
 import type { Entry, Addon, Media } from "../core/types";
-import { mediaFromHistory, visitEntry } from "../core/history";
+import { visitEntry } from "../core/history";
 import { getFile } from "../core/storage";
 import { boundedBlob } from "../core/downloads";
 import { addonStreams, api, resolveStreamId } from "../providers";
@@ -846,87 +846,85 @@ export function Reader({
           .includes(filtering)),
   );
   async function startTorrent(s: Stream) {
-      if (activeTorrentStart.current || !nativeStream || !s.infoHash) return;
-      const started = performance.now();
-      const request = ++torrentRequest.current;
-      activeTorrentStart.current = true;
-      setTorrentLoading(true);
-      setStreamFailure(null);
-      let stage: PlaybackFailure["stage"] = "torrent-metadata";
-      let fileCount: number | undefined;
-      try {
-        const d = await nativeStream!.streamTorrent!(
-          s.infoHash!,
-        );
-        if (request !== torrentRequest.current) return;
-        stage = "file-selection";
-        fileCount = d.files.length;
-        if (!fileCount) throw Error("No video files");
-        const files = d.files.map((f) => ({
-          index: f.index,
-          name: f.name,
-          url:
-            d.base +
-            "/api/native-torrent/stream?token=" +
-            d.token +
-            "&index=" +
-            f.index,
-        }));
-        const selected = selectTorrentFile(
-          files,
-          s.fileIdx,
-          s.behaviorHints?.filename,
-        );
-        if (!selected) {
-          if (nativeStream?.playTorrent)
-            setNativeTorrent({
-              token: d.token,
-              index: -1,
-              files: d.files,
-              key: playbackKey,
-            });
-          else setTorrentFiles(files);
-          return;
-        }
-        if (nativeStream?.playTorrent) {
+    if (activeTorrentStart.current || !nativeStream || !s.infoHash) return;
+    const started = performance.now();
+    const request = ++torrentRequest.current;
+    activeTorrentStart.current = true;
+    setTorrentLoading(true);
+    setStreamFailure(null);
+    let stage: PlaybackFailure["stage"] = "torrent-metadata";
+    let fileCount: number | undefined;
+    try {
+      const d = await nativeStream.streamTorrent(s.infoHash);
+      if (request !== torrentRequest.current) return;
+      stage = "file-selection";
+      fileCount = d.files.length;
+      if (!fileCount) throw Error("No video files");
+      const files = d.files.map((f) => ({
+        index: f.index,
+        name: f.name,
+        url:
+          d.base +
+          "/api/native-torrent/stream?token=" +
+          d.token +
+          "&index=" +
+          f.index,
+      }));
+      const selected = selectTorrentFile(
+        files,
+        s.fileIdx,
+        s.behaviorHints?.filename,
+      );
+      if (!selected) {
+        if (nativeStream?.playTorrent)
           setNativeTorrent({
             token: d.token,
-            index: selected.index,
+            index: -1,
             files: d.files,
             key: playbackKey,
           });
-          stage = "native-player";
-          const result = await nativeStream.playTorrent(
-            {
-              index: selected.index,
-              token: d.token,
-              title: media.title,
-              resume: checkpoint?.seconds || 0,
-            },
-          );
-          if (request === torrentRequest.current) {
-            if (result.error) throw Error(result.error);
-            savePlaybackPosition(result);
-          }
-        } else {
-          setTorrentFiles(files);
-          setVideo(selected.url);
-        }
-      } catch (e) {
-        if (request === torrentRequest.current) {
-          void nativeStream?.stopTorrent?.();
-          setNativeTorrent(null);
-          setStreamFailure({ stream: s, key: playbackKey, stage,
-            elapsed: Math.round(performance.now() - started), fileCount,
-            code: playbackFailureCode(e, stage),
-          });
-        }
-      } finally {
-        if (request === torrentRequest.current) {
-          activeTorrentStart.current = false;
-          setTorrentLoading(false);
-        }
+        else setTorrentFiles(files);
+        return;
       }
+      if (nativeStream?.playTorrent) {
+        setNativeTorrent({
+          token: d.token,
+          index: selected.index,
+          files: d.files,
+          key: playbackKey,
+        });
+        stage = "native-player";
+        const result = await nativeStream.playTorrent(
+          {
+            index: selected.index,
+            token: d.token,
+            title: media.title,
+            resume: checkpoint?.seconds || 0,
+          },
+        );
+        if (request === torrentRequest.current) {
+          if (result.error) throw Error(result.error);
+          savePlaybackPosition(result);
+        }
+      } else {
+        setTorrentFiles(files);
+        setVideo(selected.url);
+      }
+    } catch (e) {
+      if (request === torrentRequest.current) {
+        void nativeStream?.stopTorrent?.();
+        setNativeTorrent(null);
+        setStreamFailure({ stream: s, key: playbackKey, stage,
+          elapsed: Math.round(performance.now() - started), fileCount,
+          code: playbackFailureCode(e, stage),
+        });
+      }
+    } finally {
+      if (request === torrentRequest.current) {
+        activeTorrentStart.current = false;
+        setTorrentLoading(false);
+      }
+    }
   }
   const selecting = !video && !nativeTorrent && !torrentFiles.length;
   // A stream row can be many screens below the player. Restore the same
@@ -1550,7 +1548,9 @@ export function Reader({
             <p role="alert">{streamFailure.stage === "torrent-metadata"
               ? "Mochi could not get file details from this torrent. Retry this release or choose another below."
               : streamFailure.stage === "file-selection"
-                ? "This release contains no playable video files."
+                ? streamFailure.code === "no-video-files"
+                  ? "This release contains no playable video files."
+                  : "The requested episode file is unavailable in this release. Choose another stream."
                 : "The native player could not open this file. Retry or choose another release."}</p>
             <button className="button primary" onClick={() => void startTorrent(streamFailure.stream)}>
               Retry this stream
@@ -1875,37 +1875,13 @@ export function Reader({
         )}
         {!error && !loading && !isVideo && (
           <footer className="reader-footer">
-            {!isVideo && (
-              <button
-                className="button"
-                onClick={() => move(-1)}
-                disabled={page === 0}
-              >
-                <ChevronLeft size={17} />
-                Previous
-              </button>
-            )}
-            <span>
-              {isVideo
-                ? media.kind === "movie"
-                  ? entry.progress >= media.total
-                    ? "Watched"
-                    : checkpoint?.seconds
-                      ? "In progress"
-                      : "Ready to watch"
-                  : `${entry.progress} ${media.unit} watched`
-                : `${Math.min(page + 1, max)} of ${max}`}
-            </span>
-            {!isVideo && (
-              <button
-                className="button"
-                onClick={() => move(1)}
-                disabled={page + step >= max}
-              >
-                Next
-                <ChevronRight size={17} />
-              </button>
-            )}
+            <button className="button" onClick={() => move(-1)} disabled={page === 0}>
+              <ChevronLeft size={17} /> Previous
+            </button>
+            <span>{Math.min(page + 1, max)} of {max}</span>
+            <button className="button" onClick={() => move(1)} disabled={page + step >= max}>
+              Next <ChevronRight size={17} />
+            </button>
             <button
               className="button primary"
               onClick={() => {
@@ -1965,11 +1941,12 @@ export function ReaderPage({ id }: { id: string }) {
   // lightweight entry (progress + position) and playback still works.
   const visit = saved ? undefined : app.history.find((h) => h.mediaId === id);
   const original = app.openedEdition(id) ?? catalog.find((media) => media.id === id);
-  const entry = saved ?? (visit ? {
-    ...visitEntry(visit),
-    media: original ?? mediaFromHistory(visit),
-  } : original ? { media: original, progress: 0, shelf: "Planned" as const,
-    favorite: false, addedAt: "" } : undefined);
+  const lastVisit = visit && visitEntry(visit);
+  const entry = saved ?? (lastVisit
+    ? { ...lastVisit, media: original ?? lastVisit.media }
+    : original
+      ? { media: original, progress: 0, shelf: "Planned" as const, favorite: false, addedAt: "" }
+      : undefined);
   if (!entry)
     return (
       <main id="main-content" tabIndex={-1} className="reader-notice">

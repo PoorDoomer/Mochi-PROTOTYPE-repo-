@@ -350,7 +350,7 @@ test("Torrentio never plays a different file when its selected episode is unsupp
     .getByRole("button", { name: "Stream in Mochi", exact: true })
     .click();
   await expect(page.getByRole("alert")).toContainText(
-    "selected episode is not a browser-playable file",
+    "requested episode file is unavailable in this release",
   );
   await expect(page.locator("video")).toHaveCount(0);
 });

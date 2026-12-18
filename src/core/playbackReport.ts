@@ -28,7 +28,12 @@ export function playbackFailureCode(
   if (/timeout|timed out|deadline exceeded/i.test(message)) return "timeout";
   if (/metadata.*(?:limit|exceed)/i.test(message)) return "metadata-limit";
   if (/codec|unsupported|decod/i.test(message)) return "codec-unsupported";
-  if (/no video files/i.test(message)) return "no-video-files";
+  if (/no (?:playable )?video files/i.test(message)) return "no-video-files";
+  if (
+    stage === "file-selection" &&
+    /selected episode|file index/i.test(message)
+  )
+    return "selected-file-unavailable";
   return stage + "-failed";
 }
 
