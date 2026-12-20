@@ -81,6 +81,55 @@ export function streamDetails(s: Partial<Stream>) {
   const peers = Number(description.match(/👤\s*(\d+)/)?.[1]) || 0;
   return { resolution, codec, audio, size, peers };
 }
+// This device's MSE decoders. HEVC on Windows is hardware-backed, so a GPU
+// without Main10 support accepts hvc1.1 (Main) but refuses hvc1.2 (Main10).
+function supportedCodecs() {
+  if (
+    typeof MediaSource === "undefined" ||
+    typeof MediaSource.isTypeSupported !== "function"
+  )
+    return null;
+  const probe = (mime: string) => {
+    try {
+      return MediaSource.isTypeSupported(mime);
+    } catch {
+      return false;
+    }
+  };
+  return {
+    h264: probe('video/mp4; codecs="avc1.640028,mp4a.40.2"'),
+    hevc: probe('video/mp4; codecs="hvc1.1.6.L150.B0"'),
+    hevc10: probe('video/mp4; codecs="hvc1.2.4.L150.90,mp4a.40.2"'),
+    av1: probe('video/mp4; codecs="av01.0.08M.08,mp4a.40.2"'),
+    vp9: probe('video/webm; codecs="vp9,opus"'),
+  };
+}
+/** The source's labels are a ranking hint only; the player still checks the
+ * container's real codec string against MediaSource before playback. */
+export function streamCodecSupported(s: Partial<Stream>) {
+  const support = supportedCodecs();
+  if (!support) return true;
+  const description = [
+    s.name,
+    s.title,
+    s.description,
+    s.behaviorHints?.filename,
+  ].join(" ");
+  const { codec } = streamDetails(s);
+  if (codec === "AV1") return support.av1;
+  if (codec === "VP9") return support.vp9;
+  if (codec === "HEVC" || codec === "H265" || codec === "H.265" ||
+    codec === "X265" || codec === "X.265") {
+    const tenBit =
+      /\b(?:10\s*-?bits?|hi10p?|hdr(?:10)?\+?|hlg|dolby\s*vision|do?vi|dv)\b/i.test(
+        description,
+      );
+    return tenBit ? support.hevc10 : support.hevc;
+  }
+  if (codec === "H264" || codec === "H.264" || codec === "X264" || codec === "X.264")
+    return support.h264;
+  return true;
+}
 // A quality preference orders source choices without changing the underlying ABR.
 export function rankStreams<T extends Partial<Stream>>(
   items: T[],
@@ -103,7 +152,8 @@ export function rankStreams<T extends Partial<Stream>>(
         score:
           (s.url ? 0 : s.infoHash ? 10000 : 20000) +
           distance -
-          Math.min(100, peers),
+          Math.min(100, peers) +
+          (streamCodecSupported(s) ? 0 : 4000),
       };
     })
     .sort((a, b) => a.score - b.score)

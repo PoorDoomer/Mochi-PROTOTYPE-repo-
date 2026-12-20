@@ -46,8 +46,11 @@ See [the copied component's attribution](../native/stream/UPSTREAM.md).
 - Four concurrent HTTP reads, bounded bandwidth, 90-second metadata acquisition,
   per-read stall deadlines and disconnect cancellation limit resource use.
 - Metadata is rejected before cache allocation: at most 100 GiB, 1,000 files,
-  50,000 pieces and 4 MiB per piece. Video indices retain their original torrent
-  identity. Large file size does not allocate an equally large disk file.
+  50,000 pieces and 16 MiB per piece (4–16 MiB pieces are common in public
+  releases). A rejection ends the started session immediately instead of waiting
+  for metadata that can never complete. Video indices retain their original
+  torrent identity. Large file size does not allocate an equally large disk
+  file.
 
 MP4, WebM, M4V, MKV, MOV and AVI are recognized containers. Playback still needs
 supported codecs: desktop Chromium differs from mpv/VLC, Android Media3 uses the

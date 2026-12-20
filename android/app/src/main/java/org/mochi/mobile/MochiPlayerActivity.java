@@ -14,7 +14,9 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
@@ -36,7 +38,7 @@ public class MochiPlayerActivity extends Activity {
     private ExoPlayer player;
     private PlayerView view;
     private TextView status;
-    private Button retry, audio, subtitles;
+    private Button retry, audio, subtitles, speedButton;
     private double position, duration;
     private boolean resumePlay;
     private TrackSelectionParameters selection;
@@ -89,10 +91,15 @@ public class MochiPlayerActivity extends Activity {
         bar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         audio = action("Audio", v -> choose(C.TRACK_TYPE_AUDIO));
         subtitles = action("Subtitles", v -> choose(C.TRACK_TYPE_TEXT));
+        speedButton = action(speedLabel(speed), v -> chooseSpeed());
+        bar.addView(speedButton);
         bar.addView(audio);
         bar.addView(subtitles);
         root.addView(bar,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
-        view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) bar::setVisibility);
+        view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
+            bar.setVisibility(visibility);
+            setSystemBarsVisible(visibility == View.VISIBLE);
+        });
 
         LinearLayout message = new LinearLayout(this);
         message.setOrientation(LinearLayout.VERTICAL);
@@ -110,11 +117,45 @@ public class MochiPlayerActivity extends Activity {
         notice("",false);
         root.addView(message,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
         setContentView(root);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        setSystemBarsVisible(false);
         ViewCompat.setOnApplyWindowInsetsListener(root,(v,insets)->{
             androidx.core.graphics.Insets bars=insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+            bar.setPadding(dp(4)+bars.left,bars.top,dp(4)+bars.right,dp(16));
             return insets;
         });
+    }
+
+    private void setSystemBarsVisible(boolean visible) {
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        if (controller == null) return;
+        controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        if (visible) controller.show(WindowInsetsCompat.Type.systemBars());
+        else controller.hide(WindowInsetsCompat.Type.systemBars());
+    }
+
+    private String speedLabel(float value) {
+        return value == 1f ? "1×" : String.format(Locale.US, "%.2g×", value);
+    }
+
+    private void chooseSpeed() {
+        if (player == null || chooser != null) return;
+        final float[] speeds = new float[]{0.75f, 1f, 1.25f, 1.5f, 2f};
+        String[] labels = new String[]{"0.75×", "1× (Normal)", "1.25×", "1.5×", "2×"};
+        int selected = 1;
+        for (int i = 0; i < speeds.length; i++) if (Math.abs(speeds[i] - speed) < 0.05f) selected = i;
+        chooser = new AlertDialog.Builder(this)
+            .setTitle("Playback speed")
+            .setSingleChoiceItems(labels, selected, (d, index) -> {
+                speed = speeds[index];
+                if (player != null) player.setPlaybackSpeed(speed);
+                if (speedButton != null) speedButton.setText(speedLabel(speed));
+                d.dismiss();
+            })
+            .setNegativeButton("Close", null)
+            .create();
+        chooser.setOnDismissListener(d -> chooser = null);
+        chooser.show();
     }
 
     private void notice(String text, boolean failed) {

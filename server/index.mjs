@@ -58,12 +58,12 @@ const mobileCatalogs = new Map([
     "papers/zotero",
     "opds/file",
     "manga/custom",
-  ].map((name) => ["/api/" + name, "GET"]),
+    ].map((name) => ["/api/" + name, "GET"]),
   ...["opds/v2", "manga/addon", "source-health", "anilist"].map((name) => [
-    "/api/" + name,
+      "/api/" + name,
     "POST",
-  ]),
-]);
+    ]),
+  ]);
 function mobileOrigin(request, path) {
   const origin = request.headers.get("Origin");
   return mobileCatalogs.has(path) &&
@@ -510,20 +510,37 @@ async function api(request, env) {
 async function handleRequest(request, env) {
     try {
       const u = new URL(request.url);
-      if (u.pathname === "/addons/mochi/manifest.json")
-        return json(openCinemaManifest);
-      const addon = u.pathname.match(
-        /^\/addons\/mochi\/(catalog|meta|stream|subtitles)\/([^/]+)\/([^/]+?)(?:\/(.*))?\.json$/,
-      );
-      if (addon)
-        return json(
-          openCinema(
-            addon[1],
-            decodeURIComponent(addon[2]),
-            decodeURIComponent(addon[3]),
-            addon[4] || "",
-          ),
+      if (u.pathname.startsWith("/addons/mochi/")) {
+        if (request.method === "OPTIONS")
+            return new Response(null, {
+              status: 204,
+              headers: {
+                "Access-Control-Allow-Origin": "*",
+                "Access-Control-Allow-Methods": "GET, OPTIONS",
+                "Access-Control-Max-Age": "600",
+            },
+            });
+          if (u.pathname === "/addons/mochi/manifest.json") {
+            const response = json(openCinemaManifest);
+          response.headers.set("Access-Control-Allow-Origin", "*");
+            return response;
+        }
+        const addon = u.pathname.match(
+          /^\/addons\/mochi\/(catalog|meta|stream|subtitles)\/([^/]+)\/([^/]+?)(?:\/(.*))?\.json$/,
         );
+        if (addon) {
+          const response = json(
+            openCinema(
+              addon[1],
+              decodeURIComponent(addon[2]),
+              decodeURIComponent(addon[3]),
+              addon[4] || "",
+            ),
+          );
+          response.headers.set("Access-Control-Allow-Origin", "*");
+          return response;
+        }
+        }
       if (
         env.DEV_AUTH === "true" &&
         ["localhost", "127.0.0.1"].includes(u.hostname) &&

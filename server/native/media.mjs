@@ -58,9 +58,10 @@ function inspect(binary, args, signal, timeout = 25000) {
     const child = spawn(binary, args, {
       shell: false,
       windowsHide: true,
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", "pipe"],
     });
     let data = "",
+      stderr = "",
       failure;
     const abort = () => {
       failure = Error("Media preparation cancelled.");
@@ -80,6 +81,9 @@ function inspect(binary, args, signal, timeout = 25000) {
       }
       data += chunk;
     });
+    child.stderr.on("data", (chunk) => {
+      if (stderr.length < 4096) stderr += chunk;
+    });
     child.on("error", () => {
       failure = Error(
         "Audio compatibility tools are unavailable. Reinstall Mochi Desktop or use an external player.",
@@ -88,13 +92,21 @@ function inspect(binary, args, signal, timeout = 25000) {
     child.on("close", (code) => {
       clearTimeout(timer);
       signal.removeEventListener("abort", abort);
-      if (failure || code)
+      if (failure || code) {
+        if (!failure)
+          console.error(
+            "Media inspection failed (" +
+              code +
+              "): " +
+              stderr.trim().slice(0, 500),
+          );
         return reject(
           failure ||
             Error(
               "Could not inspect this media. Check peer availability or choose another source.",
             ),
         );
+      }
       try {
         resolve(JSON.parse(data));
       } catch {
@@ -102,6 +114,36 @@ function inspect(binary, args, signal, timeout = 25000) {
       }
     });
   });
+}
+
+// A cold swarm often resolves metadata before its first bytes: the engine's
+// first range read waits up to 30 seconds for peers and ffprobe gives up after
+// 15, so one attempt can fail on a torrent that is healthy moments later.
+// Retry a bounded number of times unless the caller cancelled or superseded.
+async function inspectWithRetry(binary, args, signal) {
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (signal.aborted) break;
+    try {
+      return await inspect(binary, args, signal);
+    } catch (error) {
+      lastError = error;
+      if (signal.aborted || /cancelled/i.test(error.message)) break;
+      if (attempt < 2)
+        await new Promise((resolve) => {
+          const timer = setTimeout(resolve, 1200);
+          signal.addEventListener(
+            "abort",
+            () => {
+              clearTimeout(timer);
+              resolve();
+            },
+            { once: true },
+          );
+        });
+    }
+  }
+  throw lastError;
 }
 
 /** On-device audio adapter. Video is copied; only the chosen audio is encoded.
@@ -153,7 +195,7 @@ export function desktopMedia({ ffmpeg, ffprobe, resolveInput }) {
       const metadata =
         cached?.url === url
           ? cached.metadata
-          : await inspect(
+          : await inspectWithRetry(
               ffprobe,
               [
                 ...args,
@@ -220,7 +262,7 @@ export function desktopMedia({ ffmpeg, ffprobe, resolveInput }) {
       if (target > 0.1) {
         // Align the copied video to an actual keyframe rather than pretending
         // a remux can provide arbitrary frame-accurate starts without decoding.
-        const packets = await inspect(
+        const packets = await inspectWithRetry(
           ffprobe,
           [
             "-v",

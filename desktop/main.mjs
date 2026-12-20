@@ -32,7 +32,7 @@ const mediaTool = (name) => {
     "bin",
     name + (process.platform === "win32" ? ".exe" : ""),
   );
-  return existsSync(bundled) || process.platform === "win32" ? bundled : name;
+  return existsSync(bundled) || app.isPackaged ? bundled : name;
 };
 const media = desktopMedia({
   ffmpeg: mediaTool("ffmpeg"),
@@ -57,11 +57,12 @@ else {
       const portFile = path.join(dataDir, "library-port");
       let port = 0;
       try {
-        port = Number(await readFile(portFile, "utf8"));
-        if (!Number.isInteger(port) || port < 1024 || port > 65535)
-          throw Error("Invalid saved library port.");
-      } catch (error) {
-        if (error.code !== "ENOENT") throw error;
+        const raw = (await readFile(portFile, "utf8")).trim();
+        const parsed = Number(raw);
+          if (Number.isInteger(parsed) && parsed >= 1024 && parsed <= 65535)
+            port = parsed;
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
       }
       server = await startLocal({
         dataDir,
@@ -239,9 +240,9 @@ else {
       app.on("before-quit", () => {
         media.stop();
         torrents.stop();
-        for (const file of temporary) rm(file, { force: true }).catch(() => {});
+        void server?.close();
+          for (const file of temporary) rm(file, { force: true }).catch(() => {});
       });
-      app.on("quit", () => server?.close());
     })
     .catch((error) => {
       dialog.showErrorBox(

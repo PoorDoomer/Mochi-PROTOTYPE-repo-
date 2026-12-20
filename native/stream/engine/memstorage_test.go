@@ -46,6 +46,37 @@ func readFull(p storage.PieceImpl, pieceLen int64) ([]byte, error) {
 	return buf[:n], nil
 }
 
+func TestMemStoragePieceLengthLimits(t *testing.T) {
+	for _, tc := range []struct {
+		pieceLen int64
+		pieces   int
+		ok       bool
+	}{
+		{4 << 20, 2, true},
+		{8 << 20, 2, true},
+		{16 << 20, 2, true},
+		{16<<20 + 1, 1, false},
+	} {
+		s := newMemStorage(64 << 20)
+		info := syntheticInfo(tc.pieceLen, tc.pieces)
+		info.PieceLength = tc.pieceLen
+		_, err := s.OpenTorrent(context.Background(), info, metainfo.Hash{})
+		if (err == nil) != tc.ok {
+			t.Fatalf("pieceLen %d: err=%v, want ok=%v", tc.pieceLen, err, tc.ok)
+		}
+		select {
+		case <-s.limitHit:
+			if tc.ok || s.limitErr == nil {
+				t.Fatalf("pieceLen %d: limitHit closed for accepted metadata", tc.pieceLen)
+			}
+		default:
+			if !tc.ok {
+				t.Fatalf("pieceLen %d: rejection did not signal limitHit", tc.pieceLen)
+			}
+		}
+	}
+}
+
 func TestMemStorageWriteCompleteRead(t *testing.T) {
 	const (
 		pieceLen  = 256

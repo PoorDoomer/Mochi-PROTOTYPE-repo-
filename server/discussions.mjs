@@ -142,6 +142,11 @@ export async function postComment(p, db, user) {
       prior.spoiler === (p.spoiler ? 1 : 0)
     )
       return json({ id, threadId: thread.id }, 201);
+    if (prior)
+      return json(
+        { error: "This comment request id was already used." },
+        409,
+      );
     return json(
       { error: "Comments on this part are locked by a moderator." },
       403,

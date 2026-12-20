@@ -373,14 +373,28 @@ export async function api<T>(
     communityRequest(path)?.token === community.token
   )
     connectCommunity(null);
-  const data = await r.json();
+  const raw = await r.text();
+  let data: Record<string, unknown> = {};
+  if (raw) {
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      if (!r.ok)
+        throw new Error(
+          `Request failed (${r.status}). Please try again.`,
+        );
+      throw new Error("Unexpected response from Mochi server.");
+    }
+  }
   if (!r.ok) {
-    const message = data.error || "Something went wrong. Please try again.";
+    const message =
+      (typeof data.error === "string" && data.error) ||
+      `Request failed (${r.status}). Please try again.`;
     if (Number.isInteger(data.upstreamStatus))
-      throw new ProviderHttpError(message, data.upstreamStatus);
+      throw new ProviderHttpError(message, data.upstreamStatus as number);
     throw new Error(message);
   }
-  return data;
+  return data as T;
 }
 export const searchProvider = (
   kind: string,

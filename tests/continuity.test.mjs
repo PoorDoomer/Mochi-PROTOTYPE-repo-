@@ -2,7 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { portableSnapshot, restoreAddons } from "../shared/portable.ts";
 import { paginate, pageForOffset } from "../src/core/textPages.ts";
-import { streamSearch, rankStreams } from "../src/core/streamSearch.ts";
+import {
+  streamSearch,
+  rankStreams,
+  streamCodecSupported,
+} from "../src/core/streamSearch.ts";
 
 test("device configuration survives remote defaults and cannot leak through snapshots", () => {
   const endpoint = "https://torrentio.strem.fun/manifest.json";
@@ -86,6 +90,39 @@ test("rank puts direct playback first, data saver favors lower resolutions, no i
   assert.deepEqual(rankStreams(input, "data-saver"), [b, a, c]);
   assert.deepEqual(rankStreams(input, "1080p"), [a, b, c]);
   assert.deepEqual(input, [c, a, b]);
+});
+
+test("rank puts streams whose labelled codec this device cannot decode after playable ones", () => {
+  const original = globalThis.MediaSource;
+  globalThis.MediaSource = {
+    isTypeSupported: (mime) => !/hvc1\.2\.4/.test(mime),
+  };
+  try {
+    const hevc10 = {
+      name: "Torrentio 4k HDR",
+      title: "Movie 2160p BluRay x265 10bit HDR",
+      infoHash: "1".repeat(40),
+    };
+    const h264 = {
+      name: "Torrentio 1080p",
+      title: "Movie 1080p BluRay x264",
+      infoHash: "2".repeat(40),
+    };
+    assert.equal(streamCodecSupported(hevc10), false);
+    assert.equal(
+      streamCodecSupported({ title: "Movie 1080p BluRay x265" }),
+      true,
+    );
+    assert.equal(
+      streamCodecSupported({ title: "Movie 2160p AV1" }),
+      true,
+    );
+    assert.deepEqual(rankStreams([hevc10, h264], "auto"), [h264, hevc10]);
+    assert.deepEqual(rankStreams([hevc10, h264], "1080p"), [h264, hevc10]);
+  } finally {
+    if (original === undefined) delete globalThis.MediaSource;
+    else globalThis.MediaSource = original;
+  }
 });
 
 test("anime playback maps exact MAL relationships, refusing unrelated or ambiguous editions", async (t) => {

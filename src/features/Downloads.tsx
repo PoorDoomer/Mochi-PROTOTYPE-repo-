@@ -21,8 +21,9 @@ export function Downloads() {
     [size, setSize] = useState(0),
     [quota, setQuota] = useState(0);
   const [checking, setChecking] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [report, setReport] = useState<{
-    tasks: typeof tasks;
+    signature: string;
     issues: Map<string, string>;
   }>();
   const [chapters, setChapters] = useState<Awaited<ReturnType<typeof savedChapters>>>([]);
@@ -47,6 +48,7 @@ export function Downloads() {
     return () => window.removeEventListener("mochi:chapter-downloads", refresh);
   }, []);
   const complete = tasks.filter((t) => t.status === "complete");
+  const signature = complete.map((t) => t.id + ":" + t.done).join("|");
   const check = async () => {
     setChecking(true);
     try {
@@ -55,7 +57,7 @@ export function Downloads() {
         const issue = await offlineIssue(t, getFile);
         if (issue) issues.set(t.id, issue);
       }
-      setReport({ tasks, issues });
+      setReport({ signature, issues });
     } catch {
       app.toast(
         "Storage could not be checked. Reopen Downloads and try again.",
@@ -64,7 +66,7 @@ export function Downloads() {
       setChecking(false);
     }
   };
-  const results = report?.tasks === tasks ? report.issues : undefined;
+  const results = report?.signature === signature ? report.issues : undefined;
   useEffect(() => startDownloads(), []);
   useEffect(() => {
     void navigator.storage
@@ -232,16 +234,24 @@ export function Downloads() {
                 <span>{e.media.title}</span>
                 <button
                   className="button danger"
+                  disabled={deleting === e.media.id}
                   onClick={async () => {
-                    cancelMediaDownloads(e.media.id);
-                    await removeFile(e.media.id);
-                    await removeAssociatedDownloads(e.media.id);
-                    refreshInventory((revision) => revision + 1);
-                    app.update(e.media.id, { offline: false });
-                    app.toast("Download removed. Your library entry is kept.");
+                    setDeleting(e.media.id);
+                    try {
+                      cancelMediaDownloads(e.media.id);
+                      await removeFile(e.media.id);
+                      await removeAssociatedDownloads(e.media.id);
+                      refreshInventory((revision) => revision + 1);
+                      app.update(e.media.id, { offline: false });
+                      app.toast("Download removed. Your library entry is kept.");
+                    } catch {
+                      app.toast("Could not delete this download. Try again.");
+                    } finally {
+                      setDeleting(null);
+                    }
                   }}
                 >
-                  Delete download
+                  {deleting === e.media.id ? "Removing…" : "Delete download"}
                 </button>
               </div>
             ))}

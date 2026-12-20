@@ -6,8 +6,27 @@ import (
 	"github.com/anacrolix/torrent/metainfo"
 	"net"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 )
+
+func TestListenPortBindsTCPAndUDP(t *testing.T) {
+	port, err := freeListenPort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ":" + strconv.Itoa(port)
+	l, err := net.Listen("tcp4", addr)
+	if err != nil {
+		t.Fatalf("tcp4 %d: %v", port, err)
+	}
+	_ = l.Close()
+	pc, err := net.ListenPacket("udp4", addr)
+	if err != nil {
+		t.Fatalf("udp4 %d: %v", port, err)
+	}
+	_ = pc.Close()
+}
 
 func TestEvictionNotifiesBeforeAReadButCloseDoesNot(t *testing.T) {
 	cache := newMemStorage(256)

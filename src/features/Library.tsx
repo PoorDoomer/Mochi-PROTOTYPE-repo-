@@ -69,7 +69,8 @@ export function Library({ offline = false }: { offline?: boolean }) {
     sort === "title"
       ? a.media.title.localeCompare(b.media.title)
       : sort === "progress"
-        ? b.progress / b.media.total - a.progress / a.media.total
+        ? b.progress / Math.max(1, b.media.total || 0) -
+          a.progress / Math.max(1, a.media.total || 0)
         : b.addedAt.localeCompare(a.addedAt),
   );
   const page = Math.min(
@@ -104,11 +105,12 @@ export function Library({ offline = false }: { offline?: boolean }) {
       ],
       { type: "application/json" },
     );
+    const url = URL.createObjectURL(data);
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(data);
+    link.href = url;
     link.download = "mochi-library.json";
     link.click();
-    URL.revokeObjectURL(link.href);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     app.toast("Library backup exported. Local files are backed up separately.");
   };
   return (

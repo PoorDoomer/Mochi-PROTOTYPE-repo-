@@ -29,6 +29,7 @@ import { useApp } from "../core/Store";
 
 import { useFocusScope } from "../core/focus";
 import { routeInfo } from "../core/routes";
+import { canWatchVideo } from "../core/nativeStreaming";
 import { Modal } from "./ui";
 function GlobalSearch({ open }: { open: () => void }) {
   const app = useApp();
@@ -52,7 +53,11 @@ function GlobalSearch({ open }: { open: () => void }) {
         type="search"
         aria-label="Search all media"
         maxLength={150}
-        placeholder="Search manga, books, movies…"
+        placeholder={
+          canWatchVideo()
+            ? "Search manga, books, movies…"
+            : "Search manga, books, papers…"
+        }
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
@@ -232,11 +237,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <button
             onClick={() => {
               setMobile(false);
-              app.navigate("/explore?kind=movie");
+              app.navigate(
+                canWatchVideo() ? "/explore?kind=movie" : "/explore?kind=book",
+              );
             }}
           >
             <img src="/assets/sprouts-3.webp" width="56" height="56" alt="" />
-            Movies
+            {canWatchVideo() ? "Movies" : "Books"}
           </button>
         </div>
         <span className="nav-label">Your space</span>

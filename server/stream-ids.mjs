@@ -49,7 +49,7 @@ async function aniList(media) {
     body: JSON.stringify({
       query:
         "query($idMal:Int){Media(idMal:$idMal,type:ANIME){id idMal format startDate{year} title{romaji english}}}",
-      variables: { idMal: media },
+      variables: { idMal: Number(media) },
     }),
     signal: AbortSignal.timeout(8500),
     redirect: "manual",

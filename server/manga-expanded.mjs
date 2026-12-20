@@ -159,8 +159,9 @@ export async function expandedManga(source, action, p = {}) {
             return chapter(
               source,
               chapterId,
-              cleanNumber(title) || cleanNumber(chapterId.split("/")[1]),
-              title,
+              cleanNumber(title) ||
+                  (chapterId ? cleanNumber(chapterId.split("/")[1]) : ""),
+                title,
             );
           })
           .filter((c) => c.id && c.number)

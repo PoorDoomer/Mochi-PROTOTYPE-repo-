@@ -5,6 +5,7 @@ import {
   streamSearch,
   streamDetails,
   rankStreams,
+  streamCodecSupported,
   streamOutcomeLabel,
   type StreamOutcome,
   type Stream,
@@ -846,7 +847,7 @@ export function Reader({
           .includes(filtering)),
   );
   async function startTorrent(s: Stream) {
-    if (activeTorrentStart.current || !nativeStream || !s.infoHash) return;
+    if (activeTorrentStart.current || !nativeStream?.streamTorrent || !s.infoHash) return;
     const started = performance.now();
     const request = ++torrentRequest.current;
     activeTorrentStart.current = true;
@@ -1703,8 +1704,10 @@ export function Reader({
               <summary>How these results are ranked</summary>
               <p>
                 Direct links come first, followed by torrents and external
-                players. Resolution and reported peers break ties. The labels
-                below come from the source and may be incomplete.
+                players. Streams labelled with a codec this device cannot
+                decode are ranked after playable ones. Resolution and reported
+                peers break ties. The labels below come from the source and may
+                be incomplete.
               </p>
               {checks.map((check, i) => (
                 <div key={i}>
@@ -1743,7 +1746,10 @@ export function Reader({
                       {[
                         d.resolution ? d.resolution + "p" : "",
                         d.codec,
-                        d.audio,
+                        !streamCodecSupported(s)
+                            ? "Codec unsupported here"
+                            : "",
+                          d.audio,
                         d.size,
                         d.peers ? d.peers + " peers" : "",
                       ]

@@ -53,7 +53,9 @@ public class MochiStreamPlugin extends Plugin {
             if (request != generation.get()) {call.reject("Torrent startup superseded.");return;}
             try {
                 JSObject result = new JSObject(StreamNative.start(hash, request));
-                result.put("base", result.getString("url"));
+                if (!result.has("error") && result.has("url")) {
+                    result.put("base", result.getString("url"));
+                }
                 bridge.executeOnMainThread(() -> {
                     if (request != generation.get()) {call.reject("Torrent startup superseded.");return;}
                     if (result.has("error")) {call.reject(result.getString("error"));return;}

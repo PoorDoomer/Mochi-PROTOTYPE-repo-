@@ -22,7 +22,12 @@ const mime = {
   ".svg": "image/svg+xml",
   ".jpg": "image/jpeg",
   ".png": "image/png",
+  ".ico": "image/x-icon",
   ".woff2": "font/woff2",
+  ".wasm": "application/wasm",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".vtt": "text/vtt; charset=utf-8",
   ".txt": "text/plain; charset=utf-8",
   ".json": "application/json",
   ".webmanifest": "application/manifest+json",
@@ -207,23 +212,28 @@ export async function startLocal({
             : new Response("Not found", { status: 404 });
         }
       }
-      res.writeHead(response.status, Object.fromEntries(response.headers));
+      const outHeaders = Object.fromEntries(response.headers);
+      const cookies = response.headers.getSetCookie?.();
+      if (cookies?.length) outHeaders["set-cookie"] = cookies;
+        res.writeHead(response.status, outHeaders);
       if (req.method === "HEAD") res.end();
-      else if (response.body)
-        await pipeline(Readable.fromWeb(response.body), res);
-      else res.end();
-        if (
-          !url.pathname.startsWith("/api/") &&
-        !url.pathname.startsWith("/addons/mochi/")
-      )
-        metrics.request(
+        else if (response.body)
+          await pipeline(Readable.fromWeb(response.body), res);
+        else res.end();
+          if (
+            !url.pathname.startsWith("/api/") &&
+          !url.pathname.startsWith("/addons/mochi/")
+        )
+          metrics.request(
           req.method,
-          url.pathname,
-          response.status,
-          Date.now() - started,
-        );
-      } catch (e) {
-      metrics.log("error", "local.error", { error: e });
+            url.pathname,
+            response.status,
+            Date.now() - started,
+          );
+        } catch (e) {
+        const clientAborted =
+          e?.code === "ERR_STREAM_PREMATURE_CLOSE" || e?.name === "AbortError";
+      if (!clientAborted) metrics.log("error", "local.error", { error: e });
       if (res.headersSent) {
         res.destroy();
         return;

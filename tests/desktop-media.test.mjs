@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, execFileSync, spawnSync } from "node:child_process";
 import { desktopMedia } from "../server/native/media.mjs";
 
 import { tmpdir } from "node:os";
@@ -33,9 +33,26 @@ async function sourceServer(bytes = null) {
     close: () => new Promise((r) => server.close(r)),
   };
 }
-async function decode(bytes) {
+function findMediaTool(name) {
+  const ext = process.platform === "win32" ? ".exe" : "";
+  return [
+    name,
+    `desktop/native/win/x64/ffmpeg/bin/${name}.exe`,
+    `desktop/native/linux/x64/ffmpeg/bin/${name}`,
+    `desktop/native/mac/arm64/ffmpeg/bin/${name}`,
+    `desktop/native/mac/x64/ffmpeg/bin/${name}`,
+  ].find((candidate) => {
+    try {
+      return spawnSync(candidate, ["-version"], { stdio: "ignore" }).status === 0;
+    } catch {
+      return false;
+    }
+  });
+}
+
+async function decode(bytes, ffmpeg = findMediaTool("ffmpeg") || "ffmpeg") {
   const p = spawn(
-    "ffmpeg",
+    ffmpeg,
     [
       "-v",
       "error",
@@ -86,10 +103,16 @@ test("desktop converts real AC-3 tracks to audible AAC, selects languages and se
     t.skip("Generate original player fixtures first.");
     return;
   }
+  const ffmpeg = findMediaTool("ffmpeg");
+  const ffprobe = findMediaTool("ffprobe");
+  if (!ffmpeg || !ffprobe) {
+    t.skip("ffmpeg/ffprobe unavailable.");
+    return;
+  }
   const server = await sourceServer();
   const media = desktopMedia({
-    ffmpeg: "ffmpeg",
-    ffprobe: "ffprobe",
+    ffmpeg,
+    ffprobe,
     resolveInput: (url) => {
       assert.equal(url, "owned-torrent");
       return { url: server.url, headers: "x-mochi-native-token: test\r\n" };
@@ -161,10 +184,16 @@ test("superseded media preparation cannot resurrect its capability", async (t) =
     t.skip("Generate fixtures first.");
     return;
   }
+  const ffmpeg = findMediaTool("ffmpeg");
+  const ffprobe = findMediaTool("ffprobe");
+  if (!ffmpeg || !ffprobe) {
+    t.skip("ffmpeg/ffprobe unavailable.");
+    return;
+  }
   const server = await sourceServer();
   const media = desktopMedia({
-    ffmpeg: "ffmpeg",
-    ffprobe: "ffprobe",
+    ffmpeg,
+    ffprobe,
     resolveInput: () => ({ url: server.url, headers: "" }),
   });
   try {
@@ -182,6 +211,76 @@ test("superseded media preparation cannot resurrect its capability", async (t) =
   } finally {
     media.stop();
     await server.close();
+  }
+});
+
+test("media inspection retries a cold swarm's first range read", async (t) => {
+  const ffprobe = [
+    "ffprobe",
+    "desktop/native/win/x64/ffmpeg/bin/ffprobe.exe",
+    "desktop/native/linux/x64/ffmpeg/bin/ffprobe",
+    "desktop/native/mac/arm64/ffmpeg/bin/ffprobe",
+  ].find((candidate) => {
+    try {
+      return spawnSync(candidate, ["-version"], { stdio: "ignore" }).status === 0;
+    } catch {
+      return false;
+    }
+  });
+  if (!ffprobe) {
+    t.skip("ffprobe unavailable.");
+    return;
+  }
+  let bytes;
+  try {
+    bytes = await readFile("tests/fixtures/player-generated/audio-ac3.mkv");
+  } catch {
+    t.skip("Generate fixtures first.");
+    return;
+  }
+  let failures = 1;
+  const server = http.createServer((req, res) => {
+    if (failures > 0) {
+      failures--;
+      res.writeHead(503, { "Content-Type": "text/plain" });
+      res.end("torrent peers did not supply the selected file");
+      return;
+    }
+    const r = /bytes=(\d+)-(\d*)/.exec(req.headers.range || "");
+    const start = r ? Number(r[1]) : 0,
+      end = r?.[2]
+        ? Math.min(Number(r[2]), bytes.length - 1)
+        : bytes.length - 1;
+    res.writeHead(r ? 206 : 200, {
+      "Content-Type": "video/x-matroska",
+      "Content-Length": end - start + 1,
+      "Accept-Ranges": "bytes",
+      ...(r
+        ? { "Content-Range": `bytes ${start}-${end}/${bytes.length}` }
+        : {}),
+    });
+    res.end(bytes.subarray(start, end + 1));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const media = desktopMedia({
+    ffmpeg: "ffmpeg",
+    ffprobe,
+    resolveInput: () => ({
+      url: `http://127.0.0.1:${server.address().port}`,
+      headers: "x-mochi-native-token: test\r\n",
+    }),
+  });
+  try {
+    const info = await media.prepare({ url: "owned-torrent" });
+    assert.equal(info.videoCodec, "h264");
+    assert.deepEqual(
+      info.audio.map((track) => track.language),
+      ["eng", "fra"],
+    );
+    assert.equal(failures, 0);
+  } finally {
+    media.stop();
+    await new Promise((r) => server.close(r));
   }
 });
 
@@ -222,13 +321,19 @@ test("desktop inspects MKV audio and video without dumping a large font attachme
     t.skip("Generate original player fixtures first.");
     return;
   }
+  const ffmpeg = findMediaTool("ffmpeg");
+  const ffprobe = findMediaTool("ffprobe");
+  if (!ffmpeg || !ffprobe) {
+    t.skip("ffmpeg/ffprobe unavailable.");
+    return;
+  }
   const dir = await mkdtemp(join(tmpdir(), "mochi-media-font-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const font = join(dir, "fixture.ttf");
   // FFprobe only inspects attachment bytes. An opaque dummy blob is enough.
   await writeFile(font, Buffer.alloc(220000, 1));
   const file = join(dir, "attached.mkv");
-  execFileSync("ffmpeg", [
+  execFileSync(ffmpeg, [
     "-v",
     "error",
     "-i",
@@ -246,8 +351,8 @@ test("desktop inspects MKV audio and video without dumping a large font attachme
   const server = await sourceServer(await readFile(file));
   t.after(() => server.close());
   const desktop = desktopMedia({
-    ffmpeg: "ffmpeg",
-    ffprobe: "ffprobe",
+    ffmpeg,
+    ffprobe,
     resolveInput: () => ({
       url: server.url,
       headers: "x-mochi-native-token: test\r\n",

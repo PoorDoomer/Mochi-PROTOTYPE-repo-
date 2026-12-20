@@ -25,7 +25,7 @@ export function SyncService() {
         latest.current.user?.id !== id ||
         busy ||
         conflict ||
-        !a.online ||
+        !navigator.onLine ||
         localStorage.getItem("mochi.sync.auto") !== "true"
       )
         return;
@@ -38,26 +38,25 @@ export function SyncService() {
           localStorage.getItem("mochi.sync.version." + id) || "0",
         );
         const response = await fetch(apiOrigin() + "/api/sync", {
-            method: "POST",
-            credentials: "include",
-            signal: AbortSignal.any([
-              controller.signal,
-              AbortSignal.timeout(20000),
-            ]),
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              version,
-              snapshot: portableSnapshot({
-                schemaVersion: 2,
-                entries: a.entries,
-                preferences: a.prefs,
-                addons: a.addons,
-                workspace: a.workspace,
-                exportedAt: new Date().toISOString(),
-              }),
+          method: "POST",
+          credentials: "include",
+          signal: AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(20000),
+          ]),
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            version,
+            snapshot: portableSnapshot({
+              schemaVersion: 2,
+              entries: a.entries,
+              preferences: a.prefs,
+              addons: a.addons,
+              workspace: a.workspace,
+              exportedAt: new Date().toISOString(),
             }),
           }),
-          d = await response.json();
+        });
         if (!active || latest.current.user?.id !== id) return;
         if (response.status === 409) {
           conflict = true;
@@ -67,7 +66,8 @@ export function SyncService() {
           );
           return;
         }
-        if (!response.ok) throw Error(d.error);
+        const d = await response.json().catch(() => ({}));
+        if (!response.ok) throw Error(d.error || `Sync failed (${response.status}).`);
         localStorage.setItem("mochi.sync.version." + id, String(d.version));
         localStorage.removeItem("mochi.sync.pending");
         baseline = mark;

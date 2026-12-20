@@ -87,6 +87,7 @@ import (
 	"container/heap"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 	"sync/atomic"
@@ -180,6 +181,12 @@ type memStorage struct {
 	refetchBackoff time.Duration
 	// Mochi: invalidate completion at eviction, never during close.
 	onEvict func(ih metainfo.Hash, piece int)
+
+	// limitHit closes when OpenTorrent rejects metainfo; limitErr holds the
+	// rejection reason, written before the close.
+	limitOnce sync.Once
+	limitHit  chan struct{}
+	limitErr  error
 }
 
 var _ storage.ClientImplCloser = (*memStorage)(nil)
@@ -190,6 +197,7 @@ func newMemStorage(capacity int64) *memStorage {
 	s := &memStorage{
 		capacity:       capacity,
 		refetchBackoff: 100 * time.Millisecond,
+		limitHit:       make(chan struct{}),
 	}
 	// One shared Capacity function for all torrents => one global budget. The
 	// pointer identity is what anacrolix uses to share the request-order/budget
@@ -199,6 +207,25 @@ func newMemStorage(capacity int64) *memStorage {
 	return s
 }
 
+// Metadata limits enforced before any per-piece buffer is allocated. Public
+// releases commonly use 4–16 MiB pieces; 16 MiB is the largest common choice
+// and still fits a few complete pieces in the 32–64 MiB cache.
+const (
+	maxPieceLength = 16 << 20
+	maxPieces      = 50000
+	maxTotalBytes  = 100 << 30
+	maxFiles       = 1000
+)
+
+// infoExceedsLimits rejects hostile or unsupported metainfo before allocation.
+func infoExceedsLimits(info *metainfo.Info) bool {
+	return info.PieceLength < 1 || info.PieceLength > maxPieceLength || info.NumPieces() < 1 || info.NumPieces() > maxPieces || info.TotalLength() <= 0 || info.TotalLength() > maxTotalBytes
+}
+
+func metadataLimitError(info *metainfo.Info) error {
+	return fmt.Errorf("torrent metadata exceeds streaming resource limits (piece length %d, %d pieces, %d bytes)", info.PieceLength, info.NumPieces(), info.TotalLength())
+}
+
 // OpenTorrent binds a new torrent to the shared RAM budget. Only Piece, Close
 // and Capacity are set; anacrolix falls back from PieceWithHash to Piece.
 func (s *memStorage) OpenTorrent(
@@ -206,9 +233,15 @@ func (s *memStorage) OpenTorrent(
 	info *metainfo.Info,
 	ih metainfo.Hash,
 ) (storage.TorrentImpl, error) {
-	// Mochi: reject hostile metainfo before allocating a pointer per piece.
-	if info.PieceLength < 1 || info.PieceLength > 4<<20 || info.NumPieces() < 1 || info.NumPieces() > 50000 || info.TotalLength() <= 0 || info.TotalLength() > 100<<30 {
-		return storage.TorrentImpl{}, errors.New("torrent metadata exceeds streaming resource limits")
+	if infoExceedsLimits(info) {
+		err := metadataLimitError(info)
+		// anacrolix logs and drops the metadata without closing GotInfo, so
+		// report the rejection to the waiting session directly.
+		s.limitOnce.Do(func() {
+			s.limitErr = err
+			close(s.limitHit)
+		})
+		return storage.TorrentImpl{}, err
 	}
 	mt := &memTorrent{
 		store:    s,

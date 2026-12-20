@@ -345,14 +345,14 @@ export function PlayerOptions({
                 max="60"
                 step="0.1"
                 value={app.prefs.subtitleOffset}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  const next = raw === "" ? 0 : Number(raw);
+                  if (!Number.isFinite(next)) return;
                   app.setPrefs({
-                    subtitleOffset: Math.max(
-                      -60,
-                      Math.min(60, Number(e.target.value)),
-                    ),
-                  })
-                }
+                    subtitleOffset: Math.max(-60, Math.min(60, next)),
+                  });
+                }}
               />
               <span>seconds</span>
               <button

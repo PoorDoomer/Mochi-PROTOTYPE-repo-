@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/anacrolix/torrent"
@@ -78,6 +80,71 @@ func (privatePeers) Lookup(ip net.IP) (iplist.Range, bool) {
 	return iplist.Range{First: ip, Last: ip, Description: "non-public peer"}, blocked
 }
 
+// freeListenPort returns a port that accepts BitTorrent listeners on TCP and
+// UDP for both address families, so every socket anacrolix opens for the
+// client can bind on that number. Windows reserves port blocks for
+// Hyper-V/WinNAT that refuse binds (netsh interface ipv4 show excludedportrange
+// protocol=udp); a port can be free for TCP and refused for UDP with
+// WSAEACCES. anacrolix's own port-0 listen picks a TCP ephemeral port and then
+// reuses that number for uTP, which fails with "subsequent listen" and only
+// retries through the same OS allocator until it gives up.
+func freeListenPort() (int, error) {
+	var lastErr error
+	var b [2]byte
+	for attempt := 0; attempt < 64; attempt++ {
+		if _, err := rand.Read(b[:]); err != nil {
+			return 0, err
+		}
+		port := 49152 + int(binary.BigEndian.Uint16(b[:])%16384)
+		addr := ":" + strconv.Itoa(port)
+		var sockets []io.Closer
+		ok := true
+		for _, network := range []string{"tcp4", "udp4", "tcp6", "udp6"} {
+			var conn io.Closer
+			var err error
+			if strings.HasPrefix(network, "tcp") {
+				var l net.Listener
+				l, err = net.Listen(network, addr)
+				if err == nil {
+					conn = l
+				}
+			} else {
+				var pc net.PacketConn
+				pc, err = net.ListenPacket(network, addr)
+				if err == nil {
+					conn = pc
+				}
+			}
+			if err != nil {
+				if strings.HasSuffix(network, "6") && ipv6Unavailable(err) {
+					continue
+				}
+				ok, lastErr = false, err
+				break
+			}
+			sockets = append(sockets, conn)
+		}
+		for _, s := range sockets {
+			_ = s.Close()
+		}
+		if ok {
+			return port, nil
+		}
+	}
+	if lastErr == nil {
+		lastErr = errors.New("no bindable TCP/UDP port found")
+	}
+	return 0, lastErr
+}
+
+// ipv6Unavailable reports whether a failed IPv6 bind only means the host has
+// no usable IPv6 stack; anacrolix skips such networks the same way.
+func ipv6Unavailable(err error) bool {
+	return errors.Is(err, syscall.EAFNOSUPPORT) ||
+		errors.Is(err, syscall.EPROTONOSUPPORT) ||
+		errors.Is(err, syscall.EADDRNOTAVAIL)
+}
+
 func Open(ctx context.Context, hash string, options Options) (_ *Session, err error) {
 	if !hashPattern.MatchString(hash) {
 		return nil, errors.New("invalid torrent hash")
@@ -100,16 +167,25 @@ func Open(ctx context.Context, hash string, options Options) (_ *Session, err er
 		}
 	}()
 	cfg := torrent.NewDefaultClientConfig()
-	cfg.ListenPort = 0
+	listenPort, portErr := freeListenPort()
+	if portErr != nil {
+		return nil, fmt.Errorf("choose torrent listen port: %w", portErr)
+	}
+	cfg.ListenPort = listenPort
 	cfg.DefaultStorage = s.cache
 	cfg.NoDefaultPortForwarding = true
 	cfg.DisableWebtorrent = true // ordinary BitTorrent TCP/uTP, no WebRTC dependency at runtime
 	cfg.DisableWebseeds = true   // untrusted metainfo must not become an HTTP proxy
 	cfg.Seed = true
 	cfg.IPBlocklist = privatePeers{}
-	cfg.EstablishedConnsPerTorrent = 32
-	cfg.HalfOpenConnsPerTorrent = 8
-	cfg.TorrentPeersHighWater = 160
+	// Swarms with 100+ known peers (public trackers, DHT) often have most
+	// peers dead: dial a full batch concurrently instead of 8 at a time, or a
+	// cold stream can spend its whole 30-second first-read deadline finding a
+	// live peer. Values follow the anacrolix defaults the rest of the config
+	// was trimmed from.
+	cfg.EstablishedConnsPerTorrent = 50
+	cfg.HalfOpenConnsPerTorrent = 25
+	cfg.TorrentPeersHighWater = 500
 	cfg.MaxUnverifiedBytes = 8 << 20
 	cfg.DownloadRateLimiter = rate.NewLimiter(20<<20, 1<<20)
 	cfg.UploadRateLimiter = rate.NewLimiter(1<<20, 1<<20)
@@ -172,6 +248,8 @@ func Open(ctx context.Context, hash string, options Options) (_ *Session, err er
 	defer cancel()
 	select {
 	case <-s.torrent.GotInfo():
+	case <-s.cache.limitHit:
+		return nil, s.cache.limitErr
 	case <-metadataCtx.Done():
 		return nil, fmt.Errorf("torrent metadata unavailable: %w", metadataCtx.Err())
 	}
@@ -179,8 +257,8 @@ func Open(ctx context.Context, hash string, options Options) (_ *Session, err er
 		return nil, ctx.Err()
 	}
 	info := s.torrent.Info()
-	if info.TotalLength() > 100<<30 || info.PieceLength > 4<<20 || info.PieceLength < 1 || info.NumPieces() > 50000 || len(s.torrent.Files()) > 1000 {
-		return nil, errors.New("torrent metadata exceeds streaming resource limits")
+	if infoExceedsLimits(info) || len(s.torrent.Files()) > maxFiles {
+		return nil, metadataLimitError(info)
 	}
 	for i, f := range s.torrent.Files() {
 		name := f.DisplayPath()

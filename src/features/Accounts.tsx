@@ -13,6 +13,7 @@ import { TrackerConnections } from "./TrackerConnections";
 import { useApp } from "../core/Store";
 import { api } from "../providers";
 import { storage, saveFile } from "../core/storage";
+import { isMobile, hostedOrigin } from "../core/platform";
 import type { Media, Entry } from "../core/types";
 import { Modal } from "../components/ui";
 import { validateSnapshot } from "../core/workspace";
@@ -415,11 +416,20 @@ export function Accounts() {
                 : "Browsing as a guest. Sign in when you want to join a discussion."}
             </p>
           </div>
-          {app.user ? (
+          {app.communityUser || app.user ? (
             <span className="pill">
               <Check size={13} />
               Connected
             </span>
+          ) : isMobile() ? (
+            <a
+              className="button"
+              href={hostedOrigin + "/accounts"}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open Mochi site <ArrowUpRight size={15} />
+            </a>
           ) : (
             <a
               className="button"

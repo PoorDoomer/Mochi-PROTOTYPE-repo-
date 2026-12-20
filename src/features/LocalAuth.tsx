@@ -11,9 +11,11 @@ export function LocalAuth() {
     [busy, setBusy] = useState(false);
   useEffect(() => {
     if (new URLSearchParams(location.search).has("signout"))
-      api("/local-auth/logout", { method: "POST", body: "{}" }).then(() =>
-        location.assign("/"),
-      );
+      api("/local-auth/logout", { method: "POST", body: "{}" })
+        .then(() => location.assign("/"))
+        .catch((e) =>
+          setError((e as Error).message || "Could not sign out right now."),
+        );
     else
       api<{ configured: boolean }>("/local-auth/status")
         .then((r) => {
