@@ -131,7 +131,7 @@ export function Sources() {
   const videoAllowed = canWatchVideo();
   const sources = providerDefinitions.filter(
     (p) =>
-      (videoAllowed || p.category !== "Movies") &&
+      (videoAllowed || (p.category !== "Movies" && p.id !== "jikan")) &&
       (tab === "All sources" ||
         tab === p.category ||
         (tab === "Installed" &&
@@ -168,19 +168,19 @@ export function Sources() {
       </div>
       <div className="library-tabs">
         {[
-          "All sources",
-          "Installed",
-          "Books",
-          "Anime & manga",
-          ...(videoAllowed ? ["Movies"] : []),
-          "Research",
-        ].map((t) => (
+          ["All sources", "All sources"],
+          ["Installed", "Installed"],
+          ["Books", "Books"],
+          ["Anime & manga", videoAllowed ? "Anime & manga" : "Manga"],
+          ...(videoAllowed ? [["Movies", "Movies"]] : []),
+          ["Research", "Research"],
+        ].map(([value, label]) => (
           <button
-            className={tab === t ? "active" : ""}
-            key={t}
-            onClick={() => setTab(t)}
+            className={tab === value ? "active" : ""}
+            key={value}
+            onClick={() => setTab(value)}
           >
-            {t}
+            {label}
           </button>
         ))}
       </div>
