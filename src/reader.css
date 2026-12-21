@@ -2449,3 +2449,55 @@
 .manga-page .page-placeholder {
   overflow: hidden;
 }
+
+/* Paged turn progress loader: appears only when a cold page is slow. */
+.paged-turn-loader {
+  position: absolute;
+  left: 50%;
+  bottom: max(92px, calc(84px + env(safe-area-inset-bottom, 0px)));
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 32px);
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(16, 14, 21, 0.86);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.32);
+  transform: translateX(-50%);
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  animation: reader-fade 160ms ease both;
+}
+.manga-reader.paper .paged-turn-loader {
+  background: rgba(255, 253, 248, 0.92);
+  color: #33292d;
+  border-color: rgba(51, 41, 45, 0.14);
+}
+.reader-spinner {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  border-top-color: #f4a9cc;
+  animation: reader-spin 700ms linear infinite;
+}
+.manga-reader.paper .reader-spinner {
+  border-color: rgba(51, 41, 45, 0.18);
+  border-top-color: #964067;
+}
+@keyframes reader-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+[data-motion="reduced"] .reader-spinner {
+  animation-duration: 1800ms;
+}

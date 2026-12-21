@@ -214,6 +214,7 @@ const PageImage = memo(function PageImage({
                 : "")
             }
             alt={"Manga page " + (index + 1)}
+            loading="eager"
             decoding="async"
             fetchPriority={priority ? "high" : "low"}
             onLoad={(e) => {
@@ -332,7 +333,18 @@ function PagedSpread({
   const [shown, setShown] = useState({ page, step });
   const incomingKey = page + ":" + step;
   const [settled, setSettled] = useState({ key: "", indexes: [] as number[] });
+  const [loaderVisible, setLoaderVisible] = useState(false);
   const incoming = shown.page !== page || shown.step !== step;
+  // Keep instant/decoded turns silent; show a loading indicator only when a
+  // cold page takes long enough that the held previous page feels stuck.
+  useEffect(() => {
+    if (!incoming) {
+      setLoaderVisible(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setLoaderVisible(true), 120);
+    return () => window.clearTimeout(timer);
+  }, [incoming, incomingKey]);
   const indexesFor = useCallback(
     (start: number, count: number) => {
       const indexes: number[] = [];
@@ -384,7 +396,7 @@ function PagedSpread({
             url={urls[index]}
             index={index}
             active
-            priority={!hidden && position === 0}
+            priority={position === 0}
             aspect={ratioFor(index)}
             onRatio={onRatio}
             onSettled={hidden ? onSettled : undefined}
@@ -401,6 +413,22 @@ function PagedSpread({
     <div className="paged-stage">
       {incoming && layer(shown.page, shown.step, false)}
       {layer(page, step, incoming)}
+      {incoming && loaderVisible && (
+        <div
+          className="paged-turn-loader"
+          role="status"
+          aria-live="polite"
+        >
+          <span className="reader-spinner" aria-hidden="true" />
+          <span>
+            Loading page {page + 1}
+            {step === 2 && page + 1 < urls.length
+              ? "–" + Math.min(page + 2, urls.length)
+              : ""}
+            …
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -1357,6 +1385,10 @@ export function MangaReader({
       if (oldest === undefined) break;
       frames.delete(oldest);
     }
+    image.onerror = () => {
+      cache.delete(url);
+      if (frames.get(url) === image) frames.delete(url);
+    };
     if (typeof image.decode === "function")
       void image.decode().catch(() => {});
   }, []);
