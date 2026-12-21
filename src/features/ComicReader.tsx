@@ -7,7 +7,9 @@ import { comicUrlWindow } from "../core/reader-formats";
 export interface ComicPageAsset {
   name: string;
   type: string;
-  bytes: Uint8Array;
+  /** Eager bytes for small in-memory maps; streamed archives use `load`. */
+  bytes?: Uint8Array;
+  load?: () => Promise<Uint8Array>;
 }
 
 export function ComicReader({
@@ -27,6 +29,10 @@ export function ComicReader({
 }) {
   const app = useApp();
   const cacheRef = useRef(new Map<number, string>());
+  const pendingRef = useRef(new Set<number>());
+  const keepRef = useRef(new Set<number>());
+  const lastPagesRef = useRef<ComicPageAsset[] | null>(null);
+  const mountedRef = useRef(true);
   const stripRef = useRef<HTMLDivElement>(null);
   const [urls, setUrls] = useState<Record<number, string>>({});
   const [ratios, setRatios] = useState<Record<number, number>>({});
@@ -48,9 +54,27 @@ export function ComicReader({
     } catch {}
   }, [mode]);
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      for (const url of cacheRef.current.values()) URL.revokeObjectURL(url);
+      cacheRef.current.clear();
+      pendingRef.current.clear();
+      keepRef.current.clear();
+    };
+  }, []);
+
   // Only the current pages and a bounded neighborhood keep object URLs alive.
+  // Archive assets are streamed lazily on demand and revoked outside the window.
   useEffect(() => {
     if (!pages.length) return;
+    if (lastPagesRef.current !== pages) {
+      for (const url of cacheRef.current.values()) URL.revokeObjectURL(url);
+      cacheRef.current.clear();
+      pendingRef.current.clear();
+      lastPagesRef.current = pages;
+    }
     const window =
       mode === "paged"
         ? comicUrlWindow({
@@ -66,6 +90,7 @@ export function ComicReader({
             return indices;
           })();
     const keep = new Set(window);
+    keepRef.current = keep;
     let changed = false;
     for (const [index, url] of [...cacheRef.current]) {
       if (keep.has(index)) continue;
@@ -73,31 +98,36 @@ export function ComicReader({
       cacheRef.current.delete(index);
       changed = true;
     }
+    const commit = (index: number, asset: ComicPageAsset, bytes: Uint8Array) => {
+      if (!mountedRef.current || !keepRef.current.has(index)) return;
+      if (cacheRef.current.has(index)) return;
+      const url = URL.createObjectURL(
+        new Blob([bytes as BlobPart], { type: asset.type }),
+      );
+      cacheRef.current.set(index, url);
+      setUrls(Object.fromEntries(cacheRef.current));
+    };
     for (const index of window) {
-      if (cacheRef.current.has(index)) continue;
+      if (cacheRef.current.has(index) || pendingRef.current.has(index)) continue;
       const asset = pages[index];
       if (!asset) continue;
-      cacheRef.current.set(
-        index,
-        URL.createObjectURL(
-          new Blob([asset.bytes as BlobPart], { type: asset.type }),
-        ),
-      );
-      changed = true;
+      if (asset.bytes) {
+        commit(index, asset, asset.bytes);
+        changed = true;
+      } else if (asset.load) {
+        pendingRef.current.add(index);
+        void asset
+          .load()
+          .then((bytes) => commit(index, asset, bytes))
+          .catch(() => {})
+          .finally(() => pendingRef.current.delete(index));
+      }
     }
     if (changed || Object.keys(urls).length !== cacheRef.current.size)
       setUrls(Object.fromEntries(cacheRef.current));
     // `urls` intentionally omitted: this effect owns the URL cache.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pages, safePage, mode, spread]);
-
-  useEffect(
-    () => () => {
-      for (const url of cacheRef.current.values()) URL.revokeObjectURL(url);
-      cacheRef.current.clear();
-    },
-    [pages],
-  );
 
   // Vertical strip observers report the page currently in the reading band.
   useEffect(() => {

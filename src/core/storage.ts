@@ -3,6 +3,14 @@ import { normalizeHistory, type HistoryItem } from "./history";
 import { catalog } from "./catalog";
 import { apiOrigin } from "./platform";
 import { vault, vaultEnabled } from "./contentStore";
+import {
+  opfsAvailable,
+  opfsKeys,
+  opfsRead,
+  opfsRemove,
+  opfsRemovePrefix,
+  opfsSave,
+} from "./reader/opfs-store";
 import bundled from "../providers/bundled.json";
 import { TORRENTIO_ID } from "../providers/stremio";
 const read = <T>(key: string, fallback: T): T => {
@@ -136,6 +144,9 @@ export async function saveFiles(files: { id: string; blob: Blob }[]) {
     for (const file of files) await store.put(file.id, file.blob);
     return;
   }
+  // Primary offline tier: OPFS content-addressed blobs (deduplicated and
+  // random-access) with IndexedDB as the transparent fallback.
+  if (opfsAvailable() && (await opfsSave(files))) return;
   const db = await database();
   const write = (records: { id: string; value: unknown }[]) =>
     new Promise<void>((resolve, reject) => {
@@ -203,24 +214,23 @@ export async function getFiles(
       }
     };
   });
-  if (!vaultEnabled()) return legacy;
-  // Files saved through the vault are read from it; the legacy store still
-  // serves anything written before the flag was turned on.
-  const store = vault();
+  if (!vaultEnabled() && !opfsAvailable()) return legacy;
+  // Files saved through OPFS or the opt-in vault are read from them; the
+  // IndexedDB store still serves anything written before OPFS existed.
+  const opfs = legacy.some((blob) => !blob) ? await opfsRead(ids) : false;
+  const store = vaultEnabled() ? vault() : null;
   const results = [];
   for (let index = 0; index < ids.length; index++) {
-    const found = legacy[index];
-    if (found) {
-      results.push(found);
-      continue;
+    let found = legacy[index];
+    if (!found && opfs) found = opfs[index];
+    if (!found && store) {
+      try {
+        found = await store.get(ids[index]);
+      } catch {
+        found = undefined;
+      }
     }
-    let blob: Blob | undefined;
-    try {
-      blob = await store.get(ids[index]);
-    } catch {
-      blob = undefined;
-    }
-    results.push(blob);
+    results.push(found);
   }
   return results;
 }
@@ -228,6 +238,11 @@ export async function getFile(id: string) {
   return (await getFiles([id]))[0];
 }
 export async function removeFile(id: string) {
+  if (opfsAvailable()) {
+    try {
+      await opfsRemove(id);
+    } catch {}
+  }
   if (vaultEnabled()) {
     try {
       await vault().remove(id);
@@ -242,6 +257,11 @@ export async function removeFile(id: string) {
   });
 }
 export async function removeFilesWithPrefix(prefix: string) {
+  if (opfsAvailable()) {
+    try {
+      await opfsRemovePrefix(prefix);
+    } catch {}
+  }
   if (vaultEnabled()) {
     const store = vault();
     for (const key of await store.keys())
@@ -275,12 +295,19 @@ export async function fileKeys(prefix = "") {
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
   });
-  if (!vaultEnabled()) return legacy;
-  const stored = await vault().keys();
+  if (!vaultEnabled() && !opfsAvailable()) return legacy;
   const combined = new Set<string>(
     legacy.map((key) => String(key)).filter((key) => !prefix || key.startsWith(prefix)),
   );
-  for (const key of stored) if (!prefix || key.startsWith(prefix)) combined.add(key);
+  if (opfsAvailable()) {
+    const opfs = await opfsKeys(prefix);
+    if (opfs) for (const key of opfs) combined.add(key);
+  }
+  if (vaultEnabled()) {
+    const stored = await vault().keys();
+    for (const key of stored)
+      if (!prefix || key.startsWith(prefix)) combined.add(key);
+  }
   return [...combined];
 }
 export async function removeAssociatedDownloads(mediaId: string) {

@@ -48,3 +48,16 @@ Verification:
 - `npm test` ✅ 193 passed / 7 skipped
 - `npm run build` ✅
 - Targeted desktop+mobile Playwright (GPU overlay, manga reader/offline, seamless manhwa, immersive, comic spreads, chapter/history stories) ✅ 18 passed across runs
+
+## Phase 3 — Streaming ZIP/CBZ engine and OPFS deduplicating offline tier
+
+- Added `src/core/reader/streaming-zip.ts`: EOCD + central-directory parser, random-access Blob slicing, native `DecompressionStream("deflate-raw")` single-entry inflation, path-traversal and 64 MB/entry + 2 GB expanded safety limits. Opening/reading never requests the whole archive buffer.
+- Local CBZ now opens via streaming archive in `Reader.tsx`; `ComicReader` accepts lazy `load()` assets, materializes object URLs only for the bounded window, and revokes them on eviction/unmount.
+- Added `src/core/reader/opfs-store.ts`: OPFS primary offline blob store keyed by SHA-256 content digest, JSON index with serialized read-modify-write queue to prevent concurrent download clobbering, zero-copy File slices on read, prefix removal, clear and dedup stats. IndexedDB remains transparent fallback when OPFS is unavailable.
+- Wired `storage.ts` save/read/remove/keys through OPFS first, then legacy IndexedDB/vault; identical imports now share one physical blob.
+
+Verification:
+- `npm run typecheck` ✅
+- `npm test` ✅ 196 passed / 7 skipped (streaming ZIP on-demand, traversal/corrupt/64 MB limits, Node OPFS fallback)
+- `npm run build` ✅
+- Targeted Playwright desktop+mobile (offline downloads, local text offline, EPUB/CBZ import, comic reader, OPFS dedup test) ✅ 14 passed

@@ -192,6 +192,47 @@ test("EPUB reader updates CSS variables live, preps next chapter, searches, show
     .toBeGreaterThan(0);
 });
 
+test("OPFS primary offline store deduplicates identical imports by content digest", async ({
+  page,
+}) => {
+  await page.goto("/library");
+  const text = Buffer.from("A repeated cozy story stored once on disk. ".repeat(40));
+  for (const name of ["first-copy.txt", "second-copy.txt"]) {
+    await page.getByLabel("Import media files").setInputFiles({
+      name,
+      mimeType: "text/plain",
+      buffer: text,
+    });
+    await expect(page.getByRole("status")).toContainText("Ready for offline");
+  }
+  const stats = await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const dir = await root.getDirectoryHandle("mochi-files-v1");
+    const index = JSON.parse(
+      await (await (await dir.getFileHandle("_index.json")).getFile()).text(),
+    );
+    const entries = Object.entries(index.entries).map(([id, value]: any) => ({
+      id,
+      digest: value.digest,
+      type: value.type,
+    }));
+    let blobFiles = 0;
+    for await (const name of (dir as any).keys()) {
+      if (String(name).endsWith(".bin")) blobFiles++;
+    }
+    return {
+      entries: entries.length,
+      uniqueDigests: new Set(entries.map((entry) => entry.digest)).size,
+      blobFiles,
+      allText: entries.every((entry) => entry.type.startsWith("text/plain")),
+    };
+  });
+  expect(stats.entries).toBe(2);
+  expect(stats.uniqueDigests).toBe(1);
+  expect(stats.blobFiles).toBe(1);
+  expect(stats.allText).toBe(true);
+});
+
 test("local CBZ comics lazily materialize and evict page object URLs", async ({
   page,
 }) => {

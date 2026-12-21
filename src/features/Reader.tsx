@@ -46,7 +46,7 @@ import {
 import { useApp } from "../core/Store";
 import { catalog } from "../core/catalog";
 import { ArrowLeft } from "lucide-react";
-import { unpackAsync } from "../core/archive";
+import { openZipBlob } from "../core/reader/streaming-zip";
 import { EpubBook, openEpub, type EpubChapter } from "./EpubBook";
 import { ComicReader, type ComicPageAsset } from "./ComicReader";
 import { VideoPlayer } from "./VideoPlayer";
@@ -537,19 +537,18 @@ export function Reader({
           return;
         }
         if (blob && type === "cbz") {
-          const files = await unpackAsync(
-            new Uint8Array(await blob.arrayBuffer()),
-          );
+          const archive = await openZipBlob(blob);
           signal.throwIfAborted();
-          const sorted = Object.keys(files)
+          const sorted = archive
+            .names()
             .filter((n) => /\.(jpe?g|png|webp|gif)$/i.test(n))
             .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
           if (!sorted.length)
             throw new Error(
               "This comic archive contains no supported page images.",
             );
-          // Object URLs are materialized lazily by ComicReader only for the
-          // bounded pages around the current position.
+          // Streaming archive: entries are sliced from the Blob on demand and
+          // object URLs are materialized only for the bounded reading window.
           const assets: ComicPageAsset[] = sorted.map((n) => {
             const lower = n.toLowerCase();
             return {
@@ -561,7 +560,7 @@ export function Reader({
                   : lower.endsWith(".gif")
                     ? "image/gif"
                     : "image/jpeg",
-              bytes: files[n] as Uint8Array,
+              load: () => archive.read(n),
             };
           });
           if (!cancelled) setComicPages(assets);
