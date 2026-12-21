@@ -1,7 +1,14 @@
-import { useEffect, useRef, useState } from "react";
-import { Minus, Plus } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Minus, Plus, Search } from "lucide-react";
 import { useApp } from "../core/Store";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import {
+  pdfFitScale,
+  pdfSearchPages,
+  pdfStepZoom,
+  pdfTextLayerPosition,
+  type PdfFitMode,
+} from "../core/reader-formats";
 import {
   acceptedPage,
   anchorById,
@@ -10,6 +17,161 @@ import {
   saveAnchor,
   type AnchorCandidate,
 } from "../core/anchors";
+
+type PdfDocument = import("pdfjs-dist").PDFDocumentProxy;
+type PdfTextContent = Awaited<
+  ReturnType<import("pdfjs-dist").PDFPageProxy["getTextContent"]>
+>;
+type PdfLib = typeof import("pdfjs-dist");
+type RenderEntry = { canvas: HTMLCanvasElement; width: number; height: number };
+type RenderHandle = { promise: Promise<RenderEntry>; cancel: () => void };
+
+const DEFAULT_DIMS = { width: 612, height: 792 };
+const RENDER_CACHE_LIMIT = 8;
+const TEXT_CACHE_LIMIT = 24;
+const CONTENT_CACHE_LIMIT = 16;
+const CONTINUOUS_RADIUS = 2;
+
+function clampPage(index: number, total: number) {
+  return Math.max(0, Math.min(Math.max(0, total - 1), index));
+}
+
+function PdfCanvasPage({
+  doc,
+  pdfjs,
+  pageIndex,
+  scale,
+  density,
+  render,
+  content,
+  searchTerm,
+  onReady,
+  onError,
+}: {
+  doc: PdfDocument;
+  pdfjs: PdfLib | null;
+  pageIndex: number;
+  scale: number;
+  density: number;
+  render: (
+    doc: PdfDocument,
+    pageIndex: number,
+    scale: number,
+    density: number,
+  ) => RenderHandle;
+  content: (doc: PdfDocument, pageIndex: number) => Promise<PdfTextContent>;
+  searchTerm: string;
+  onReady: (pageIndex: number) => void;
+  onError: (message: string) => void;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const textRef = useRef<HTMLDivElement>(null);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setReady(false);
+    const handle = render(doc, pageIndex, scale, density);
+    handle.promise
+      .then((entry) => {
+        if (!active || !canvasRef.current) return;
+        const target = canvasRef.current;
+        target.width = entry.width;
+        target.height = entry.height;
+        target.style.width = entry.canvas.width / density + "px";
+        target.style.height = entry.canvas.height / density + "px";
+        const context = target.getContext("2d");
+        context?.clearRect(0, 0, target.width, target.height);
+        context?.drawImage(entry.canvas, 0, 0);
+        setReady(true);
+        onReady(pageIndex);
+      })
+      .catch((error) => {
+        if (
+          active &&
+          error?.name !== "RenderingCancelledException" &&
+          error?.name !== "AbortError"
+        ) {
+          onError(error?.message || "This PDF page could not be drawn.");
+        }
+      });
+    return () => {
+      active = false;
+      handle.cancel();
+    };
+  }, [doc, pageIndex, scale, density, render, onReady, onError]);
+
+  // Selectable text layer, deferred until the page bitmap is on screen.
+  useEffect(() => {
+    if (!ready || !pdfjs || !textRef.current) return;
+    let active = true;
+    const container = textRef.current;
+    void (async () => {
+      try {
+        const textContent = await content(doc, pageIndex);
+        if (!active) return;
+        const page = await doc.getPage(pageIndex + 1);
+        if (!active) return;
+        const viewport = page.getViewport({ scale });
+        container.replaceChildren();
+        container.style.width = Math.max(1, Math.round(viewport.width)) + "px";
+        container.style.height =
+          Math.max(1, Math.round(viewport.height)) + "px";
+        const styles = textContent.styles as Record<
+          string,
+          { ascent?: number; fontFamily?: string }
+        >;
+        const needle = searchTerm.trim().toLowerCase();
+        for (const item of textContent.items) {
+          if (!("str" in item) || !item.str.trim()) continue;
+          const style = styles?.[item.fontName];
+          const ascent =
+            Number.isFinite(style?.ascent) && (style?.ascent || 0) > 0
+              ? style!.ascent!
+              : 0.8;
+          const position = pdfTextLayerPosition(
+            viewport.transform as number[],
+            item.transform as number[],
+            ascent,
+          );
+          const span = document.createElement("span");
+          span.textContent = item.str;
+          span.style.left = position.left.toFixed(2) + "px";
+          span.style.top = position.top.toFixed(2) + "px";
+          span.style.fontSize = position.fontSize.toFixed(2) + "px";
+          if (style?.fontFamily) span.style.fontFamily = style.fontFamily;
+          if (position.angle)
+            span.style.transform = "rotate(" + position.angle + "rad)";
+          if (needle && item.str.toLowerCase().includes(needle))
+            span.classList.add("pdf-search-hit");
+          container.appendChild(span);
+        }
+      } catch {
+        // The canvas stays readable even if a text layer cannot be decoded.
+      }
+    })();
+    return () => {
+      active = false;
+      container.replaceChildren();
+    };
+  }, [ready, pdfjs, doc, pageIndex, scale, content, searchTerm]);
+
+  return (
+    <div
+      className={"pdf-page-slot" + (ready ? " is-ready" : "")}
+      data-pdf-page={pageIndex}
+    >
+      <canvas ref={canvasRef} aria-label={"PDF page " + (pageIndex + 1)} />
+      <div className="pdf-text-layer" ref={textRef} aria-hidden="true" />
+      {!ready && (
+        <div className="pdf-page-placeholder" role="status">
+          <span className="page-skeleton" aria-hidden="true" />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function PdfBook({
   url,
   page,
@@ -24,24 +186,63 @@ export function PdfBook({
   onTotal: (n: number) => void;
 }) {
   const app = useApp(),
-    canvas = useRef<HTMLCanvasElement>(null),
-    [doc, setDoc] = useState<import("pdfjs-dist").PDFDocumentProxy | null>(
-      null,
-    ),
+    scrollRef = useRef<HTMLDivElement>(null),
+    [doc, setDoc] = useState<PdfDocument | null>(null),
+    [pdfjs, setPdfjs] = useState<PdfLib | null>(null),
     [error, setError] = useState(""),
     [text, setText] = useState(""),
+    [textLoading, setTextLoading] = useState(false),
     [loading, setLoading] = useState(true),
-    [scale, setScale] = useState(1);
+    [fit, setFit] = useState<PdfFitMode>("page"),
+    [layout, setLayout] = useState<"single" | "continuous">("single"),
+    [zoom, setZoom] = useState(1),
+    [viewport, setViewport] = useState({ width: 880, height: 560 }),
+    [pageDims, setPageDims] = useState<
+      Record<number, { width: number; height: number }>
+    >({}),
+    [query, setQuery] = useState(""),
+    [searchResults, setSearchResults] = useState<
+      { page: number; count: number }[] | null
+    >(null),
+    [searchIndex, setSearchIndex] = useState(0),
+    [searching, setSearching] = useState(false);
   const [pending, setPending] = useState<{
     candidates: AnchorCandidate[];
     reason: string;
   } | null>(null);
+  const cacheRef = useRef(new Map<string, RenderEntry>());
+  const inflightRef = useRef(new Map<string, RenderHandle>());
+  const dimsRef = useRef(new Map<number, { width: number; height: number }>());
+  const textCacheRef = useRef(new Map<number, string>());
+  const contentCacheRef = useRef(new Map<number, PdfTextContent>());
+  const contentInflightRef = useRef(new Map<number, Promise<PdfTextContent>>());
+  const searchRun = useRef(0);
+  const reportLock = useRef(0);
   const entry = app.entries.find((e) => e.media.id === mediaId);
+
   useEffect(() => {
     let active = true,
       task: import("pdfjs-dist").PDFDocumentLoadingTask | undefined;
+    for (const handle of inflightRef.current.values()) handle.cancel();
+    inflightRef.current.clear();
+    cacheRef.current.clear();
+    dimsRef.current.clear();
+    textCacheRef.current.clear();
+    contentCacheRef.current.clear();
+    contentInflightRef.current.clear();
+    searchRun.current++;
+    setDoc(null);
+    setPdfjs(null);
     setError("");
     setLoading(true);
+    setText("");
+    setTextLoading(false);
+    setPageDims({});
+    setPending(null);
+    setSearchResults(null);
+    setQuery("");
+    setSearchIndex(0);
+    setSearching(false);
     void import("pdfjs-dist")
       .then(async (pdf) => {
         pdf.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -60,6 +261,7 @@ export function PdfBook({
           await task.destroy();
           return;
         }
+        setPdfjs(pdf);
         setDoc(d);
         onTotal(d.numPages);
       })
@@ -71,58 +273,297 @@ export function PdfBook({
       });
     return () => {
       active = false;
+      for (const handle of inflightRef.current.values()) handle.cancel();
+      inflightRef.current.clear();
       void task?.destroy();
     };
   }, [url]);
+
   useEffect(() => {
-    if (!doc || !canvas.current) return;
-    let active = true,
-      render: import("pdfjs-dist").RenderTask | undefined;
-    setLoading(true);
-    void doc
-      .getPage(Math.max(1, Math.min(doc.numPages, page + 1)))
-      .then(async (p) => {
-        if (!active || !canvas.current) return;
-        const c = canvas.current,
-          viewport = p.getViewport({ scale }),
-          density = Math.min(devicePixelRatio || 1, 2);
-        c.width = Math.floor(viewport.width * density);
-        c.height = Math.floor(viewport.height * density);
-        c.style.width = viewport.width + "px";
-        render = p.render({
-          canvas: c,
+    const node = scrollRef.current;
+    if (!node) return;
+    const measure = () => {
+      const width = node.clientWidth;
+      const height = node.clientHeight;
+      if (width <= 0 || height <= 0) return;
+      setViewport((previous) =>
+        Math.abs(previous.width - width) < 2 &&
+        Math.abs(previous.height - height) < 2
+          ? previous
+          : { width, height },
+      );
+    };
+    measure();
+    const observer =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(measure)
+        : null;
+    observer?.observe(node);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [layout]);
+
+  const loadDims = useCallback(async (d: PdfDocument, index: number) => {
+    const known = dimsRef.current.get(index);
+    if (known) return known;
+    const p = await d.getPage(index + 1);
+    const base = p.getViewport({ scale: 1 });
+    const dims = { width: base.width, height: base.height };
+    dimsRef.current.set(index, dims);
+    setPageDims((previous) =>
+      previous[index]?.width === dims.width &&
+      previous[index]?.height === dims.height
+        ? previous
+        : { ...previous, [index]: dims },
+    );
+    return dims;
+  }, []);
+
+  const renderPage = useCallback(
+    (
+      d: PdfDocument,
+      index: number,
+      scale: number,
+      density: number,
+    ): RenderHandle => {
+      const key = index + "|" + scale.toFixed(3) + "|" + density;
+      const cached = cacheRef.current.get(key);
+      if (cached) {
+        cacheRef.current.delete(key);
+        cacheRef.current.set(key, cached);
+        return { promise: Promise.resolve(cached), cancel() {} };
+      }
+      const existing = inflightRef.current.get(key);
+      if (existing) return existing;
+      let task: import("pdfjs-dist").RenderTask | undefined;
+      let cancelled = false;
+      const handle: RenderHandle = {
+        promise: Promise.resolve({} as RenderEntry),
+        cancel: () => {},
+      };
+      const run = (async () => {
+        const p = await d.getPage(index + 1);
+        if (cancelled) throw new DOMException("Cancelled", "AbortError");
+        const viewport = p.getViewport({ scale });
+        const off = document.createElement("canvas");
+        off.width = Math.max(1, Math.floor(viewport.width * density));
+        off.height = Math.max(1, Math.floor(viewport.height * density));
+        const context = off.getContext("2d");
+        if (!context) throw new Error("Canvas 2D is unavailable.");
+        task = p.render({
+          canvas: off,
           viewport,
           transform: [density, 0, 0, density, 0, 0],
         });
-        const data = await p.getTextContent();
-        const pageText = data.items
-          .map((i) => ("str" in i ? i.str : ""))
-            .join(" ");
-        if (active) {
-          setText(pageText);
+        await task.promise;
+        if (cancelled) throw new DOMException("Cancelled", "AbortError");
+        const entry = { canvas: off, width: off.width, height: off.height };
+        cacheRef.current.set(key, entry);
+        while (cacheRef.current.size > RENDER_CACHE_LIMIT)
+          cacheRef.current.delete(cacheRef.current.keys().next().value!);
+        return entry;
+      })();
+      handle.promise = run.finally(() => {
+        if (inflightRef.current.get(key) === handle)
+          inflightRef.current.delete(key);
+      });
+      handle.cancel = () => {
+        if (cancelled) return;
+        cancelled = true;
+        try {
+          task?.cancel();
+        } catch {}
+        if (inflightRef.current.get(key) === handle)
+          inflightRef.current.delete(key);
+      };
+      inflightRef.current.set(key, handle);
+      return handle;
+    },
+    [],
+  );
+
+  const loadContent = useCallback(
+    (d: PdfDocument, index: number): Promise<PdfTextContent> => {
+      const cached = contentCacheRef.current.get(index);
+      if (cached) return Promise.resolve(cached);
+      const inflight = contentInflightRef.current.get(index);
+      if (inflight) return inflight;
+      const promise = d
+        .getPage(index + 1)
+        .then((p) => p.getTextContent())
+        .then((content) => {
+          contentCacheRef.current.set(index, content);
+          while (contentCacheRef.current.size > CONTENT_CACHE_LIMIT)
+            contentCacheRef.current.delete(
+              contentCacheRef.current.keys().next().value!,
+            );
+          return content;
+        });
+      contentInflightRef.current.set(index, promise);
+      void promise
+        .finally(() => {
+          if (contentInflightRef.current.get(index) === promise)
+            contentInflightRef.current.delete(index);
+        })
+        .catch(() => {});
+      return promise;
+    },
+    [],
+  );
+
+  const pageText = useCallback(
+    async (d: PdfDocument, index: number) => {
+      const cached = textCacheRef.current.get(index);
+      if (cached !== undefined) return cached;
+      const content = await loadContent(d, index);
+      const value = content.items
+        .map((item) => ("str" in item ? item.str : ""))
+        .join(" ");
+      textCacheRef.current.set(index, value);
+      while (textCacheRef.current.size > TEXT_CACHE_LIMIT)
+        textCacheRef.current.delete(textCacheRef.current.keys().next().value!);
+      return value;
+    },
+    [loadContent],
+  );
+
+  const totalPages = doc?.numPages || 0;
+  const safePage = totalPages ? clampPage(page, totalPages) : Math.max(0, page);
+  const currentDims = pageDims[safePage] || DEFAULT_DIMS;
+  const effectiveScale = pdfFitScale({
+    fit,
+    pageWidth: currentDims.width,
+    pageHeight: currentDims.height,
+    viewportWidth: Math.max(160, viewport.width - 36),
+    viewportHeight: Math.max(160, viewport.height - 36),
+    zoom,
+  });
+  const density = Math.min(
+    typeof devicePixelRatio === "number" ? devicePixelRatio || 1 : 1,
+    2,
+  );
+
+  useEffect(() => {
+    if (!doc) return;
+    void loadDims(doc, safePage).catch(() => {});
+  }, [doc, safePage, loadDims]);
+
+  useEffect(() => {
+    if (!doc) return;
+    setLoading(true);
+    setError("");
+  }, [doc, safePage, effectiveScale, layout, fit]);
+
+  const handleReady = useCallback(() => {
+    setLoading(false);
+  }, []);
+  const handleError = useCallback((message: string) => {
+    setError(message);
+    setLoading(false);
+  }, []);
+
+  // Defer text extraction until after the page bitmap has painted. Anchors are
+  // refreshed once the text arrives, off the critical path.
+  useEffect(() => {
+    if (!doc) return;
+    let active = true;
+    let cancel: (() => void) | undefined;
+    setText("");
+    setTextLoading(true);
+    const run = () => {
+      void pageText(doc, safePage)
+        .then((value) => {
+          if (!active) return;
+          setText(value);
+          setTextLoading(false);
           if (mediaId) {
             const ref = saveAnchor(
-              createPdfAnchor({ mediaId, page, text: pageText }),
+              createPdfAnchor({ mediaId, page: safePage, text: value }),
             );
             app.update(mediaId, (latest) => ({
-              position: { ...latest.position, kind: "file", page, anchor: ref },
+              position: { ...latest.position, kind: "file", page: safePage, anchor: ref },
             }));
           }
-        }
-        await render.promise;
-        if (active) setLoading(false);
-      })
-      .catch((e) => {
-        if (active && e.name !== "RenderingCancelledException") {
-          setError(e.message);
-          setLoading(false);
-        }
-      });
+        })
+        .catch(() => {
+          if (active) setTextLoading(false);
+        });
+    };
+    const idle = (
+      window as unknown as {
+        requestIdleCallback?: (
+          callback: () => void,
+          options?: { timeout: number },
+        ) => number;
+        cancelIdleCallback?: (id: number) => void;
+      }
+    ).requestIdleCallback;
+    if (typeof idle === "function") {
+      const id = idle(run, { timeout: 300 });
+      cancel = () =>
+        (
+          window as unknown as { cancelIdleCallback?: (id: number) => void }
+        ).cancelIdleCallback?.(id);
+    } else {
+      const id = window.setTimeout(run, 0);
+      cancel = () => window.clearTimeout(id);
+    }
     return () => {
       active = false;
-      render?.cancel();
+      cancel?.();
     };
-  }, [doc, page, scale]);
+    // Store updates from app.update must not retrigger this deferred extraction.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc, safePage, mediaId, pageText]);
+
+  // Offscreen pre-render of the next page in single-page mode.
+  useEffect(() => {
+    if (!doc || layout !== "single" || totalPages <= 1) return;
+    let active = true;
+    let handle: RenderHandle | null = null;
+    const timer = window.setTimeout(() => {
+      if (!active) return;
+      const neighbour =
+        safePage + 1 < totalPages ? safePage + 1 : safePage - 1;
+      if (neighbour < 0) return;
+      void loadDims(doc, neighbour)
+        .then((dims) => {
+          if (!active) return;
+          const scale = pdfFitScale({
+            fit,
+            pageWidth: dims.width,
+            pageHeight: dims.height,
+            viewportWidth: Math.max(160, viewport.width - 36),
+            viewportHeight: Math.max(160, viewport.height - 36),
+            zoom,
+          });
+          handle = renderPage(doc, neighbour, scale, density);
+          handle.promise.catch(() => {});
+        })
+        .catch(() => {});
+    }, 140);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      handle?.cancel();
+    };
+  }, [
+    doc,
+    layout,
+    safePage,
+    totalPages,
+    fit,
+    zoom,
+    viewport.width,
+    viewport.height,
+    density,
+    loadDims,
+    renderPage,
+  ]);
+
   // Opening a PDF resolves its durable anchor by reading only the bounded
   // neighborhood around the saved page, then falls back to the saved number.
   const anchorRef = entry?.position?.anchor;
@@ -132,37 +573,148 @@ export function PdfBook({
     const anchor = anchorById(anchorRef.id);
     if (!anchor || anchor.format !== "pdf") return;
     let active = true;
-    void (async () => {
-      const radius = 3;
-      const from = Math.max(0, savedPage - radius);
-      const to = Math.min(doc.numPages - 1, savedPage + radius);
-      const pages: string[] = new Array(doc.numPages).fill("");
-      for (let index = from; index <= to; index++) {
-        const content = await (await doc.getPage(index + 1)).getTextContent();
-        pages[index] = content.items
-          .map((i) => ("str" in i ? i.str : ""))
-          .join(" ");
-      }
-      if (!active) return;
-      const resolution = resolveAnchor(anchor, {
-        format: "pdf",
-        pages,
-        page: savedPage,
-      });
-      if (resolution.needsApproval) {
-        setPending({
-          candidates: resolution.candidates,
-          reason: resolution.reason,
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const radius = 3;
+        const from = Math.max(0, savedPage - radius);
+        const to = Math.min(doc.numPages - 1, savedPage + radius);
+        const pages: string[] = new Array(doc.numPages).fill("");
+        for (let index = from; index <= to; index++)
+          pages[index] = await pageText(doc, index);
+        if (!active) return;
+        const resolution = resolveAnchor(anchor, {
+          format: "pdf",
+          pages,
+          page: savedPage,
         });
-        return;
-      }
-      const next = acceptedPage(resolution, savedPage);
-      if (next !== savedPage && next >= 0 && next < doc.numPages) onPage(next);
-    })();
+        if (resolution.needsApproval) {
+          setPending({
+            candidates: resolution.candidates,
+            reason: resolution.reason,
+          });
+          return;
+        }
+        const next = acceptedPage(resolution, savedPage);
+        if (next !== savedPage && next >= 0 && next < doc.numPages)
+          onPage(next);
+      })().catch(() => {});
+    }, 0);
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
-  }, [doc, anchorRef?.id, mediaId]);
+  }, [doc, anchorRef?.id, mediaId, pageText]);
+
+  const visibleContinuousPage = useCallback(() => {
+    const node = scrollRef.current;
+    if (!node) return safePage;
+    const slots = Array.from(
+      node.querySelectorAll<HTMLElement>("[data-pdf-page]"),
+    );
+    if (!slots.length) return safePage;
+    const marker = node.scrollTop + node.clientHeight * 0.35;
+    let best = safePage;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const slot of slots) {
+      const top = slot.offsetTop;
+      const bottom = top + slot.offsetHeight;
+      const distance =
+        marker < top ? top - marker : marker > bottom ? marker - bottom : 0;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = Number(slot.dataset.pdfPage || 0);
+      }
+    }
+    return clampPage(best, totalPages);
+  }, [safePage, totalPages]);
+
+  useEffect(() => {
+    if (!doc || layout !== "continuous") return;
+    const node = scrollRef.current;
+    if (!node) return;
+    let frame = 0;
+    const onScroll = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (Date.now() < reportLock.current) return;
+        const next = visibleContinuousPage();
+        if (next !== safePage) onPage(next);
+      });
+    };
+    node.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      node.removeEventListener("scroll", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [doc, layout, safePage, onPage, visibleContinuousPage]);
+
+  useEffect(() => {
+    if (!doc || layout !== "continuous") return;
+    const node = scrollRef.current;
+    if (!node) return;
+    const slot = node.querySelector<HTMLElement>(
+      '[data-pdf-page="' + safePage + '"]',
+    );
+    if (!slot) return;
+    const marker = node.scrollTop + node.clientHeight * 0.35;
+    const top = slot.offsetTop;
+    const bottom = top + slot.offsetHeight;
+    if (marker < top || marker > bottom) {
+      reportLock.current = Date.now() + 160;
+      node.scrollTo({ top: Math.max(0, top - 12) });
+    }
+  }, [doc, layout, safePage]);
+
+  const searchTerm = searchResults?.length ? query.trim() : "";
+  const activeSearchPage = searchResults?.[searchIndex]?.page;
+
+  async function runSearch(event: React.FormEvent) {
+    event.preventDefault();
+    const needle = query.trim();
+    const d = doc;
+    if (!needle || !d) return;
+    const run = ++searchRun.current;
+    setSearching(true);
+    setSearchResults(null);
+    try {
+      const texts: string[] = [];
+      for (let index = 0; index < d.numPages; index++) {
+        if (searchRun.current !== run) return;
+        texts.push(await pageText(d, index));
+      }
+      if (searchRun.current !== run) return;
+      const results = pdfSearchPages(texts, needle);
+      setSearchResults(results);
+      setSearchIndex(0);
+      if (results[0] && results[0].page !== safePage)
+        onPage(results[0].page);
+    } catch {
+      if (searchRun.current === run) setSearchResults([]);
+    } finally {
+      if (searchRun.current === run) setSearching(false);
+    }
+  }
+
+  function selectSearchResult(index: number) {
+    if (!searchResults?.length) return;
+    const next =
+      (index + searchResults.length) % searchResults.length;
+    setSearchIndex(next);
+    const target = searchResults[next].page;
+    if (target !== safePage) onPage(target);
+  }
+
+  const fitScale = (dims: { width: number; height: number }) =>
+    pdfFitScale({
+      fit,
+      pageWidth: dims.width,
+      pageHeight: dims.height,
+      viewportWidth: Math.max(160, viewport.width - 36),
+      viewportHeight: Math.max(160, viewport.height - 36),
+      zoom,
+    });
+
   return (
     <div className="pdf-book">
       {pending && (
@@ -198,15 +750,15 @@ export function PdfBook({
             aria-label="PDF page"
             type="number"
             min="1"
-            max={doc?.numPages || 1}
+            max={totalPages || 1}
             disabled={!doc}
-            value={page + 1}
+            value={safePage + 1}
             onChange={(e) =>
               onPage(
                 Math.max(
                   0,
                   Math.min(
-                    (doc?.numPages || 1) - 1,
+                    (totalPages || 1) - 1,
                     Number(e.target.value) - 1,
                   ),
                 ),
@@ -214,28 +766,114 @@ export function PdfBook({
             }
           />
         </label>
-        <span className="pdf-page-total">of {doc?.numPages || "…"}</span>
+        <span className="pdf-page-total">of {totalPages || "…"}</span>
+        <label className="pdf-fit-field">
+          <span>Fit</span>
+          <select
+            aria-label="PDF fit"
+            value={fit}
+            disabled={!doc}
+            onChange={(e) => setFit(e.target.value as PdfFitMode)}
+          >
+            <option value="page">Fit page</option>
+            <option value="width">Fit width</option>
+            <option value="actual">Actual size</option>
+            <option value="custom">Custom zoom</option>
+          </select>
+        </label>
+        <label className="pdf-layout-field">
+          <span>Layout</span>
+          <select
+            aria-label="PDF layout"
+            value={layout}
+            disabled={!doc}
+            onChange={(e) =>
+              setLayout(e.target.value as "single" | "continuous")
+            }
+          >
+            <option value="single">Single page</option>
+            <option value="continuous">Continuous scroll</option>
+          </select>
+        </label>
         <div className="pdf-zoom" role="group" aria-label="PDF zoom">
           <button
             className="icon-button"
             aria-label="Zoom PDF out"
-            disabled={scale <= 0.5}
-            onClick={() => setScale((s) => Math.max(0.5, s - 0.25))}
+            disabled={effectiveScale <= 0.25}
+            onClick={() => {
+              setFit("custom");
+              setZoom(pdfStepZoom(effectiveScale, -1));
+            }}
           >
             <Minus size={16} />
           </button>
-          <span>{Math.round(scale * 100)}%</span>
+          <span>{Math.round(effectiveScale * 100)}%</span>
           <button
             className="icon-button"
             aria-label="Zoom PDF in"
-            disabled={scale >= 3}
-            onClick={() => setScale((s) => Math.min(3, s + 0.25))}
+            disabled={effectiveScale >= 5}
+            onClick={() => {
+              setFit("custom");
+              setZoom(pdfStepZoom(effectiveScale, 1));
+            }}
           >
             <Plus size={16} />
           </button>
         </div>
+        <form
+          className="pdf-search"
+          role="search"
+          onSubmit={(event) => void runSearch(event)}
+        >
+          <input
+            type="search"
+            aria-label="Search PDF"
+            placeholder="Search PDF"
+            maxLength={80}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              searchRun.current++;
+              setSearching(false);
+              setSearchResults(null);
+            }}
+          />
+          <button
+            className="button"
+            type="submit"
+            disabled={!doc || !query.trim() || searching}
+          >
+            <Search size={15} />
+            {searching ? "Searching…" : "Find"}
+          </button>
+        </form>
+        {searchResults && searchResults.length > 1 && (
+          <div className="pdf-search-nav">
+            <button
+              className="button"
+              aria-label="Previous PDF match"
+              onClick={() => selectSearchResult(searchIndex - 1)}
+            >
+              Previous
+            </button>
+            <button
+              className="button"
+              aria-label="Next PDF match"
+              onClick={() => selectSearchResult(searchIndex + 1)}
+            >
+              Next match
+            </button>
+          </div>
+        )}
+        {searchResults && (
+          <span className="pdf-search-status" role="status">
+            {searchResults.length
+              ? `Page ${(activeSearchPage ?? searchResults[0].page) + 1} · match ${searchIndex + 1} of ${searchResults.length}`
+              : "No PDF matches"}
+          </span>
+        )}
       </div>
-      {loading && (
+      {loading && !error && (
         <p className="pdf-loading" role="status">
           Preparing paper…
         </p>
@@ -246,16 +884,78 @@ export function PdfBook({
         </p>
       )}
       <div
-        className="pdf-canvas-scroll"
+        className={
+          "pdf-canvas-scroll" + (layout === "continuous" ? " pdf-continuous" : "")
+        }
+        ref={scrollRef}
         tabIndex={0}
         role="region"
-        aria-label="PDF page view"
+        aria-label={
+          layout === "continuous" ? "PDF continuous pages" : "PDF page view"
+        }
       >
-        <canvas ref={canvas} aria-label={"PDF page " + (page + 1)} />
+        {doc &&
+          (layout === "continuous" ? (
+            <div className="pdf-continuous-track">
+              {Array.from({ length: doc.numPages }, (_, index) => {
+                const dims =
+                  pageDims[index] || dimsRef.current.get(index) || DEFAULT_DIMS;
+                const scale = fitScale(dims);
+                if (Math.abs(index - safePage) > CONTINUOUS_RADIUS) {
+                  return (
+                    <div
+                      key={index}
+                      className="pdf-page-placeholder-slot"
+                      data-pdf-page={index}
+                      aria-hidden="true"
+                      style={{
+                        height:
+                          Math.round(dims.height * scale) + 18 + "px",
+                      }}
+                    />
+                  );
+                }
+                return (
+                  <PdfCanvasPage
+                    key={index}
+                    doc={doc}
+                    pdfjs={pdfjs}
+                    pageIndex={index}
+                    scale={scale}
+                    density={density}
+                    render={renderPage}
+                    content={loadContent}
+                    searchTerm={searchTerm}
+                    onReady={handleReady}
+                    onError={handleError}
+                  />
+                );
+              })}
+            </div>
+          ) : (
+            <PdfCanvasPage
+              key={safePage + ":" + effectiveScale.toFixed(3)}
+              doc={doc}
+              pdfjs={pdfjs}
+              pageIndex={safePage}
+              scale={effectiveScale}
+              density={density}
+              render={renderPage}
+              content={loadContent}
+              searchTerm={searchTerm}
+              onReady={handleReady}
+              onError={handleError}
+            />
+          ))}
       </div>
       <details className="pdf-text-details">
         <summary>Selectable page text</summary>
-        <p className="pdf-selectable-text">{text}</p>
+        <p
+          className="pdf-selectable-text"
+          aria-busy={textLoading}
+        >
+          {text || (textLoading ? "Reading page text…" : "")}
+        </p>
       </details>
     </div>
   );

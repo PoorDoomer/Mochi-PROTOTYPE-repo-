@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useState, useRef } from "react";
 import DOMPurify from "dompurify";
+import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { unpackAsync } from "../core/archive";
 import { useApp } from "../core/Store";
+import {
+  epubColumnPageCount,
+  epubFontFamily,
+  epubSearchMatches,
+} from "../core/reader-formats";
 import {
   acceptedPage,
   anchorById,
@@ -12,13 +18,49 @@ import {
   type AnchorCandidate,
 } from "../core/anchors";
 import type { AnchorRef } from "../core/types";
+
 export interface EpubChapter {
   /** Manifest id of the spine entry: stable across text-only revisions. */
   spineId: string;
   title: string;
   html: string;
   language: string;
+  /** Sanitized internal footnote markup keyed by a safe data id. */
+  footnotes?: Record<string, string>;
 }
+
+function escapeHtml(value: string) {
+  return value.replace(
+    /[&<>"']/g,
+    (character) =>
+      ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[character]!,
+  );
+}
+
+function buildEpubDocument(chapter?: EpubChapter) {
+  const title = escapeHtml(chapter?.title || "EPUB chapter");
+  const language = escapeHtml(chapter?.language || "en");
+  return `<!doctype html><html lang="${language}"><head><title>${title}</title><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob:; style-src 'unsafe-inline'"><style>
+:root{--epub-bg:#fffdf9;--epub-fg:#33292d;--epub-strong:#2a2125;--epub-muted:#5a4e54;--epub-rule:#cf8fa9;--epub-accent:#8a4765;--epub-mark:#ffe6a1;--epub-font-family:Georgia,serif;--epub-font-size:19px;--epub-line-height:1.9;--epub-width:780px;--epub-letter-spacing:normal;--epub-columns:1;--epub-pad-x:clamp(20px,5vw,56px);--epub-pad-y:32px}
+*{box-sizing:border-box}
+html{background:var(--epub-bg);color:var(--epub-fg)}
+body{font-family:var(--epub-font-family);font-size:var(--epub-font-size);line-height:var(--epub-line-height);max-width:var(--epub-width);margin:0 auto;padding:var(--epub-pad-y) var(--epub-pad-x) 72px;color:var(--epub-fg);background:var(--epub-bg);overflow-wrap:anywhere;letter-spacing:var(--epub-letter-spacing);-webkit-font-smoothing:antialiased}
+p{margin:0 0 1.05em}h1,h2,h3{line-height:1.25;letter-spacing:-.02em;margin:0 0 .6em;color:var(--epub-strong)}h1{font-size:1.7em}h2{font-size:1.35em}img{max-width:100%;height:auto;border-radius:8px}blockquote{margin:1.2em 0;padding:.2em 0 .2em 1em;border-left:3px solid var(--epub-rule);color:var(--epub-muted)}mark{background:var(--epub-mark);color:inherit;border-radius:3px;padding:0 .08em}a{color:var(--epub-accent);cursor:pointer}a[data-footnote-id]{text-decoration:underline dotted;text-underline-offset:2px;font-size:.78em;vertical-align:super;line-height:0}
+html.epub-pages{height:100%;overflow-x:auto;overflow-y:hidden}
+html.epub-pages body{height:100%;max-width:none;margin:0;padding:0;overflow:visible}
+html.epub-pages main{height:100%;max-width:none;margin:0;padding:var(--epub-pad-y) var(--epub-pad-x) 48px;column-count:var(--epub-columns);column-gap:48px;column-fill:auto;overflow-wrap:anywhere}
+html.epub-pages img,html.epub-pages h1,html.epub-pages h2,html.epub-pages h3{break-inside:avoid}
+html.epub-pages h1,html.epub-pages h2,html.epub-pages h3{break-after:avoid}
+@media (max-width:520px){body{padding:24px 20px 64px}html.epub-pages main{padding:24px 20px 40px}}
+</style></head><body><main>${chapter?.html || ""}</main></body></html>`;
+}
+
 export async function openEpub(
   blob: Blob,
 ): Promise<{ chapters: EpubChapter[]; dispose: () => void }> {
@@ -51,6 +93,22 @@ export async function openEpub(
     decodeURIComponent(
       new URL(name, "https://epub.invalid/" + base).pathname.slice(1),
     );
+  const bodySanitize = {
+    ADD_URI_SAFE_ATTR: ["src"],
+    FORBID_TAGS: [
+      "script",
+      "style",
+      "iframe",
+      "form",
+      "input",
+      "object",
+      "embed",
+      "svg",
+      "math",
+      "link",
+    ],
+    FORBID_ATTR: ["style", "href", "srcset"],
+  };
   const chapters = Array.from(pkg.querySelectorAll("spine itemref")).map(
     (ref, index) => {
       const href = items.get(ref.getAttribute("idref"));
@@ -113,22 +171,46 @@ export async function openEpub(
           (img.closest("svg") || img).replaceWith(cover);
         } else img.setAttribute("src", url);
       });
-      const html = DOMPurify.sanitize(doc.body.innerHTML, {
-        ADD_URI_SAFE_ATTR: ["src"],
-        FORBID_TAGS: [
-          "script",
-          "style",
-          "iframe",
-          "form",
-          "input",
-          "object",
-          "embed",
-          "svg",
-          "math",
-          "link",
-        ],
-        FORBID_ATTR: ["style", "href", "srcset"],
+      const footnotes: Record<string, string> = {};
+      const attributeTypes = (node: Element) =>
+        Array.from(node.attributes)
+          .filter((attribute) => {
+            const key = attribute.name.toLowerCase();
+            return key.endsWith("type") || key === "role";
+          })
+          .map((attribute) => attribute.value)
+          .join(" ")
+          .toLowerCase();
+      const footnoteRef = /noteref|doc-noteref|footnote|endnote|rearnote/;
+      doc.querySelectorAll("a[href]").forEach((anchor) => {
+        const rawHref = anchor.getAttribute("href") || "";
+        if (!rawHref.includes("#")) return;
+        const [filePart, fragment] = rawHref.split("#");
+        if (
+          filePart &&
+          resolve(filePart, name) !== name
+        )
+          return;
+        const targetId = decodeURIComponent(fragment || "");
+        if (!targetId) return;
+        const target = doc.getElementById(targetId);
+        if (!target) return;
+        const isNote =
+          footnoteRef.test(attributeTypes(anchor)) ||
+          anchor.closest("sup") !== null ||
+          footnoteRef.test(attributeTypes(target));
+        if (!isNote) return;
+        const safeId = targetId.replace(/[^\w-]/g, "_");
+        if (!footnotes[safeId]) {
+          footnotes[safeId] = DOMPurify.sanitize(
+            target.innerHTML,
+            bodySanitize,
+          );
+        }
+        anchor.setAttribute("data-footnote-id", safeId);
+        anchor.setAttribute("role", "doc-noteref");
       });
+      const html = DOMPurify.sanitize(doc.body.innerHTML, bodySanitize);
       return {
         spineId: ref.getAttribute("idref") || "spine-" + index,
         title:
@@ -142,63 +224,186 @@ export async function openEpub(
             pkg.getElementsByTagNameNS("*", "language")[0]?.textContent,
           ].find((v) => v && /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/i.test(v)) ||
           "en",
+        footnotes,
       };
     },
   );
   if (!chapters.length) throw new Error("No readable chapters in this EPUB.");
   return { chapters, dispose: () => urls.forEach(URL.revokeObjectURL) };
 }
+
 export function EpubBook({
   chapters,
   page,
   font,
   mediaId,
   onPage,
+  layout = "scroll",
+  columns = 1,
 }: {
   chapters: EpubChapter[];
   page: number;
   font: number;
   mediaId: string;
   onPage?: (page: number) => void;
+  layout?: "scroll" | "pages";
+  columns?: number;
 }) {
   const app = useApp();
   const frame = useRef<HTMLIFrameElement>(null),
     lastScroll = useRef(0),
-    resolved = useRef(false);
+    resolved = useRef(false),
+    colPageRef = useRef(0),
+    colPagesRef = useRef(1);
   const entry = app.entries.find((e) => e.media.id === mediaId);
   const [pending, setPending] = useState<{
     candidates: AnchorCandidate[];
     reason: string;
   } | null>(null);
+  const [footnote, setFootnote] = useState<{
+    id: string;
+    html: string;
+    label: string;
+  } | null>(null);
+  const [colPage, setColPage] = useState(0);
+  const [colPages, setColPages] = useState(1);
+  const [search, setSearch] = useState("");
+  const [submitted, setSubmitted] = useState("");
+  const [hitIndex, setHitIndex] = useState(0);
+  const [prepared, setPrepared] = useState<{
+    index: number;
+    doc: string;
+  } | null>(null);
   const chapter = chapters[Math.min(page, chapters.length - 1)];
-  const escape = (s: string) =>
-    s.replace(
-      /[&<>"']/g,
-      (c) =>
-        ({
-          "&": "&amp;",
-          "<": "&lt;",
-          ">": "&gt;",
-          '"': "&quot;",
-          "'": "&#39;",
-        })[c]!,
-    );
-  const document = useMemo(
-    () =>
-      `<!doctype html><html lang="${chapter?.language || "en"}"><head><title>${escape(chapter?.title || "EPUB chapter")}</title><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob:; style-src 'unsafe-inline'"><style>*{box-sizing:border-box}html{background:#fffdf9}body{font:${font}px/${app.prefs.readingLineHeight} ${app.prefs.readingFont === "serif" ? "Georgia,serif" : "system-ui,sans-serif"};max-width:${app.prefs.readingWidth}px;margin:0 auto;padding:32px clamp(20px,5vw,56px) 72px;color:#33292d;background:#fffdf9;overflow-wrap:anywhere;letter-spacing:${app.prefs.readingFont === "dyslexic" ? ".06em" : "normal"};-webkit-font-smoothing:antialiased}p{margin:0 0 1.05em}h1,h2,h3{line-height:1.25;letter-spacing:-.02em;margin:0 0 .6em;color:#2a2125}h1{font-size:1.7em}h2{font-size:1.35em}img{max-width:100%;height:auto;border-radius:8px}blockquote{margin:1.2em 0;padding:.2em 0 .2em 1em;border-left:3px solid #cf8fa9;color:#5a4e54}mark{background:#ffe6a1;color:inherit;border-radius:3px;padding:0 .08em}a{color:#8a4765}@media (max-width:520px){body{padding:24px 20px 64px}}</style></head><body><main>${chapter?.html || ""}</main></body></html>`,
+  const frameMarkup = useMemo(
+    () => buildEpubDocument(chapter),
     [
-      chapter,
-      font,
-      app.prefs.readingLineHeight,
-      app.prefs.readingFont,
-      app.prefs.readingWidth,
+      chapter?.spineId,
+      chapter?.html,
+      chapter?.title,
+      chapter?.language,
     ],
   );
+  const plain = useMemo(() => chapters.map((c) => chapterText(c.html)), [chapters]);
+  const matches = useMemo(
+    () => epubSearchMatches(plain, submitted),
+    [plain, submitted],
+  );
+
+  function applyStyles(win: Window) {
+    const doc = win.document;
+    const root = doc.documentElement;
+    if (!root) return;
+    const frameEl = frame.current;
+    const host = frameEl?.closest(".file-reader") || window.document.documentElement;
+    const computed = window.getComputedStyle(host);
+    const read = (name: string, fallback: string) =>
+      computed.getPropertyValue(name).trim() || fallback;
+    const set = (name: string, value: string) =>
+      root.style.setProperty(name, value);
+    const dark = app.prefs.theme === "midnight";
+    set("--epub-bg", dark ? "#1c1824" : read("--reader-paper", "#fffdf9"));
+    set("--epub-fg", dark ? "#f5eef3" : read("--text", "#33292d"));
+    set("--epub-strong", dark ? "#ffffff" : read("--text", "#2a2125"));
+    set("--epub-muted", dark ? "#b8adbf" : read("--muted", "#5a4e54"));
+    set("--epub-rule", dark ? "#d69cbb" : read("--accent", "#cf8fa9"));
+    set("--epub-accent", dark ? "#f0b8d5" : read("--accent-dark", "#8a4765"));
+    set("--epub-mark", dark ? "#66552e" : "#ffe6a1");
+    set("--epub-font-family", epubFontFamily(app.prefs.readingFont));
+    set("--epub-font-size", font + "px");
+    set("--epub-line-height", String(app.prefs.readingLineHeight));
+    set("--epub-width", app.prefs.readingWidth + "px");
+    set(
+      "--epub-letter-spacing",
+      app.prefs.readingFont === "dyslexic" ? ".06em" : "normal",
+    );
+    root.classList.toggle("epub-pages", layout === "pages");
+    set("--epub-columns", String(Math.max(1, Math.min(2, columns))));
+  }
+
+  function writeAnchor(scroll: number, span: number) {
+    const text = plain[page] || "";
+    const spineId = chapters[page]?.spineId || "spine-" + page;
+    const anchor = text
+      ? createEpubAnchor({
+          mediaId,
+          spineId,
+          chapterIndex: page,
+          textOffset: Math.round(
+            (span > 0 ? Math.min(1, Math.max(0, scroll / span)) : 0) *
+              text.length,
+          ),
+          text,
+        })
+      : // A chapter with no text still records where the reader is.
+        createEpubAnchor({
+          mediaId,
+          spineId,
+          chapterIndex: page,
+          textOffset: 0,
+          text: (chapter?.title || "") + " " + spineId,
+        });
+    const ref: AnchorRef = saveAnchor(anchor);
+    app.update(mediaId, {
+      position: { kind: "file", page, scroll, anchor: ref },
+    });
+  }
+
+  function highlightSearch(doc: Document) {
+    const term = submitted.trim();
+    if (!term || !matches.length) return;
+    const hit = matches[Math.max(0, Math.min(matches.length - 1, hitIndex))];
+    if (!hit || hit.page !== page) return;
+    const text = doc.body.textContent || "";
+    const lower = text.toLowerCase();
+    const needle = term.toLowerCase();
+    let ordinal = 0;
+    for (let i = 0; i < hitIndex; i++) if (matches[i].page === page) ordinal++;
+    let offset = -1;
+    for (let i = 0; i <= ordinal; i++) {
+      offset = lower.indexOf(needle, offset + 1);
+      if (offset < 0) break;
+    }
+    if (offset < 0) offset = lower.indexOf(needle);
+    if (offset < 0) return;
+    const endOffset = offset + needle.length;
+    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+    const nodes: { node: Text; start: number; end: number }[] = [];
+    let cursor = 0;
+    let current: Node | null;
+    while ((current = walker.nextNode())) {
+      const node = current as Text;
+      const length = node.textContent?.length || 0;
+      if (cursor + length > offset && cursor < endOffset)
+        nodes.push({
+          node,
+          start: Math.max(0, offset - cursor),
+          end: Math.min(length, endOffset - cursor),
+        });
+      cursor += length;
+    }
+    try {
+      for (const item of [...nodes].reverse()) {
+        const range = doc.createRange();
+        range.setStart(item.node, item.start);
+        range.setEnd(item.node, item.end);
+        const mark = doc.createElement("mark");
+        mark.setAttribute("data-search-hit", "1");
+        range.surroundContents(mark);
+      }
+      doc
+        .querySelector("mark[data-search-hit]")
+        ?.scrollIntoView({ block: "center", inline: "nearest" });
+    } catch {
+      // Cross-node matches still navigate to the chapter and page.
+    }
+  }
+
   function decorate() {
     const doc = frame.current?.contentDocument;
     if (!doc?.body) return;
     doc
-      .querySelectorAll("mark[data-mochi]")
+      .querySelectorAll("mark[data-mochi], mark[data-search-hit]")
       .forEach((m) => m.replaceWith(...m.childNodes));
     doc.body.normalize();
     for (const a of app.workspace.annotations.filter(
@@ -233,39 +438,164 @@ export function EpubBook({
         range.surroundContents(mark);
       }
     }
+    highlightSearch(doc);
   }
-  const plain = useMemo(() => chapters.map((c) => chapterText(c.html)), [chapters]);
-  const writeAnchor = (scroll: number, span: number) => {
-    const text = plain[page] || "";
-    const spineId = chapters[page]?.spineId || "spine-" + page;
-    const anchor = text
-      ? createEpubAnchor({
-          mediaId,
-          spineId,
-          chapterIndex: page,
-          textOffset: Math.round(
-            (span > 0 ? Math.min(1, Math.max(0, scroll / span)) : 0) *
-              text.length,
-          ),
-          text,
-        })
-      : // A chapter with no text still records where the reader is.
-        createEpubAnchor({
-          mediaId,
-          spineId,
-          chapterIndex: page,
-          textOffset: 0,
-          text: (chapter?.title || "") + " " + spineId,
-        });
-    const ref: AnchorRef = saveAnchor(anchor);
-    app.update(mediaId, {
-      position: { kind: "file", page, scroll, anchor: ref },
+
+  function columnLeft(win: Window, index: number) {
+    const maxScroll = Math.max(
+      0,
+      win.document.documentElement.scrollWidth - win.innerWidth,
+    );
+    return Math.min(index * win.innerWidth, maxScroll);
+  }
+
+  function measureColumns(win: Window, anchorToStored: boolean) {
+    const doc = win.document;
+    const total = epubColumnPageCount(
+      doc.documentElement.scrollWidth,
+      win.innerWidth,
+    );
+    const changed = total !== colPagesRef.current;
+    colPagesRef.current = total;
+    if (changed) setColPages(total);
+    const maxScroll = Math.max(
+      1,
+      doc.documentElement.scrollWidth - win.innerWidth,
+    );
+    const stored =
+      anchorToStored && entry?.position?.page === page
+        ? entry.position.scroll || 0
+        : null;
+    if (stored !== null) {
+      const target = Math.max(
+        0,
+        Math.min(total - 1, Math.round(stored / Math.max(1, win.innerWidth))),
+      );
+      colPageRef.current = target;
+      setColPage(target);
+      win.scrollTo(columnLeft(win, target), 0);
+      writeAnchor(target * win.innerWidth, maxScroll);
+      return;
+    }
+    const clamped = Math.max(0, Math.min(total - 1, colPageRef.current));
+    if (clamped !== colPageRef.current) {
+      colPageRef.current = clamped;
+      setColPage(clamped);
+    }
+    if (changed) win.scrollTo(columnLeft(win, clamped), 0);
+  }
+
+  function scrollToColumn(win: Window, index: number) {
+    const total = colPagesRef.current;
+    const next = Math.max(0, Math.min(total - 1, index));
+    const changed = next !== colPageRef.current;
+    colPageRef.current = next;
+    if (changed) setColPage(next);
+    win.scrollTo({
+      left: columnLeft(win, next),
+      top: 0,
+      behavior: app.prefs.reducedMotion ? "auto" : "smooth",
     });
-  };
+  }
+
+  function turnColumn(win: Window, delta: number) {
+    const next = colPageRef.current + delta;
+    if (next < 0) {
+      if (page > 0) onPage?.(page - 1);
+      return;
+    }
+    if (next >= colPagesRef.current) {
+      if (page + 1 < chapters.length) onPage?.(page + 1);
+      return;
+    }
+    scrollToColumn(win, next);
+  }
+
+  function bindFrame(win: Window) {
+    const doc = win.document;
+    doc.onclick = (event) => {
+      const element = event.target as Element | null;
+      const ref = element?.closest?.("[data-footnote-id]");
+      if (!ref) return;
+      event.preventDefault();
+      const id = ref.getAttribute("data-footnote-id") || "";
+      const html = chapter?.footnotes?.[id];
+      if (html)
+        setFootnote({
+          id,
+          html,
+          label: ref.textContent?.trim() || "Footnote",
+        });
+    };
+    win.onkeydown = (event) => {
+      if (event.key === "Escape") {
+        setFootnote(null);
+        return;
+      }
+      if (layout !== "pages") return;
+      if (event.key === "ArrowRight" || event.key === "PageDown") {
+        event.preventDefault();
+        turnColumn(win, 1);
+      } else if (event.key === "ArrowLeft" || event.key === "PageUp") {
+        event.preventDefault();
+        turnColumn(win, -1);
+      }
+    };
+    win.onwheel = (event) => {
+      if (
+        layout === "pages" &&
+        Math.abs(event.deltaY) > Math.abs(event.deltaX) &&
+        Math.abs(event.deltaY) > 12
+      ) {
+        event.preventDefault();
+        turnColumn(win, event.deltaY > 0 ? 1 : -1);
+      }
+    };
+    win.onscroll = () => {
+      if (layout === "pages") {
+        const total = colPagesRef.current;
+        const maxScroll = Math.max(
+          0,
+          doc.documentElement.scrollWidth - win.innerWidth,
+        );
+        const next =
+          total <= 1 || win.scrollX >= maxScroll - 2
+            ? total - 1
+            : Math.max(
+                0,
+                Math.min(
+                  total - 1,
+                  Math.round(win.scrollX / Math.max(1, win.innerWidth)),
+                ),
+              );
+        if (next !== colPageRef.current) {
+          colPageRef.current = next;
+          setColPage(next);
+        }
+        if (performance.now() - lastScroll.current < 200) return;
+        lastScroll.current = performance.now();
+        writeAnchor(next * win.innerWidth, Math.max(1, maxScroll));
+        return;
+      }
+      if (performance.now() - lastScroll.current < 1000) return;
+      lastScroll.current = performance.now();
+      writeAnchor(
+        win.scrollY,
+        Math.max(1, doc.documentElement.scrollHeight - win.innerHeight),
+      );
+    };
+  }
+
   useEffect(() => {
     resolved.current = false;
     setPending(null);
-  }, [mediaId, chapters.length]);
+    setFootnote(null);
+    colPageRef.current = 0;
+    colPagesRef.current = 1;
+    setColPage(0);
+    setColPages(1);
+  }, [mediaId, chapters.length, page]);
+
   useEffect(() => {
     if (resolved.current || !plain.length) return;
     resolved.current = true;
@@ -296,65 +626,292 @@ export function EpubBook({
     if (next !== savedPage && next >= 0 && next < chapters.length) onPage?.(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plain, mediaId, chapters.length]);
+
+  // Apply typography and palette variables to the live document on every
+  // render. Font, spacing, width and theme changes never reload the iframe.
+  useEffect(() => {
+    const win = frame.current?.contentWindow;
+    if (!win?.document?.documentElement) return;
+    applyStyles(win);
+    if (layout === "pages") measureColumns(win, false);
+  });
+
+  // Re-anchor when switching between scroll and paginated columns.
+  useEffect(() => {
+    const win = frame.current?.contentWindow;
+    const doc = win?.document;
+    if (!win || !doc?.body) return;
+    applyStyles(win);
+    if (layout === "pages") {
+      measureColumns(win, true);
+    } else {
+      const restore =
+        entry?.position?.page === page ? entry.position.scroll || 0 : 0;
+      win.scrollTo(0, restore);
+      writeAnchor(
+        restore,
+        Math.max(1, doc.documentElement.scrollHeight - win.innerHeight),
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layout, columns]);
+
   useEffect(() => {
     decorate();
-  }, [app.workspace.annotations, page]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app.workspace.annotations, page, hitIndex, submitted, matches]);
+
+  // Idle pre-render of the next spine chapter in a hidden sandboxed frame so
+  // chapter turns already have a parsed document ready.
+  useEffect(() => {
+    setPrepared(null);
+    if (page + 1 >= chapters.length) return;
+    let cancel: (() => void) | undefined;
+    const run = () => {
+      const next = chapters[page + 1];
+      setPrepared({ index: page + 1, doc: buildEpubDocument(next) });
+    };
+    const idle = (
+      window as unknown as {
+        requestIdleCallback?: (
+          callback: () => void,
+          options?: { timeout: number },
+        ) => number;
+        cancelIdleCallback?: (id: number) => void;
+      }
+    ).requestIdleCallback;
+    if (typeof idle === "function") {
+      const id = idle(run, { timeout: 1200 });
+      cancel = () =>
+        (
+          window as unknown as { cancelIdleCallback?: (id: number) => void }
+        ).cancelIdleCallback?.(id);
+    } else {
+      const id = window.setTimeout(run, 180);
+      cancel = () => window.clearTimeout(id);
+    }
+    return () => cancel?.();
+  }, [page, chapters]);
+
+  function submitSearch(event: React.FormEvent) {
+    event.preventDefault();
+    const term = search.trim();
+    setSubmitted(term);
+    setHitIndex(0);
+    const found = epubSearchMatches(plain, term);
+    if (!found.length) return;
+    if (found[0].page !== page) onPage?.(found[0].page);
+  }
+
+  function goHit(index: number) {
+    if (!matches.length) return;
+    const next = (index + matches.length) % matches.length;
+    setHitIndex(next);
+    if (matches[next].page !== page) onPage?.(matches[next].page);
+  }
+
+  const displayedHit = matches.length
+    ? matches[Math.max(0, Math.min(matches.length - 1, hitIndex))]
+    : undefined;
+
   return (
-    <div className="epub-reader">
-      {pending && (
-        <div
-          className="reader-notice"
-          role="alertdialog"
-          aria-label="Choose where to continue"
-        >
-          <p>{pending.reason}</p>
-          <div className="row">
-            {pending.candidates.map((candidate) => (
+    <>
+      <div className="epub-reader">
+        {pending && (
+          <div
+            className="reader-notice"
+            role="alertdialog"
+            aria-label="Choose where to continue"
+          >
+            <p>{pending.reason}</p>
+            <div className="row">
+              {pending.candidates.map((candidate) => (
+                <button
+                  key={candidate.page}
+                  className="button primary"
+                  onClick={() => {
+                    setPending(null);
+                    onPage?.(candidate.page);
+                  }}
+                >
+                  {chapters[candidate.page]?.title ||
+                    "Chapter " + (candidate.page + 1)}
+                </button>
+              ))}
+              <button className="button" onClick={() => setPending(null)}>
+                Stay at saved position
+              </button>
+            </div>
+          </div>
+        )}
+        <div className="epub-tools">
+          <form
+            className="epub-search"
+            role="search"
+            onSubmit={submitSearch}
+          >
+            <input
+              type="search"
+              aria-label="Search in EPUB"
+              placeholder="Search in this book"
+              maxLength={80}
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                if (!e.target.value.trim()) {
+                  setSubmitted("");
+                  setHitIndex(0);
+                }
+              }}
+            />
+            <button
+              className="button"
+              type="submit"
+              disabled={!search.trim()}
+            >
+              <Search size={15} />
+              Find
+            </button>
+          </form>
+          {submitted && (
+            <span className="epub-search-status" role="status">
+              {matches.length
+                ? `${chapters[displayedHit?.page ?? 0]?.title || "Chapter " + ((displayedHit?.page ?? 0) + 1)} · match ${hitIndex + 1} of ${matches.length}`
+                : "No matches in this book"}
+            </span>
+          )}
+          {matches.length > 1 && (
+            <div className="epub-search-nav">
               <button
-                key={candidate.page}
-                className="button primary"
+                className="button"
+                aria-label="Previous EPUB match"
+                onClick={() => goHit(hitIndex - 1)}
+              >
+                Previous
+              </button>
+              <button
+                className="button"
+                aria-label="Next EPUB match"
+                onClick={() => goHit(hitIndex + 1)}
+              >
+                Next match
+              </button>
+            </div>
+          )}
+          {layout === "pages" && (
+            <div
+              className="epub-page-bar"
+              role="group"
+              aria-label="EPUB pages"
+            >
+              <button
+                className="icon-button"
+                aria-label="Previous EPUB page"
+                disabled={colPage <= 0 && page <= 0}
                 onClick={() => {
-                  setPending(null);
-                  onPage?.(candidate.page);
+                  const win = frame.current?.contentWindow;
+                  if (!win) return;
+                  if (colPageRef.current <= 0) {
+                    if (page > 0) onPage?.(page - 1);
+                    return;
+                  }
+                  scrollToColumn(win, colPageRef.current - 1);
                 }}
               >
-                {chapters[candidate.page]?.title ||
-                  "Chapter " + (candidate.page + 1)}
+                <ChevronLeft size={16} />
               </button>
-            ))}
-            <button className="button" onClick={() => setPending(null)}>
-              Stay at saved position
-            </button>
-          </div>
+              <span>
+                {colPage + 1} / {colPages}
+              </span>
+              <button
+                className="icon-button"
+                aria-label="Next EPUB page"
+                disabled={
+                  colPage >= colPages - 1 && page + 1 >= chapters.length
+                }
+                onClick={() => {
+                  const win = frame.current?.contentWindow;
+                  if (!win) return;
+                  if (colPageRef.current >= colPagesRef.current - 1) {
+                    if (page + 1 < chapters.length) onPage?.(page + 1);
+                    return;
+                  }
+                  scrollToColumn(win, colPageRef.current + 1);
+                }}
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="epub-frame-wrap">
+          <iframe
+            title={chapter?.title || "EPUB chapter"}
+            sandbox="allow-same-origin"
+            srcDoc={frameMarkup}
+            ref={frame}
+            onLoad={(e) => {
+              const win = e.currentTarget.contentWindow;
+              if (!win) return;
+              const doc = win.document;
+              applyStyles(win);
+              bindFrame(win);
+              if (layout === "pages") {
+                colPageRef.current = 0;
+                measureColumns(win, true);
+              } else {
+                const span = Math.max(
+                  1,
+                  doc.documentElement.scrollHeight - win.innerHeight,
+                );
+                const restore =
+                  entry?.position?.page === page
+                    ? entry.position.scroll || 0
+                    : 0;
+                win.scrollTo(0, restore);
+                // Writing on open also migrates a numeric-only position lazily.
+                writeAnchor(restore, span);
+              }
+              decorate();
+            }}
+          />
+          {footnote && (
+            <aside
+              className="epub-footnote-popover"
+              role="dialog"
+              aria-label="Footnote"
+            >
+              <header>
+                <strong>{footnote.label}</strong>
+                <button
+                  className="icon-button"
+                  aria-label="Close footnote"
+                  onClick={() => setFootnote(null)}
+                >
+                  <X size={15} />
+                </button>
+              </header>
+              <div
+                className="epub-footnote-body"
+                dangerouslySetInnerHTML={{
+                  __html: DOMPurify.sanitize(footnote.html),
+                }}
+              />
+            </aside>
+          )}
+        </div>
+      </div>
+      {prepared && (
+        <div className="epub-prep" aria-hidden="true">
+          <iframe
+            className="epub-prep-frame"
+            title="Preparing next EPUB chapter"
+            tabIndex={-1}
+            sandbox="allow-same-origin"
+            srcDoc={prepared.doc}
+          />
         </div>
       )}
-      <iframe
-        title={chapter?.title || "EPUB chapter"}
-        sandbox="allow-same-origin"
-        srcDoc={document}
-        ref={frame}
-        onLoad={(e) => {
-          const win = e.currentTarget.contentWindow;
-          if (!win) return;
-          const doc = win.document;
-          const span = Math.max(
-            1,
-            doc.documentElement.scrollHeight - win.innerHeight,
-          );
-          const restore =
-            entry?.position?.page === page ? entry.position.scroll || 0 : 0;
-          win.scrollTo(0, restore);
-          // Writing on open also migrates a numeric-only position lazily.
-          writeAnchor(restore, span);
-          const save = () => {
-            if (performance.now() - lastScroll.current < 1000) return;
-            lastScroll.current = performance.now();
-            writeAnchor(win.scrollY, span);
-          };
-          win.addEventListener("scroll", save, { passive: true });
-          decorate();
-        }}
-      />
-    </div>
+    </>
   );
 }

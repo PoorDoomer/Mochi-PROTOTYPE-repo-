@@ -46,12 +46,24 @@ commit/push.
 
 ## Wave D — PDF, EPUB, CBZ parity & permanent gates
 
-- [ ] PDF: offscreen page pre-render cache, deferred text extraction, fit modes,
-  continuous scroll, text layer/search.
-- [ ] EPUB: live CSS variable theme/font updates, idle next-chapter prep,
-  optional paginated columns mode, in-book search/footnote popovers.
-- [ ] Local CBZ uses the virtualized manga engine with lazy object-URL eviction.
-- [ ] Permanent performance/soak release gates and updated benchmarks.
+- [x] PDF: bounded offscreen pre-render cache (8 pages) with next-page idle
+  warmup, deferred idle text extraction/anchors, fit modes (page/width/actual/
+  custom zoom), virtualized continuous scroll, selectable text layer and
+  in-document search with match navigation/highlighting. (`PdfBook.tsx`,
+  `reader-formats.ts`)
+- [x] EPUB: live CSS-variable font/spacing/theme updates without iframe reload,
+  idle hidden next-chapter pre-render, optional paginated columns mode with
+  page bar/wheel/keyboard chapter handoff, in-book search with cross-chapter
+  highlights, and sanitized footnote popovers. (`EpubBook.tsx`)
+- [x] Local CBZ uses the virtualized bounded manga strip/window engine
+  (`ComicReader.tsx`) with lazy object-URL materialization/revocation, paged and
+  vertical-strip layouts while retaining spreads/zoom.
+- [x] Permanent performance/soak release gates: `gate:reader` runs a
+  deterministic virtual reader/comic/text soak, refreshes and verifies
+  reading/playback soaks and validates benchmark evidence; `gate:reader:full`
+  re-runs the realistic 240-page browser benchmark with latency/window/CLS/request
+  thresholds; `gate:release` chains typecheck + tests + build + gate. Updated
+  browser/soak evidence committed under `docs/audits` and `docs/benchmarks`.
 
 ## Verification log
 
@@ -64,3 +76,12 @@ commit/push.
   build`; targeted Playwright reader/download suites across desktop + mobile (24
   passed); browser smoke confirmed the bounded SW image cache, ETag 304
   revalidation, and throttled fast-scrub preview/commit requests.
+- Wave D: `npm run typecheck`, `npm test` (183 passed, 7 skipped), `npm run
+  build`, `npm run gate:reader` (PASS: 15,000 paged turns, 30,000 vertical
+  shifts, 5,000 text turns with 0 drift, comic URL max live 6, reading/playback
+  soaks OK); realistic 240-page browser benchmark gate PASS
+  (`docs/audits/reader-benchmark.json`: first-page p50 1,221.6 ms vertical /
+  990.9 ms paged, paged turn p95 180 ms cold, mounted pages 5/1); targeted
+  Playwright format/parity suites across desktop + mobile (20 passed): PDF,
+  EPUB, CBZ, security, immersive and new parity stories
+  (`tests/e2e/reader-parity.spec.ts`).

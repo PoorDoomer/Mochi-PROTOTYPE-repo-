@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-17T18:44:57.579Z",
-  "node": "v22.22.2",
-  "cpu": "Intel(R) Xeon(R) CPU E5-1620 v3 @ 3.50GHz",
+  "generatedAt": "2026-12-21T18:56:39.374Z",
+  "node": "v26.12.1",
+  "cpu": "13th Gen Intel(R) Core(TM) i7-1355U",
   "platform": "win32",
   "method": "720 page turns per bundled book through the real paginate/pageForOffset/pageAnchor code, with chapter jumps, back-tracking and a reopen every 120 turns that rebuilds the page from the stored textOffset checkpoint; no renderer, DOM, speech or wall-clock multi-hour run",
   "status": "OK",
@@ -10,7 +10,7 @@
       "bytes": 174311,
       "chapters": 12,
       "pages": 40,
-      "paginateMs": 3.22,
+      "paginateMs": 0.55,
       "turns": 720,
       "forward": 696,
       "back": 17,
@@ -28,7 +28,7 @@
       "bytes": 772386,
       "chapters": 61,
       "pages": 184,
-      "paginateMs": 2.27,
+      "paginateMs": 0.47,
       "turns": 720,
       "forward": 696,
       "back": 17,
@@ -53,9 +53,9 @@
     "drift": 0
   },
   "performance": {
-    "wallMs": 23,
-    "heapDeltaBytes": 1801576,
-    "rssBytes": 59564032
+    "wallMs": 6.5,
+    "heapDeltaBytes": 2058288,
+    "rssBytes": 76419072
   },
   "limitations": [
     "Accelerated: the whole run takes milliseconds of wall time, not a multi-hour session",

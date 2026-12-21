@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-17T17:38:21.243Z",
-  "node": "v22.22.2",
-  "cpu": "Intel(R) Xeon(R) CPU E5-1620 v3 @ 3.50GHz",
+  "generatedAt": "2026-12-21T18:56:39.624Z",
+  "node": "v26.12.1",
+  "cpu": "13th Gen Intel(R) Core(TM) i7-1355U",
   "platform": "win32",
   "method": "Accelerated simulated clock: 4 simulated hours at 5-second ticks against the real PlaybackSession via esbuild, mock media element, deterministic stalls/seeks/audio/quality/source switches; no wall-clock endurance, decoder, GPU or OS audio device measurement",
   "simulated": {
@@ -63,10 +63,10 @@
     "eventLogBound": 64
   },
   "performance": {
-    "wallMs": 38.2,
-    "msPerSimulatedHour": 9.55,
-    "heapDeltaBytes": 3496296,
-    "rssBytes": 88776704
+    "wallMs": 6.6,
+    "msPerSimulatedHour": 1.65,
+    "heapDeltaBytes": 2853216,
+    "rssBytes": 114987008
   },
   "limitations": [
     "Simulated clock: 4 hours of media time runs in milliseconds of wall time",

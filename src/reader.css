@@ -1931,3 +1931,324 @@
 .reader-scrub-preview:not(:has(img)) {
   padding: 8px 12px;
 }
+
+/* Wave D format parity: PDF pre-render/text layer/search, EPUB tools, comics */
+.file-reader .comic-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.file-reader .comic-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 13px;
+  border: 1px solid var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-glass);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.file-reader .comic-controls label input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.file-reader .comic-controls select {
+  min-height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-paper);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+.file-reader .comic-reader .comic-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(100%, 920px);
+  margin: 0 auto;
+}
+.file-reader .comic-reader .comic-strip-page {
+  width: 100%;
+  margin: 0;
+}
+.file-reader .comic-reader .comic-strip-page img,
+.file-reader.chrome-hidden .comic-reader .comic-strip-page img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  max-height: none;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+}
+.file-reader .comic-reader .comic-placeholder {
+  width: 100%;
+  min-height: 62vh;
+  border-radius: 12px;
+  background: var(--reader-chip);
+}
+.file-reader .comic-reader .comic-spread .comic-placeholder {
+  min-height: 55vh;
+  flex: 1;
+}
+
+.file-reader .pdf-canvas-scroll {
+  position: relative;
+}
+.file-reader .pdf-page-slot {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 18px;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 12px 36px rgba(48, 32, 26, 0.22);
+}
+.file-reader .pdf-page-slot canvas {
+  border-radius: 6px;
+  box-shadow: none;
+}
+.file-reader .pdf-page-placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: #fff;
+}
+.file-reader .pdf-page-placeholder-slot {
+  width: min(100%, 720px);
+  margin: 0 auto 18px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.4);
+}
+.file-reader .pdf-canvas-scroll.pdf-continuous {
+  padding: 18px;
+}
+.file-reader .pdf-continuous-track {
+  min-height: 200px;
+}
+.file-reader .pdf-text-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  line-height: 1;
+  user-select: text;
+  -webkit-user-select: text;
+  z-index: 2;
+}
+.file-reader .pdf-text-layer span {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+  transform-origin: 0 0;
+}
+.file-reader .pdf-text-layer .pdf-search-hit {
+  background: rgba(255, 214, 102, 0.55);
+  border-radius: 2px;
+}
+.file-reader .pdf-fit-field,
+.file-reader .pdf-layout-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 6px 4px 12px;
+  border: 1px solid var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-glass);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+.file-reader .pdf-fit-field select,
+.file-reader .pdf-layout-field select {
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-paper);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+.file-reader .pdf-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.file-reader .pdf-search input {
+  width: min(180px, 40vw);
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-paper);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+}
+.file-reader .pdf-search .button,
+.file-reader .pdf-search-nav .button {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+.file-reader .pdf-search-nav {
+  display: inline-flex;
+  gap: 6px;
+}
+.file-reader .pdf-search-status {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.file-reader .epub-tools {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 0 auto 12px;
+  max-width: 1020px;
+}
+.file-reader .epub-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.file-reader .epub-search input {
+  width: min(220px, 44vw);
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-paper);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+}
+.file-reader .epub-search .button {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+.file-reader .epub-search-status {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.file-reader .epub-search-nav,
+.file-reader .epub-page-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.file-reader .epub-search-nav .button {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+.file-reader .epub-page-bar {
+  padding: 3px 5px;
+  border: 1px solid var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-glass);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.file-reader .epub-page-bar .icon-button {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+}
+.file-reader .epub-frame-wrap {
+  position: relative;
+}
+.file-reader .epub-footnote-popover {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 25;
+  width: min(360px, calc(100% - 32px));
+  max-height: 60%;
+  overflow: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--reader-border);
+  border-radius: 16px;
+  background: var(--reader-paper);
+  color: var(--text);
+  box-shadow: 0 18px 50px rgba(20, 12, 18, 0.28);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.file-reader .epub-footnote-popover header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.file-reader .epub-footnote-popover .icon-button {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+}
+.file-reader .epub-footnote-body p:last-child {
+  margin-bottom: 0;
+}
+.file-reader .epub-prep {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+.file-reader .epub-prep-frame {
+  width: 1px;
+  height: 1px;
+  border: 0;
+}
+.file-reader.chrome-hidden .pdf-toolbar,
+.file-reader.chrome-hidden .pdf-text-details,
+.file-reader.chrome-hidden .epub-tools,
+.file-reader.chrome-hidden .comic-controls {
+  display: none;
+}
+@media (max-width: 720px) {
+  .file-reader .pdf-search input {
+    width: 140px;
+  }
+  .file-reader .pdf-page-slot {
+    margin-bottom: 12px;
+  }
+}

@@ -71,6 +71,21 @@ This runs frozen benchmark-only reference implementations from commit `042e10437
 
 Use small, adversarial tests for invariants and full journeys for user behavior. Add regression tests before risky changes; avoid tests that simply restate a reversible visual edit. Concurrency, offline recovery, malformed imports, quota failure and real reader progress deserve explicit failure-path coverage.
 
+## Reader optimization gates and benchmarks
+
+The reader waves are covered by unit, browser and soak gates:
+
+```sh
+npm run gate:reader         # deterministic virtual reader/comic/text soak + refreshed reading/playback soaks + evidence check
+npm run gate:reader:full    # also re-runs the realistic 240-page browser benchmark with gates enabled
+npm run gate:release        # typecheck + unit tests + build + fast reader gate
+MOCHI_BENCH_WRITE=1 npm run benchmark:reader
+MOCHI_BENCH_PROFILE=synthetic npm run benchmark:reader
+npx playwright test tests/e2e/reader-parity.spec.ts --trace=off
+```
+
+`tests/reader-performance.test.mjs`, `tests/reader-formats.test.mjs` and `tests/reader-gate.test.mjs` cover adaptive windows/prefetch, PDF/EPUB/comic helpers and the deterministic long-session soak. `scripts/gate-reader.mjs` refreshes and verifies the accelerated reading/playback soak evidence, validates the committed realistic browser benchmark gate and writes `docs/audits/reader-release-gate.json` / `.md`. The browser benchmark adds a `gate` block with latency, mounted-window, CLS, FPS and image-request ceilings and exits non-zero when `MOCHI_BENCH_GATE=1`. The realistic profile measures a 240-page chapter on 390x844 @2x with 4x CPU slowdown, 4 MB/s / 50 ms network and end-to-end image proxy/cache/transcoder against stubbed upstreams; it is a repeatable regression gate, not a real-device or wall-clock endurance claim. `tests/e2e/reader-parity.spec.ts` exercises PDF fit/layout/search/text layer, EPUB live CSS/footnote/search/columns/prep, and lazy-evicting local CBZ object URLs.
+
 ## Complete product journeys
 
 ```sh

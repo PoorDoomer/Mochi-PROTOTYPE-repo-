@@ -48,6 +48,7 @@ import { catalog } from "../core/catalog";
 import { ArrowLeft } from "lucide-react";
 import { unpackAsync } from "../core/archive";
 import { EpubBook, openEpub, type EpubChapter } from "./EpubBook";
+import { ComicReader, type ComicPageAsset } from "./ComicReader";
 import { VideoPlayer } from "./VideoPlayer";
 import { playbackFailureCode, copyPlaybackReport, type PlaybackFailure } from "../core/playbackReport";
 import { nativeTorrentBridge } from "../core/nativeStreaming";
@@ -57,7 +58,6 @@ import { PdfBook } from "./PdfBook";
 import { MediaComments } from "../components/MediaComments";
 import { episodeScope } from "../../shared/media-identity";
 import { Loading } from "../components/Loading";
-import { ZoomSurface } from "../components/ZoomSurface";
 export function Reader({
   entry,
   addons,
@@ -96,9 +96,18 @@ export function Reader({
   const [retry, setRetry] = useState(0);
   const [text, setText] = useState(""),
     [blobUrl, setBlobUrl] = useState(""),
-    [images, setImages] = useState<string[]>([]),
+    [comicPages, setComicPages] = useState<ComicPageAsset[]>([]),
     [page, setPage] = useState(entry.position?.page || 0),
     [font, setFont] = useState(app.prefs.readingSize),
+    [epubLayout, setEpubLayout] = useState<"scroll" | "pages">(() => {
+      try {
+        return localStorage.getItem("mochi.epub.layout") === "pages"
+          ? "pages"
+          : "scroll";
+      } catch {
+        return "scroll";
+      }
+    }),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
     [streams, setStreams] = useState<Stream[]>([]),
@@ -467,7 +476,7 @@ export function Reader({
     setStreamFailure(null);
     setError("");
     setText("");
-    setImages([]);
+    setComicPages([]);
     setBlobUrl("");
     setChapters([]);
     setStreams([]);
@@ -529,20 +538,29 @@ export function Reader({
           );
           signal.throwIfAborted();
           const sorted = Object.keys(files)
-            .filter((n) => /\.(jpe?g|png|webp)$/i.test(n))
+            .filter((n) => /\.(jpe?g|png|webp|gif)$/i.test(n))
             .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
           if (!sorted.length)
             throw new Error(
               "This comic archive contains no supported page images.",
             );
-          urls = sorted.map((n) =>
-            URL.createObjectURL(
-              new Blob([files[n] as BlobPart], {
-                type: n.endsWith(".png") ? "image/png" : "image/jpeg",
-              }),
-            ),
-          );
-          if (!cancelled) setImages(urls);
+          // Object URLs are materialized lazily by ComicReader only for the
+          // bounded pages around the current position.
+          const assets: ComicPageAsset[] = sorted.map((n) => {
+            const lower = n.toLowerCase();
+            return {
+              name: n,
+              type: lower.endsWith(".png")
+                ? "image/png"
+                : lower.endsWith(".webp")
+                  ? "image/webp"
+                  : lower.endsWith(".gif")
+                    ? "image/gif"
+                    : "image/jpeg",
+              bytes: files[n] as Uint8Array,
+            };
+          });
+          if (!cancelled) setComicPages(assets);
           return;
         }
         if (blob && ["pdf", "mp4", "webm"].includes(type)) {
@@ -711,12 +729,18 @@ export function Reader({
       disposeBook?.();
     };
   }, [media.id, retry, episodeFilter.episode]);
+  useEffect(() => {
+    try {
+      localStorage.setItem("mochi.epub.layout", epubLayout);
+    } catch {}
+  }, [epubLayout]);
   const book = useMemo(() => paginate(text), [text]);
   const textPages = book.starts.length;
   const textFrame = useRef<HTMLDivElement>(null);
-  const step = images.length && wide && app.prefs.comicSpreads ? 2 : 1;
+  const step =
+    comicPages.length && wide && app.prefs.comicSpreads ? 2 : 1;
   useLayoutEffect(() => {
-    const length = text ? textPages : images.length || chapters.length;
+    const length = text ? textPages : comicPages.length || chapters.length;
     if (length)
       setPage(
         pageAnchor(
@@ -733,7 +757,7 @@ export function Reader({
           step,
         ),
       );
-  }, [text, images.length, chapters.length]);
+  }, [text, comicPages.length, chapters.length]);
   useLayoutEffect(() => {
     if (!text || !textFrame.current) return;
     const node = textFrame.current;
@@ -777,7 +801,11 @@ export function Reader({
     };
   }, [text, page]);
   const max =
-    pdfTotal || images.length || textPages || chapters.length || media.total;
+    pdfTotal ||
+    comicPages.length ||
+    textPages ||
+    chapters.length ||
+    media.total;
   const move = (direction: number) => {
     const next = pageAnchor(page + direction * step, max, step);
     if (next === page) return;
@@ -1081,6 +1109,21 @@ export function Reader({
                   <option value="dyslexic">Readable spacing</option>
                 </select>
               </label>
+              {chapters.length > 0 && (
+                <label>
+                  EPUB layout
+                  <select
+                    aria-label="EPUB layout"
+                    value={epubLayout}
+                    onChange={(e) =>
+                      setEpubLayout(e.target.value as "scroll" | "pages")
+                    }
+                  >
+                    <option value="scroll">Scrolling</option>
+                    <option value="pages">Paginated columns</option>
+                  </select>
+                </label>
+              )}
               <div className="reading-size-control">
                 <span>Text size</span>
                 <div className="row">
@@ -1380,6 +1423,8 @@ export function Reader({
             page={page}
             font={font}
             mediaId={media.id}
+            layout={epubLayout}
+            columns={wide ? 2 : 1}
               onPage={(next) => {
                 setPage(next);
               // The anchor is refreshed by EpubBook as it opens the chapter;
@@ -1417,33 +1462,29 @@ export function Reader({
             {text.slice(book.starts[page] ?? 0, book.starts[page + 1])}
           </div>
         )}
-        {images.length > 0 && (
-          <div className="comic-reader">
-            <label className="row">
-              <input
-                type="checkbox"
-                checked={!!app.prefs.comicSpreads}
-                onChange={(e) =>
-                  app.setPrefs({ comicSpreads: e.target.checked })
-                }
-              />{" "}
-              Double-page comic spreads on wide screens
-            </label>
-            <ZoomSurface pageKey={media.id + ":" + page} controls={!immersive}>
-              <div className="comic-spread">
-                <img
-                  src={images[Math.min(page, images.length - 1)]}
-                  alt={"Comic page " + (page + 1)}
-                />
-                {app.prefs.comicSpreads && wide && images[page + 1] && (
-                  <img
-                    src={images[page + 1]}
-                    alt={"Comic page " + (page + 2)}
-                  />
-                )}
-              </div>
-            </ZoomSurface>
-          </div>
+        {comicPages.length > 0 && (
+          <ComicReader
+            pages={comicPages}
+            page={page}
+            mediaId={media.id}
+            immersive={immersive}
+            wide={wide}
+            onPage={(next) => {
+              setPage(next);
+              app.update(media.id, (latest) => ({
+                position: { ...latest.position, kind: "file", page: next },
+              }));
+              onProgress(
+                Math.min(
+                  media.total,
+                  Math.round(
+                    ((next + 1) / Math.max(1, comicPages.length)) *
+                      media.total,
+                  ),
+                ),
+              );
+            }}
+          />
         )}
         {blobUrl && (
           <PdfBook

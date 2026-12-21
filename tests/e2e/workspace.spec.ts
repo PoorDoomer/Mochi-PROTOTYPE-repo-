@@ -160,9 +160,9 @@ test("PDF page text, bookmarks and exact position resume", async ({ page }) => {
   await page.getByLabel("PDF page", { exact: true }).fill("2");
   await page.getByLabel("PDF page", { exact: true }).press("Tab");
   await page.getByText("Selectable page text").click();
-  await expect(
-    page.getByText("Another paper page", { exact: true }),
-  ).toBeVisible();
+  await expect(page.locator(".pdf-selectable-text")).toContainText(
+    "Another paper page",
+  );
   await page.getByRole("button", { name: /Notes & bookmarks/ }).click();
   await page.getByLabel("Annotation type").selectOption("bookmark");
   await page.getByRole("button", { name: "Save annotation" }).click();

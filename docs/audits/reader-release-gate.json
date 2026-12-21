@@ -1,0 +1,65 @@
+{
+  "generatedAt": "2026-12-21T18:56:39.659Z",
+  "node": "v26.12.1",
+  "platform": "win32",
+  "cpu": "13th Gen Intel(R) Core(TM) i7-1355U",
+  "status": "PASS",
+  "scope": "Deterministic Node gate: virtual reader window/prefetch/spread/comic URL soak over real pure helpers, accelerated reading/playback soaks, and committed realistic browser benchmark gate evidence. Use --benchmark to re-run the 240-page browser benchmark with gates enabled.",
+  "soaks": {
+    "reading": {
+      "exitCode": 0,
+      "status": "OK",
+      "turns": 1440,
+      "drift": 0
+    },
+    "playback": {
+      "exitCode": 0,
+      "leakedListeners": 0,
+      "pendingTimers": 0,
+      "finalPositionMatches": true
+    }
+  },
+  "simulation": {
+    "status": "PASS",
+    "violations": [],
+    "stats": {
+      "pages": 5000,
+      "stepsPerScenario": 5000,
+      "pagedTurns": 15000,
+      "pagedMaxTargets": 4,
+      "verticalSteps": 30000,
+      "verticalMaxWindow": 9,
+      "textTurns": 5000,
+      "textDrift": 0,
+      "comicCreated": 5043,
+      "comicRevoked": 5038,
+      "comicMaxLive": 6,
+      "pdfChecks": 3,
+      "epubChecks": 2
+    }
+  },
+  "benchmark": {
+    "profile": "realistic",
+    "samples": 2,
+    "gate": {
+      "thresholds": {
+        "maxFirstPageMs": 12000,
+        "maxTurnP95Ms": 6000,
+        "maxJumpMs": 15000,
+        "maxVerticalMounted": 9,
+        "maxPagedMounted": 2,
+        "maxScrollCls": 0.35,
+        "maxFinalCls": 0.35,
+        "maxPagedClsAfterTurns": 0.5,
+        "minFps": 10,
+        "maxVerticalImageRequests": 90,
+        "maxPagedImageRequests": 70,
+        "maxLongTasksAfterTurns": 40
+      },
+      "passed": true,
+      "violations": []
+    },
+    "path": "docs/audits/reader-benchmark.json"
+  },
+  "violations": []
+}

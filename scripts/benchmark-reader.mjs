@@ -1004,12 +1004,122 @@ try {
       ),
     },
   };
+  // Permanent benchmark gate: generous ceilings catch regressions in window
+  // bounds, prefetch explosion, layout drift or latency without flaking on
+  // modest CI speed differences.
+  const thresholds = {
+    maxFirstPageMs: 12000,
+    maxTurnP95Ms: 6000,
+    maxJumpMs: 15000,
+    maxVerticalMounted: 9,
+    maxPagedMounted: 2,
+    maxScrollCls: 0.35,
+    maxFinalCls: 0.35,
+    maxPagedClsAfterTurns: 0.5,
+    minFps: 10,
+    maxVerticalImageRequests: 90,
+    maxPagedImageRequests: 70,
+    maxLongTasksAfterTurns: 40,
+  };
+  const benchmarkViolations = [];
+  const gateCheck = (condition, message) => {
+    if (!condition) benchmarkViolations.push(message);
+  };
+  report.vertical.forEach((sampleRow, index) => {
+    for (const phase of ["cold", "warm"]) {
+      const row = sampleRow[phase];
+      if (!row) continue;
+      const label = `vertical[${index}].${phase}`;
+      gateCheck(
+        row.firstPageMs <= thresholds.maxFirstPageMs,
+        `${label}: firstPageMs ${row.firstPageMs} > ${thresholds.maxFirstPageMs}`,
+      );
+      gateCheck(
+        row.mountedPages <= thresholds.maxVerticalMounted,
+        `${label}: mountedPages ${row.mountedPages} > ${thresholds.maxVerticalMounted}`,
+      );
+      gateCheck(
+        row.loadedImages <= thresholds.maxVerticalMounted,
+        `${label}: loadedImages ${row.loadedImages} > ${thresholds.maxVerticalMounted}`,
+      );
+      gateCheck(
+        !(row.scroll?.cls > thresholds.maxScrollCls),
+        `${label}: scroll cls ${row.scroll?.cls} > ${thresholds.maxScrollCls}`,
+      );
+      gateCheck(
+        !(row.finalCls > thresholds.maxFinalCls),
+        `${label}: finalCls ${row.finalCls} > ${thresholds.maxFinalCls}`,
+      );
+      gateCheck(
+        !(row.jump?.jumpMs > thresholds.maxJumpMs),
+        `${label}: jumpMs ${row.jump?.jumpMs} > ${thresholds.maxJumpMs}`,
+      );
+      gateCheck(
+        !(row.frames && row.frames.fps < thresholds.minFps),
+        `${label}: fps ${row.frames?.fps} < ${thresholds.minFps}`,
+      );
+      gateCheck(
+        !(row.imageRequests > thresholds.maxVerticalImageRequests),
+        `${label}: imageRequests ${row.imageRequests} > ${thresholds.maxVerticalImageRequests}`,
+      );
+    }
+  });
+  report.paged.forEach((sampleRow, index) => {
+    for (const phase of ["cold", "warm"]) {
+      const row = sampleRow[phase];
+      if (!row) continue;
+      const label = `paged[${index}].${phase}`;
+      gateCheck(
+        row.firstPageMs <= thresholds.maxFirstPageMs,
+        `${label}: firstPageMs ${row.firstPageMs} > ${thresholds.maxFirstPageMs}`,
+      );
+      gateCheck(
+        row.turnP95Ms <= thresholds.maxTurnP95Ms,
+        `${label}: turnP95Ms ${row.turnP95Ms} > ${thresholds.maxTurnP95Ms}`,
+      );
+      gateCheck(
+        row.mountedPages <= thresholds.maxPagedMounted,
+        `${label}: mountedPages ${row.mountedPages} > ${thresholds.maxPagedMounted}`,
+      );
+      gateCheck(
+        !(row.cls > thresholds.maxFinalCls),
+        `${label}: cls ${row.cls} > ${thresholds.maxFinalCls}`,
+      );
+      gateCheck(
+        !(row.clsAfterTurns > thresholds.maxPagedClsAfterTurns),
+        `${label}: clsAfterTurns ${row.clsAfterTurns} > ${thresholds.maxPagedClsAfterTurns}`,
+      );
+      gateCheck(
+        !(row.frames && row.frames.fps < thresholds.minFps),
+        `${label}: fps ${row.frames?.fps} < ${thresholds.minFps}`,
+      );
+      gateCheck(
+        !(row.longTasksAfterTurns > thresholds.maxLongTasksAfterTurns),
+        `${label}: longTasksAfterTurns ${row.longTasksAfterTurns} > ${thresholds.maxLongTasksAfterTurns}`,
+      );
+      gateCheck(
+        !(row.imageRequests > thresholds.maxPagedImageRequests),
+        `${label}: imageRequests ${row.imageRequests} > ${thresholds.maxPagedImageRequests}`,
+      );
+    }
+  });
+  report.gate = {
+    thresholds,
+    passed: benchmarkViolations.length === 0,
+    violations: benchmarkViolations.slice(0, 24),
+  };
   console.log(JSON.stringify(report, null, 2));
   if (process.env.MOCHI_BENCH_WRITE === "1") {
     await mkdir("docs/audits", { recursive: true });
     const output =
       process.env.MOCHI_BENCH_OUT || "docs/audits/reader-benchmark.json";
     await writeFile(output, JSON.stringify(report, null, 2) + "\n");
+  }
+  if (process.env.MOCHI_BENCH_GATE === "1" && !report.gate.passed) {
+    console.error(
+      "Reader benchmark gate failed:\n" + report.gate.violations.join("\n"),
+    );
+    process.exitCode = 1;
   }
 } finally {
   await browser.close();
