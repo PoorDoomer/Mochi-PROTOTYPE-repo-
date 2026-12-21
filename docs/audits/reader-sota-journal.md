@@ -18,3 +18,19 @@ Verification:
 - Targeted Playwright desktop+mobile (manga offline/recovery + product immersive/manhwa) ✅ 6 passed
 - Realistic 240-page browser benchmark (2 samples) ✅ gate PASS, `clsAfterTurns = 0`
 - `npm run gate:reader` ✅ PASS
+
+## Phase 1 — Worker decode pool, GPU tone/sharpen shader and high-DPI zoom overlay
+
+- Added `src/workers/decode.worker.ts` + `src/core/reader/decode-pool.ts`: off-main-thread fetch/createImageBitmap, zero-copy `ImageBitmap` transfer, request dedupe/waiter cancellation, bounded 12-entry / 96 MB LRU with explicit `bitmap.close()` eviction.
+- Added `src/core/reader/shader-pipeline.ts`: WebGL2 shader with warm/gray/contrast/content-aware smart-invert tone modes and line-art unsharp pass, plus 2D canvas fallback for software/headless GPUs.
+- Added `src/core/reader/tiled-canvas.ts` (pixel/dimension budget fitting + tile grid/visible tile helpers).
+- Added `DecodedPageOverlay` in paged spread zoom: zooming >105% upgrades the page to worker-decoded bitmap composited by the shader pipeline; zoom-out restores the standard image path.
+- Fixed `ZoomSurface` pointer capture stealing clicks from zoom controls when already zoomed (multi-step zoom + reset now work reliably).
+- Added unit tests for decode-pool dedupe/cancel/LRU/tiling GPU uniforms and desktop+mobile Playwright GPU overlay test.
+
+Verification:
+- `npm run typecheck` ✅
+- `npm test` ✅ 189 passed / 7 skipped
+- `npm run build` ✅ (decode worker emitted as hashed asset)
+- Playwright `reader-gpu.spec.ts` desktop+mobile ✅ 2 passed; manga/zoom regression desktop+mobile ✅ 4 passed
+- Realistic benchmark spot-check with samples=1 ✅ gate PASS (paged turn p95 167 ms cold, 14 requests)

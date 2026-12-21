@@ -162,6 +162,7 @@ export function ZoomSurface({
         }
       }}
       onPointerDown={(e) => {
+        if ((e.target as HTMLElement | null)?.closest?.(".zoom-controls")) return;
         stopMomentum();
         points.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
         moved.current = false;

@@ -49,6 +49,7 @@ import {
 } from "../providers/manga";
 import type { Media } from "../core/types";
 import { ZoomSurface } from "../components/ZoomSurface";
+import { DecodedPageOverlay } from "../components/DecodedPageOverlay";
 import { useReadingSession } from "../core/reading";
 import {
   cachedImageRatio,
@@ -148,6 +149,9 @@ const PageImage = memo(function PageImage({
   onSettled,
   virtualTop,
   virtualHeight,
+  gpuZoom,
+  tone,
+  brightness,
 }: {
   url: string;
   index: number;
@@ -158,6 +162,9 @@ const PageImage = memo(function PageImage({
   onSettled?: (index: number) => void;
   virtualTop?: number;
   virtualHeight?: number;
+  gpuZoom?: number;
+  tone?: string;
+  brightness?: number;
 }) {
   // Callers key this state by resource URL. A passive reset could overwrite
   // a cached image's load event; retries reset before replacing the image.
@@ -245,6 +252,14 @@ const PageImage = memo(function PageImage({
               </button>
             </div>
           )}
+          {state === "ready" && (gpuZoom || 1) > 1.05 && (
+            <DecodedPageOverlay
+              url={url}
+              enabled
+              tone={tone || "none"}
+              brightness={brightness ?? 1}
+            />
+          )}
         </>
       )}
     </figure>
@@ -280,6 +295,9 @@ function PagedSpread({
   direction,
   ratioFor,
   onRatio,
+  zoom,
+  tone,
+  brightness,
 }: {
   chapter: string;
   page: number;
@@ -288,6 +306,9 @@ function PagedSpread({
   direction: "rtl" | "ltr";
   ratioFor: (index: number) => number | undefined;
   onRatio: (index: number, ratio: number) => void;
+  zoom: number;
+  tone: string;
+  brightness: number;
 }) {
   const [shown, setShown] = useState({ page, step });
   const incomingKey = page + ":" + step;
@@ -348,6 +369,9 @@ function PagedSpread({
             aspect={ratioFor(index)}
             onRatio={onRatio}
             onSettled={hidden ? onSettled : undefined}
+            gpuZoom={zoom}
+            tone={tone}
+            brightness={brightness}
           />
         ))}
       </div>
@@ -2054,6 +2078,9 @@ export function MangaReader({
                 direction={prefs.direction}
                 ratioFor={ratioFor}
                 onRatio={measuredRatio}
+                zoom={zoom}
+                tone={prefs.tone}
+                brightness={prefs.brightness}
               />
             </ZoomSurface>
           ) : (

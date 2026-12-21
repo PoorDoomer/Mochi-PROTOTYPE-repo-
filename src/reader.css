@@ -2287,3 +2287,22 @@
   height: 100%;
   object-fit: contain;
 }
+
+/* Phase 1: worker-decoded high-DPI zoom overlay */
+.manga-reader .manga-page {
+  position: relative;
+}
+.manga-reader .manga-page-gpu {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 2;
+  transition: opacity 140ms ease;
+}
+.manga-reader .manga-page-gpu.is-ready {
+  opacity: 1;
+}
