@@ -18,48 +18,20 @@ import {
 } from "lucide-react";
 import { languageName } from "./trackLabels";
 import { PlayerOptions } from "./PlayerOptions";
-import { useDesktopMedia, type DesktopMediaInfo } from "./useDesktopMedia";
+import { useDesktopMedia } from "./useDesktopMedia";
 import { MediaLoadingScreen } from "../components/MediaLoadingScreen";
 import type { ArtworkMedia } from "../core/artwork";
 import { useApp } from "../core/Store";
 import { PlaybackSession, emptyPlayback } from "./PlaybackSession";
 import type { PlaybackQuality, PlaybackMetrics } from "../core/playback";
-export interface NativeBridge {
-  platform: string;
-  prepareMedia?: (options: {
-    url: string;
-    audioId?: number;
-    seconds: number;
-    preferredLanguage?: string;
-  }) => Promise<DesktopMediaInfo>;
-  stopMedia?: () => Promise<void>;
-  playExternal: (options: {
-    player: "mpv" | "vlc";
-    url?: string;
-    data?: Uint8Array;
-    extension?: string;
-  }) => Promise<{ ok: boolean; error?: string }>;
-  streamTorrent?: (hash: string) => Promise<{
-    base: string;
-    token: string;
-    files: { index: number; name: string; size: number }[];
-  }>;
-  stopTorrent?: () => Promise<void>;
-  playTorrent?: (options: {
-    index: number;
-    token: string;
-    title: string;
-    resume: number;
-    logo?: string;
-    background?: string;
-  }) => Promise<{ seconds?: number; duration?: number; error?: string }>;
-  openTorrent: (hash: string) => Promise<void>;
-}
-declare global {
-  interface Window {
-    mochiDesktop?: NativeBridge;
-  }
-}
+import {
+  encodeBase64Chunk,
+  newSubtitleSyncRequestId,
+  subscribeSubtitleSyncProgress,
+  type SubtitleSyncProgress,
+  type SubtitleSyncResult,
+} from "../core/desktopBridge";
+export type { NativeBridge } from "../core/desktopBridge";
 const activateSubtitle = (element: HTMLTrackElement | null) => {
   if (element) element.track.mode = "showing";
 };
@@ -137,6 +109,183 @@ export function VideoPlayer({
   const [embeddedTracks, setEmbeddedTracks] = useState<
     { id: number; name: string }[]
   >([]);
+  const [syncedSubtitle, setSyncedSubtitle] = useState<{
+    sourceKey: string;
+    url: string;
+    result: SubtitleSyncResult;
+  } | null>(null);
+  const [syncState, setSyncState] = useState<"idle" | "syncing">("idle");
+  const [syncProgress, setSyncProgress] = useState<SubtitleSyncProgress | null>(
+    null,
+  );
+  const [syncError, setSyncError] = useState("");
+  const syncRequest = useRef<{
+    id: string;
+    uploadId?: string;
+    cancelled: boolean;
+  } | null>(null);
+  const syncedActive =
+    !!syncedSubtitle && syncedSubtitle.sourceKey === subtitle;
+  const activeSubtitle = syncedActive ? syncedSubtitle.url : subtitle;
+  function cancelSyncWork() {
+    const current = syncRequest.current;
+    if (!current) return;
+    current.cancelled = true;
+    syncRequest.current = null;
+    void window.mochiDesktop?.cancelSubtitleSync?.(current.id);
+    if (current.uploadId)
+      void window.mochiDesktop?.cancelSubtitleMedia?.(current.uploadId);
+  }
+  function cancelSubtitleSync() {
+    cancelSyncWork();
+    setSyncState("idle");
+    setSyncProgress(null);
+    setSyncError("");
+  }
+  async function syncSubtitle() {
+    const bridge = window.mochiDesktop;
+    if (
+      !bridge?.syncSubtitles ||
+      !subtitle ||
+      !originalSource ||
+      syncState === "syncing"
+    )
+      return;
+    cancelSyncWork();
+    const requestId = newSubtitleSyncRequestId();
+    const state: { id: string; uploadId?: string; cancelled: boolean } = {
+      id: requestId,
+      cancelled: false,
+    };
+    syncRequest.current = state;
+    setSyncError("");
+    setSyncProgress(null);
+    setSyncState("syncing");
+    const unsubscribe = subscribeSubtitleSyncProgress((update) => {
+      if (
+        update.requestId === requestId &&
+        syncRequest.current?.id === requestId
+      )
+        setSyncProgress(update);
+    });
+    try {
+      const response = await fetch(subtitle);
+      if (!response.ok)
+        throw Error("The subtitle could not be prepared for syncing.");
+      const subtitleText = await response.text();
+      if (state.cancelled) return;
+      let options: {
+        requestId: string;
+        subtitleText: string;
+        source?: string;
+        uploadId?: string;
+      } = { requestId, subtitleText };
+      if (originalSource.startsWith("blob:")) {
+        if (
+          !bridge.beginSubtitleMedia ||
+          !bridge.writeSubtitleMedia ||
+          !bridge.endSubtitleMedia
+        )
+          throw Error("Subtitle sync is unavailable in this build.");
+        const { uploadId } = await bridge.beginSubtitleMedia();
+        state.uploadId = uploadId;
+        const media = await fetch(originalSource);
+        if (!media.ok || !media.body)
+          throw Error("The local video could not be read for syncing.");
+        const total = Number(media.headers.get("content-length")) || 0;
+        let written = 0;
+        const reader = media.body.getReader();
+        const parts: Uint8Array[] = [];
+        let buffered = 0;
+        const flush = async () => {
+          if (!buffered) return;
+          const merged = new Uint8Array(buffered);
+          let offset = 0;
+          for (const part of parts) {
+            merged.set(part, offset);
+            offset += part.byteLength;
+          }
+          parts.length = 0;
+          buffered = 0;
+          await bridge.writeSubtitleMedia!(uploadId, encodeBase64Chunk(merged));
+          written += merged.byteLength;
+          if (total > 0) {
+            setSyncProgress({
+              requestId,
+              stage: "preparing",
+              progress: Math.min(0.4, (written / total) * 0.4),
+              detail: "Preparing local video",
+            });
+          }
+        };
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (state.cancelled) {
+            await reader.cancel().catch(() => {});
+            break;
+          }
+          parts.push(value);
+          buffered += value.byteLength;
+          if (buffered >= 4 * 1024 * 1024) await flush();
+        }
+        if (state.cancelled) return;
+        await flush();
+        if (state.cancelled) return;
+        await bridge.endSubtitleMedia(uploadId);
+        options = { requestId, subtitleText, uploadId };
+      } else {
+        options = {
+          requestId,
+          subtitleText,
+          source: originalSource,
+        };
+      }
+      const result = await bridge.syncSubtitles(options);
+      if (state.cancelled || syncRequest.current?.id !== requestId) return;
+      if (!result?.text?.trim())
+        throw Error("OpenSubtitles Sync returned an empty subtitle.");
+      const url = URL.createObjectURL(
+        new Blob([result.text], { type: "text/vtt" }),
+      );
+      state.uploadId = undefined;
+      setSyncedSubtitle({ sourceKey: subtitle, url, result });
+      app.setPrefs({ subtitleOffset: 0 });
+      setSyncProgress(null);
+      setSyncState("idle");
+      setSyncError("");
+    } catch (error) {
+      if (!state.cancelled && syncRequest.current?.id === requestId) {
+        setSyncError(
+          (error as Error).message || "Subtitle sync failed. Try again.",
+        );
+        setSyncProgress(null);
+        setSyncState("idle");
+      }
+    } finally {
+      unsubscribe();
+      if (syncRequest.current === state) syncRequest.current = null;
+      if (state.uploadId)
+        void bridge.cancelSubtitleMedia?.(state.uploadId).catch(() => {});
+    }
+  }
+  function revertSubtitleSync() {
+    setSyncedSubtitle(null);
+    setSyncError("");
+  }
+  useEffect(
+    () => () => {
+      if (syncedSubtitle?.url) URL.revokeObjectURL(syncedSubtitle.url);
+    },
+    [syncedSubtitle?.url],
+  );
+  useEffect(() => {
+    setSyncError("");
+    setSyncProgress(null);
+    setSyncState("idle");
+    setSyncedSubtitle(null);
+    return () => cancelSyncWork();
+  }, [subtitle]);
   function closePanel() {
     setPanel(null);
     panelTrigger.current?.focus({ preventScroll: true });
@@ -157,6 +306,9 @@ export function VideoPlayer({
     // the same tap completes and makes the first control tap miss its target.
     const outside = (event: MouseEvent) => {
       const target = event.target as Node;
+      // A control that swaps itself out on click is already detached when the
+      // document listener runs; it was still inside the panel.
+      if (!target.isConnected) return;
       if (
         !panelRef.current?.contains(target) &&
         !(target instanceof Element && target.closest("[data-player-panel]"))
@@ -230,9 +382,13 @@ export function VideoPlayer({
     ? "Loading…"
     : subtitleError
       ? "Retry"
-      : selectedTrack
-        ? languageName(selectedTrack.lang || "") || selectedTrack.label
-        : embeddedTracks.find((t) => t.id === embeddedSubtitle)?.name;
+      : syncedActive
+        ? (selectedTrack
+            ? languageName(selectedTrack.lang || "") || selectedTrack.label
+            : "Synced") + " · Synced"
+        : selectedTrack
+          ? languageName(selectedTrack.lang || "") || selectedTrack.label
+          : embeddedTracks.find((t) => t.id === embeddedSubtitle)?.name;
   function adjustCues() {
     const v = videoRef.current;
     if (!v) return;
@@ -259,7 +415,7 @@ export function VideoPlayer({
   useEffect(() => {
     activateSubtitle(videoRef.current?.querySelector("track") || null);
     adjustCues();
-  }, [app.prefs.subtitleOffset, subtitle, native.info?.offset, source]);
+  }, [app.prefs.subtitleOffset, activeSubtitle, native.info?.offset, source]);
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -609,15 +765,15 @@ export function VideoPlayer({
             if (!native.enabled || time >= duration - 2) onProgress(1);
           }}
         >
-          {subtitle && (
+          {activeSubtitle && (
             <track
-              key={subtitle}
+              key={activeSubtitle}
               ref={activateSubtitle}
               default
               kind="subtitles"
               label="Addon subtitles"
               srcLang="en"
-              src={subtitle}
+              src={activeSubtitle}
               onLoad={adjustCues}
             />
           )}
@@ -900,6 +1056,23 @@ export function VideoPlayer({
           retrySubtitleScan={retrySubtitleScan}
           subtitleLoading={subtitleLoading}
           subtitleError={subtitleError}
+          syncAvailable={
+            typeof window.mochiDesktop?.syncSubtitles === "function"
+          }
+          canSyncSubtitle={
+            !!selectedSubtitle &&
+            !!subtitle &&
+            !subtitleLoading &&
+            !subtitleError &&
+            syncState !== "syncing"
+          }
+          syncingSubtitle={syncState === "syncing"}
+          syncProgress={syncProgress}
+          syncError={syncError}
+          syncedSubtitle={syncedActive ? syncedSubtitle.result : null}
+          onSyncSubtitle={() => void syncSubtitle()}
+          onCancelSync={cancelSubtitleSync}
+          onRevertSubtitleSync={revertSubtitleSync}
           speed={speed}
           setSpeed={setSpeed}
           videoRef={videoRef}

@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { useViewState } from "../core/navigation";
 import { useApp } from "../core/Store";
+import { useDesktopUpdate } from "../core/desktopUpdate";
 
 import { useFocusScope } from "../core/focus";
 import { routeInfo } from "../core/routes";
@@ -102,6 +103,7 @@ function GlobalSearch({ open }: { open: () => void }) {
 }
 export function Shell({ children }: { children: React.ReactNode }) {
   const app = useApp();
+  const update = useDesktopUpdate();
   const [compact, setCompact] = useState(
     () => localStorage.getItem("mochi.sidebar") === "compact",
   );
@@ -451,11 +453,18 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 {night ? <Sun size={20} /> : <Moon size={20} />}
               </button>
               <button
-                className="icon-button"
-                aria-label="What’s new"
+                className="icon-button bell-button"
+                aria-label={
+                  update.available
+                    ? `What's new, update ${update.version} available`
+                    : "What's new"
+                }
                 onClick={() => setNotifications(true)}
               >
                 <Bell size={19} />
+                {update.available && (
+                  <span className="bell-dot" aria-hidden="true" />
+                )}
               </button>
               <div className="profile-wrap" ref={profilePanel}>
                 <button
@@ -528,8 +537,38 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </header>
         {!app.online && (
           <div className="offline-banner">
-            <WifiOff size={16} /> You’re offline. Your downloaded files and
+            <WifiOff size={16} /> You're offline. Your downloaded files and
             library are still here.
+          </div>
+        )}
+        {update.available && !update.dismissed && (
+          <div className="update-banner" role="status" aria-live="polite">
+            <Sparkles size={17} aria-hidden="true" />
+            <div className="update-banner-copy">
+              <strong>Mochi {update.version} is available</strong>
+              <span>A new desktop update is ready to download.</span>
+            </div>
+            <button
+              className="button primary"
+              onClick={() => void update.open()}
+            >
+              <Download size={15} /> Get update
+            </button>
+            {update.info?.pageUrl && (
+              <button
+                className="text-link"
+                onClick={() => void update.open(update.info?.pageUrl)}
+              >
+                Release notes
+              </button>
+            )}
+            <button
+              className="icon-button"
+              aria-label="Dismiss update notification"
+              onClick={update.dismiss}
+            >
+              <X size={16} />
+            </button>
           </div>
         )}
         <main id="main-content" tabIndex={-1} key={app.navigationKey}>
@@ -667,6 +706,41 @@ export function Shell({ children }: { children: React.ReactNode }) {
           onClose={() => setNotifications(false)}
         >
           <div className="modal-body prose">
+            {update.available && (
+              <section className="update-modal-card" aria-label="Desktop update">
+                <span className="pill">
+                  {update.info?.prerelease
+                    ? "UPDATE · TEST BUILD"
+                    : "UPDATE AVAILABLE"}
+                </span>
+                <h3>Mochi {update.version} is ready</h3>
+                {update.info?.releaseName && (
+                  <p>{update.info.releaseName}</p>
+                )}
+                {update.info?.notes && (
+                  <p className="update-notes">{update.info.notes}</p>
+                )}
+                <div className="row update-modal-actions">
+                  <button
+                    className="button primary"
+                    onClick={() => void update.open()}
+                  >
+                    <Download size={16} /> Download update
+                  </button>
+                  {update.info?.pageUrl && (
+                    <button
+                      className="button"
+                      onClick={() => void update.open(update.info?.pageUrl)}
+                    >
+                      View release <ArrowUpRight size={15} />
+                    </button>
+                  )}
+                </div>
+                {update.info?.assetName && (
+                  <p className="muted">Installer: {update.info.assetName}</p>
+                )}
+              </section>
+            )}
             <span className="pill">VERSION 4.0</span>
             <h3>Your media has a new home ✿</h3>
             <p>
@@ -685,6 +759,30 @@ export function Shell({ children }: { children: React.ReactNode }) {
             >
               Explore sources <ArrowUpRight size={16} />
             </button>
+            {update.supported && (
+              <div className="update-check-row">
+                {update.checking ? (
+                  <span role="status">Checking for updates…</span>
+                ) : update.checkError ? (
+                  <span role="alert">{update.checkError}</span>
+                ) : update.checked && !update.available ? (
+                  <span role="status">
+                    You're on the latest version
+                    {update.info?.currentVersion
+                      ? ` (${update.info.currentVersion})`
+                      : ""}
+                    .
+                  </span>
+                ) : null}
+                <button
+                  className="text-link"
+                  disabled={update.checking}
+                  onClick={() => void update.check(true)}
+                >
+                  Check for updates
+                </button>
+              </div>
+            )}
           </div>
         </Modal>
       )}

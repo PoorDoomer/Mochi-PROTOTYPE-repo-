@@ -11,5 +11,23 @@ contextBridge.exposeInMainWorld(
     streamTorrent: (hash) => ipcRenderer.invoke("mochi:stream-torrent", hash),
     stopTorrent: () => ipcRenderer.invoke("mochi:stop-torrent"),
     openTorrent: (hash) => ipcRenderer.invoke("mochi:open-torrent", hash),
+    checkUpdate: (options) => ipcRenderer.invoke("mochi:check-update", options),
+    openUpdate: (url) => ipcRenderer.invoke("mochi:open-update", url),
+    syncSubtitles: (options) => ipcRenderer.invoke("mochi:sync-subtitles", options),
+    cancelSubtitleSync: (requestId) =>
+      ipcRenderer.invoke("mochi:subtitle-sync-cancel", requestId),
+    beginSubtitleMedia: () =>
+      ipcRenderer.invoke("mochi:subtitle-upload-begin"),
+    writeSubtitleMedia: (uploadId, chunk) =>
+      ipcRenderer.invoke("mochi:subtitle-upload-chunk", uploadId, chunk),
+    endSubtitleMedia: (uploadId) =>
+      ipcRenderer.invoke("mochi:subtitle-upload-end", uploadId),
+    cancelSubtitleMedia: (uploadId) =>
+      ipcRenderer.invoke("mochi:subtitle-upload-cancel", uploadId),
+    onSubtitleSyncProgress: (callback) => {
+      ipcRenderer.on("mochi:subtitle-sync-progress", (_event, update) =>
+        callback(update),
+      );
+    },
   }),
 );

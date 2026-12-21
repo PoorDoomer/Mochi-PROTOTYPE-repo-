@@ -38,6 +38,19 @@ try {
       MOCHI_DESKTOP_TEST: "true",
       MOCHI_DATA_DIR: directory,
       MOCHI_TORRENT_TEST_PEER: "127.0.0.1:" + seeder.torrentPort,
+      MOCHI_UPDATE_MOCK: JSON.stringify({
+        available: true,
+        currentVersion: "4.0.2",
+        latestVersion: "9.9.9-test",
+        releaseName: "Mochi test update",
+        notes: "Update notification fixture.",
+        pageUrl:
+          "https://github.com/PoorDoomer/Mochi-PROTOTYPE-repo-/releases/tag/desktop-v9.9.9-test",
+        downloadUrl:
+          "https://github.com/PoorDoomer/Mochi-PROTOTYPE-repo-/releases/download/desktop-v9.9.9-test/Mochi-Setup-9.9.9-test.exe",
+        assetName: "Mochi-Setup-9.9.9-test.exe",
+        prerelease: true,
+      }),
     },
   });
   const window = await app.firstWindow();
@@ -52,6 +65,25 @@ try {
     await window.evaluate(() => typeof window.mochiDesktop.playExternal),
     "function",
   );
+  assert.equal(
+    await window.evaluate(() => typeof window.mochiDesktop.checkUpdate),
+    "function",
+  );
+  assert.equal(
+    await window.evaluate(() => typeof window.mochiDesktop.syncSubtitles),
+    "function",
+  );
+  const update = await window.evaluate(() => window.mochiDesktop.checkUpdate());
+  assert.equal(update.available, true);
+  assert.equal(update.latestVersion, "9.9.9-test");
+  await window.locator(".update-banner").waitFor();
+  assert.match(
+    await window.locator(".update-banner").innerText(),
+    /Mochi 9\.9\.9-test is available/,
+  );
+  await window
+    .getByRole("button", { name: "Dismiss update notification" })
+    .click();
   const invalid = await window.evaluate(() =>
     window.mochiDesktop.playExternal({
       player: "sh",

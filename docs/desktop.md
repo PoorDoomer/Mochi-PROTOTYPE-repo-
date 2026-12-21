@@ -25,6 +25,10 @@ To reproduce from Linux, prepare the native FFmpeg tools below, then run `MOCHI_
 
 Use **Audio** for available languages, **Subtitles** for language, Off and timing, and **Settings** for speed, quality, external players and playback health. The Windows installer includes on-device audio tools; no media host or separate FFmpeg installation is needed. Browser video codec support still applies. VLC installed in the usual Windows Program Files location is detected without editing PATH.
 
+Desktop subtitles also include **OpenSubtitles Sync**. Pick a downloadable subtitle track, then choose **Sync with OpenSubtitles** to sample the video's speech cadence with the bundled audio tools and send a text-free timing fingerprint plus the subtitle text to OpenSubtitles' free sync service. Mochi applies the returned timing correction and shows its confidence (and warns when the match is uncertain). Audio and video never leave the device; only the subtitle text and a tiny speech mask are sent.
+
+Mochi Desktop checks GitHub Releases on launch and every few hours. When a newer desktop build is available, a banner appears under the header with a one-click download link, a dot marks **What's new**, and that panel lists release notes plus **Check for updates**. Dismissing the banner hides it for that version; the What's new panel keeps the update available.
+
 For Linux/macOS development install FFmpeg/ffprobe, or build Mochi's minimal tools. For Windows source development, use MinGW-w64, NASM, bash and make (MSYS2 or a Linux cross compiler):
 
 ```sh

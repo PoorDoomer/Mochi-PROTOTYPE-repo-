@@ -7,6 +7,8 @@ import path from "node:path";
 import { startLocal } from "./server/local/index.mjs";
 import { desktopMedia } from "./server/native/media.mjs";
 import { torrentBridge } from "./server/native/torrent.mjs";
+import { subtitleSync } from "./server/native/subtitles.mjs";
+import { checkForDesktopUpdate, isOfficialReleaseUrl } from "./server/update.mjs";
 import { safeUrl } from "./server/security.mjs";
 const root = path.dirname(fileURLToPath(import.meta.url));
 let window, server, splash;
@@ -172,6 +174,24 @@ else {
         testMode
           ? process.env.MOCHI_DATA_DIR
           : app.getPath("userData");
+      const subtitles = subtitleSync({
+        ffmpeg: mediaTool("ffmpeg"),
+        ffprobe: mediaTool("ffprobe"),
+        resolveInput: (url) => torrents.resolveInput(url),
+        tempDir: path.join(
+          testMode ? dataDir : app.getPath("temp"),
+          "mochi-subtitle-sync",
+        ),
+        userAgent: `Mochi-Desktop/${app.getVersion()}`,
+      });
+      let updateCache;
+      const cachedUpdate = (force) => {
+        if (force || !updateCache) return undefined;
+        const age = Date.now() - updateCache.at;
+        return age < (updateCache.value?.error ? 120000 : 15 * 60 * 1000)
+          ? updateCache.value
+          : undefined;
+      };
       // Chromium partitions localStorage and IndexedDB by origin, including the port.
       // Keep one assigned port per profile. Switching silently would look like data loss.
       const portFile = path.join(dataDir, "library-port");
@@ -356,6 +376,101 @@ else {
           throw new Error("Invalid torrent identifier.");
         await shell.openExternal("magnet:?xt=urn:btih:" + hash);
       });
+      ipcMain.handle("mochi:check-update", async (event, options) => {
+        if (!trusted(event)) throw Error("Untrusted frame.");
+        const force = !!options?.force;
+        const currentVersion = app.getVersion();
+        if (testMode) {
+          if (process.env.MOCHI_UPDATE_MOCK) {
+            try {
+              return JSON.parse(process.env.MOCHI_UPDATE_MOCK);
+            } catch {}
+          }
+          return { available: false, currentVersion };
+        }
+        const cached = cachedUpdate(force);
+        if (cached) return cached;
+        let value;
+        try {
+          value = await checkForDesktopUpdate({
+            currentVersion,
+            platform: process.platform,
+            arch: process.arch,
+          });
+        } catch (error) {
+          value = {
+            available: false,
+            currentVersion,
+            error: error?.message || "Update check failed.",
+          };
+        }
+        updateCache = { at: Date.now(), value };
+        return value;
+      });
+      ipcMain.handle("mochi:open-update", async (event, url) => {
+        if (!trusted(event)) throw Error("Untrusted frame.");
+        if (!isOfficialReleaseUrl(url)) throw Error("Invalid update link.");
+        await shell.openExternal(url);
+        return { ok: true };
+      });
+      ipcMain.handle("mochi:sync-subtitles", async (event, options) => {
+        if (!trusted(event)) throw Error("Untrusted frame.");
+        const requestId =
+          typeof options?.requestId === "string" &&
+          /^[A-Za-z0-9_-]{1,100}$/.test(options.requestId)
+            ? options.requestId
+            : "";
+        if (!requestId) throw Error("Invalid subtitle sync request.");
+        try {
+          return await subtitles.sync({ ...options, requestId }, (progress) => {
+            try {
+              event.sender.send("mochi:subtitle-sync-progress", {
+                requestId,
+                ...progress,
+              });
+            } catch {}
+          });
+        } catch (error) {
+          throw Error(error?.message || "Subtitle sync failed. Try again.");
+        }
+      });
+      ipcMain.handle("mochi:subtitle-sync-cancel", async (event, requestId) => {
+        if (!trusted(event)) throw Error("Untrusted frame.");
+        if (typeof requestId === "string") subtitles.cancel(requestId);
+        return { ok: true };
+      });
+      ipcMain.handle("mochi:subtitle-upload-begin", async (event) => {
+        if (!trusted(event)) throw Error("Untrusted frame.");
+        return subtitles.beginUpload();
+      });
+      ipcMain.handle(
+        "mochi:subtitle-upload-chunk",
+        async (event, uploadId, chunk) => {
+          if (!trusted(event)) throw Error("Untrusted frame.");
+          if (
+            typeof uploadId !== "string" ||
+            typeof chunk !== "string" ||
+            chunk.length > 24 * 1024 * 1024 ||
+            !/^[A-Za-z0-9+/]*={0,2}$/.test(chunk)
+          )
+            throw Error("Invalid video upload chunk.");
+          await subtitles.appendUpload(
+            uploadId,
+            Buffer.from(chunk, "base64"),
+          );
+          return { ok: true };
+        },
+      );
+      ipcMain.handle("mochi:subtitle-upload-end", async (event, uploadId) => {
+        if (!trusted(event)) throw Error("Untrusted frame.");
+        if (typeof uploadId !== "string") throw Error("Invalid video upload.");
+        return subtitles.finishUpload(uploadId);
+      });
+      ipcMain.handle("mochi:subtitle-upload-cancel", async (event, uploadId) => {
+        if (!trusted(event)) throw Error("Untrusted frame.");
+        if (typeof uploadId === "string") await subtitles.cancelUpload(uploadId);
+        return { ok: true };
+      });
       await window.loadURL(server.url);
       if (!testMode) {
         const remaining = Math.max(0, 1600 - (Date.now() - splashShownAt));
@@ -373,6 +488,7 @@ else {
       app.on("window-all-closed", () => app.quit());
       app.on("before-quit", () => {
         if (splash && !splash.isDestroyed()) splash.destroy();
+        subtitles.stop();
         media.stop();
         torrents.stop();
         void server?.close();

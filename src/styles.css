@@ -1021,6 +1021,98 @@ main {
   font-size: 0.77rem;
   padding: 12px;
 }
+.bell-button {
+  position: relative;
+}
+.bell-dot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #e887b1;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.update-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 16px;
+  background: linear-gradient(100deg, #fff1f8, #f4e9ff);
+  border-bottom: 1px solid #ecd4e3;
+  color: #6a4358;
+  font-size: 0.78rem;
+}
+.update-banner > svg {
+  flex: 0 0 auto;
+  color: #c7789f;
+}
+.update-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.update-banner-copy strong {
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.update-banner-copy span {
+  color: #936e82;
+  font-size: 0.68rem;
+}
+.update-banner .button.primary {
+  white-space: nowrap;
+  padding: 8px 13px;
+  font-size: 0.72rem;
+}
+.update-banner .text-link {
+  white-space: nowrap;
+  font-size: 0.7rem;
+}
+.update-modal-card {
+  padding: 15px 17px;
+  border: 1px solid #eed8e6;
+  background: #fff7fb;
+  border-radius: 14px;
+  margin-bottom: 22px;
+}
+.update-modal-card h3 {
+  margin: 9px 0 6px;
+}
+.update-modal-card p {
+  margin: 6px 0;
+  color: var(--muted);
+}
+.update-notes {
+  white-space: pre-line;
+  max-height: 150px;
+  overflow: auto;
+  font-size: 0.72rem;
+  line-height: 1.65;
+  padding-right: 4px;
+}
+.update-modal-actions {
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.update-check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+.update-check-row [role="alert"] {
+  color: #b25b75;
+}
 .toast {
   position: fixed;
   bottom: 24px;
@@ -4926,6 +5018,121 @@ html[data-theme="midnight"] .intro-banner.mint h2 {
   line-height: 1.65;
   color: var(--player-muted);
   margin: 10px 10px;
+}
+.subtitle-sync {
+  margin: 12px 10px 4px;
+  padding: 12px;
+  border: 1px solid #f1b9d733;
+  border-radius: 12px;
+  background: #f1b9d70d;
+}
+.subtitle-sync-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.subtitle-sync-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 650;
+  color: #fff8fc;
+}
+.subtitle-sync-title svg {
+  color: var(--player-accent);
+}
+.subtitle-sync-head small {
+  font-size: 10px;
+  color: var(--player-muted);
+}
+.subtitle-sync .player-panel-note {
+  margin: 6px 0 0;
+}
+.subtitle-sync-status {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 12px;
+  color: #fff8fc;
+  line-height: 1.5;
+}
+.subtitle-sync-status > span:not(.media-loading-spinner) {
+  flex: 1;
+  min-width: 0;
+}
+.subtitle-sync .subtitle-sync-status .player-link {
+  width: auto;
+  flex: 0 0 auto;
+  min-height: 36px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.subtitle-sync-button {
+  width: 100%;
+  margin: 10px 0 0;
+  justify-content: center;
+  min-height: 42px;
+  font-size: 12px;
+  font-weight: 650;
+}
+.subtitle-sync-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0;
+  color: #d9f2df;
+}
+.subtitle-sync-result > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: #93e0ac;
+}
+.subtitle-sync-result span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.subtitle-sync-result strong {
+  font-size: 12px;
+  font-weight: 650;
+}
+.subtitle-sync-result small {
+  font-size: 11px;
+  color: var(--player-muted);
+}
+.subtitle-sync-result.ok > svg {
+  color: #f2d38c;
+}
+.subtitle-sync-result.low > svg {
+  color: #f4a8a8;
+}
+.subtitle-sync-warning {
+  color: #f4d29a !important;
+}
+.subtitle-sync-error {
+  color: #ffc1c9 !important;
+}
+.subtitle-sync .player-link {
+  min-height: 36px;
+}
+.subtitle-sync .subtitle-sync-error .player-link {
+  display: inline-flex;
+  width: auto;
+  margin-left: 4px;
+  gap: 5px;
+}
+@media (max-width: 760px) {
+  .update-banner {
+    flex-wrap: wrap;
+    padding: 11px 14px;
+  }
+  .update-banner-copy {
+    flex-basis: 100%;
+  }
 }
 .player-panel-divider {
   height: 1px;

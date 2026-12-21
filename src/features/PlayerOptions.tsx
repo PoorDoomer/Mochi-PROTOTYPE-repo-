@@ -8,6 +8,8 @@ import {
   Headphones,
   ExternalLink,
   Activity,
+  Sparkles,
+  RefreshCw,
 } from "lucide-react";
 import { useApp } from "../core/Store";
 import type { Preferences } from "../core/types";
@@ -15,6 +17,12 @@ import type { PlaybackQuality } from "../core/playback";
 import type { PlaybackState } from "./PlaybackSession";
 import type { DesktopMediaInfo } from "./useDesktopMedia";
 import { languageName } from "./trackLabels";
+import {
+  describeSubtitleSync,
+  subtitleSyncStageLabel,
+  type SubtitleSyncProgress,
+  type SubtitleSyncResult,
+} from "../core/desktopBridge";
 type Panel = "audio" | "subtitles" | "settings";
 interface OptionsProps {
   panel: Panel;
@@ -35,6 +43,15 @@ interface OptionsProps {
   retrySubtitleScan?: () => void;
   subtitleLoading: boolean;
   subtitleError: string;
+  syncAvailable?: boolean;
+  canSyncSubtitle?: boolean;
+  syncingSubtitle?: boolean;
+  syncProgress?: SubtitleSyncProgress | null;
+  syncError?: string;
+  syncedSubtitle?: SubtitleSyncResult | null;
+  onSyncSubtitle?: () => void;
+  onCancelSync?: () => void;
+  onRevertSubtitleSync?: () => void;
   speed: number;
   setSpeed: (speed: number) => void;
   videoRef: RefObject<HTMLVideoElement | null>;
@@ -67,6 +84,15 @@ export function PlayerOptions({
   retrySubtitleScan,
   subtitleLoading,
   subtitleError,
+  syncAvailable = false,
+  canSyncSubtitle = false,
+  syncingSubtitle = false,
+  syncProgress = null,
+  syncError = "",
+  syncedSubtitle = null,
+  onSyncSubtitle,
+  onCancelSync,
+  onRevertSubtitleSync,
   speed,
   setSpeed,
   videoRef,
@@ -318,6 +344,119 @@ export function PlayerOptions({
                   in Sources to find more languages.
                 </p>
               )}
+            {syncAvailable && (
+              <div className="subtitle-sync" aria-label="OpenSubtitles Sync">
+                <div className="subtitle-sync-head">
+                  <span className="subtitle-sync-title">
+                    <Sparkles size={15} /> OpenSubtitles Sync
+                  </span>
+                  <small>Automatic timing</small>
+                </div>
+                {syncingSubtitle ? (
+                  <div className="subtitle-sync-status" role="status">
+                    <span
+                      className="media-loading-spinner"
+                      aria-hidden="true"
+                    />
+                    <span>{subtitleSyncStageLabel(syncProgress)}</span>
+                    {onCancelSync && (
+                      <button
+                        type="button"
+                        className="player-link"
+                        onClick={onCancelSync}
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+                ) : syncedSubtitle ? (
+                  (() => {
+                    const summary = describeSubtitleSync(syncedSubtitle);
+                    const warnings = (syncedSubtitle.warnings || []).filter(
+                      (warning) => warning?.message,
+                    );
+                    return (
+                      <>
+                        <p
+                          className={
+                            "subtitle-sync-result " + summary.quality
+                          }
+                          role="status"
+                        >
+                          <Check size={16} />
+                          <span>
+                            <strong>Synced with OpenSubtitles</strong>
+                            <small>
+                              {summary.shiftLabel} · {summary.confidence}%
+                              match
+                            </small>
+                          </span>
+                        </p>
+                        {(summary.quality === "low" || warnings.length > 0) && (
+                          <p
+                            className="player-panel-note subtitle-sync-warning"
+                            role="note"
+                          >
+                            {warnings.length
+                              ? warnings
+                                  .map((warning) => warning.message)
+                                  .join(" ")
+                              : "Low confidence — check that the subtitles line up with the dialogue."}
+                          </p>
+                        )}
+                        {onRevertSubtitleSync && (
+                          <button
+                            type="button"
+                            className="player-link"
+                            onClick={onRevertSubtitleSync}
+                          >
+                            Revert to original timing
+                          </button>
+                        )}
+                      </>
+                    );
+                  })()
+                ) : (
+                  <>
+                    <p className="player-panel-note subtitle-sync-note">
+                      {canSyncSubtitle
+                        ? "Match this subtitle's timing to the video audio automatically."
+                        : selectedSubtitle
+                          ? "Wait for the subtitle to finish loading to sync its timing."
+                          : embeddedTracks.length
+                            ? "Choose a downloadable subtitle track to sync timing."
+                            : "Choose a subtitle track above to sync its timing."}
+                    </p>
+                    {canSyncSubtitle && onSyncSubtitle && (
+                      <button
+                        type="button"
+                        className="player-action subtitle-sync-button"
+                        onClick={onSyncSubtitle}
+                      >
+                        <Sparkles size={15} /> Sync with OpenSubtitles
+                      </button>
+                    )}
+                  </>
+                )}
+                {syncError && !syncingSubtitle && (
+                  <p
+                    className="player-panel-note subtitle-sync-error"
+                    role="alert"
+                  >
+                    {syncError}{" "}
+                    {canSyncSubtitle && onSyncSubtitle && (
+                      <button
+                        type="button"
+                        className="player-link"
+                        onClick={onSyncSubtitle}
+                      >
+                        <RefreshCw size={13} /> Try again
+                      </button>
+                    )}
+                  </p>
+                )}
+              </div>
+            )}
             <div className="player-panel-divider" />
             <label className="player-setting-label" htmlFor="subtitle-offset">
               Subtitle timing{" "}
