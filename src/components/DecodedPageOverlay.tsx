@@ -42,6 +42,7 @@ export function DecodedPageOverlay({
           tone,
           brightness,
           true,
+          url,
         );
         setBackend(result);
       })

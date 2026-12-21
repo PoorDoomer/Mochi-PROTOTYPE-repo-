@@ -567,6 +567,7 @@ const transformCache = new Map();
 let transformCacheBytes = 0;
 const transformInFlight = new Map();
 const previewByKey = new Map();
+const colorPreviewByKey = new Map();
 const PREVIEW_CACHE_LIMIT = 512;
 const mangaCache = new Map();
 const mangaInFlight = new Map();
@@ -1164,11 +1165,7 @@ function rememberVariant(key, variant) {
   transformCacheBytes += variant.bytes.byteLength;
 }
 
-function encodePreviewToken(raw) {
-  if (!raw || raw.length < 56) return "";
-  const packed = new Uint8Array(28);
-  for (let i = 0; i < 28; i++)
-    packed[i] = ((raw[i * 2] >> 4) << 4) | (raw[i * 2 + 1] >> 4);
+function base64url(packed) {
   let binary = "";
   for (const byte of packed) binary += String.fromCharCode(byte);
   let base64 = "";
@@ -1178,16 +1175,49 @@ function encodePreviewToken(raw) {
   return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function rememberPreview(key, preview) {
-  if (!preview) return;
-  previewByKey.delete(key);
-  previewByKey.set(key, preview);
-  while (previewByKey.size > PREVIEW_CACHE_LIMIT)
-    previewByKey.delete(previewByKey.keys().next().value);
+function encodePreviewToken(raw) {
+  if (!raw || raw.length < 56) return "";
+  const packed = new Uint8Array(28);
+  for (let i = 0; i < 28; i++)
+    packed[i] = ((raw[i * 2] >> 4) << 4) | (raw[i * 2 + 1] >> 4);
+  return base64url(packed);
+}
+
+/** Full-color 7x8 preview: 2 bits per RGB channel, 42 bytes base64url. */
+export function encodeColorPreviewToken(raw) {
+  if (!raw || raw.length < 168) return "";
+  const packed = new Uint8Array(42);
+  let bit = 0;
+  for (let i = 0; i < 56; i++) {
+    const value =
+      (Math.round(raw[i * 3] / 85) << 4) |
+      (Math.round(raw[i * 3 + 1] / 85) << 2) |
+      Math.round(raw[i * 3 + 2] / 85);
+    for (let k = 5; k >= 0; k--, bit++) {
+      if ((value >> k) & 1) packed[bit >> 3] |= 1 << (7 - (bit & 7));
+    }
+  }
+  return base64url(packed);
+}
+
+function rememberPreview(key, preview, colorPreview = "") {
+  if (preview) {
+    previewByKey.delete(key);
+    previewByKey.set(key, preview);
+    while (previewByKey.size > PREVIEW_CACHE_LIMIT)
+      previewByKey.delete(previewByKey.keys().next().value);
+  }
+  if (colorPreview) {
+    colorPreviewByKey.delete(key);
+    colorPreviewByKey.set(key, colorPreview);
+    while (colorPreviewByKey.size > PREVIEW_CACHE_LIMIT)
+      colorPreviewByKey.delete(colorPreviewByKey.keys().next().value);
+  }
 }
 
 function transformHeaders(variant, autoFormat, includeLength = true) {
   const preview = variant.preview || "";
+  const colorPreview = variant.colorPreview || "";
   return imageHeaders(
     variant.type,
     includeLength ? variant.bytes.byteLength : undefined,
@@ -1195,6 +1225,9 @@ function transformHeaders(variant, autoFormat, includeLength = true) {
       ...(autoFormat ? { Vary: "Accept" } : {}),
       ...(variant.etag ? { ETag: variant.etag } : {}),
       ...(preview ? { "X-Mochi-Preview": preview } : {}),
+      ...(colorPreview
+        ? { "X-Mochi-Preview-Color": colorPreview }
+        : {}),
       ...(variant.width > 0
         ? { "X-Image-Width": String(variant.width) }
         : {}),
@@ -1297,6 +1330,39 @@ async function transformImage(key, value, width, format, signal, priority = 0) {
         limitInputPixels: 180_000_000,
       }).metadata();
       grayscale = meta.space === "b-w" || meta.channels === 1;
+      if (!grayscale) {
+        // RGB manga scans with black ink and white paper are still monochrome:
+        // detect near-zero chrome and encode as chroma-less WebP/AVIF.
+        try {
+          const probe = await sharp(raw.bytes, {
+            failOn: "none",
+            sequentialRead: true,
+            limitInputPixels: 180_000_000,
+          })
+            .removeAlpha()
+            .resize(24, 24, { fit: "inside" })
+            .raw()
+            .toBuffer({ resolveWithObject: true });
+          const channels = probe.info.channels || 3;
+          if (channels < 3) grayscale = true;
+          else {
+            let difference = 0;
+            let count = 0;
+            for (
+              let i = 0;
+              i + 2 < probe.data.length;
+              i += channels
+            ) {
+              const r = probe.data[i];
+              const g = probe.data[i + 1];
+              const b = probe.data[i + 2];
+              difference += Math.max(r, g, b) - Math.min(r, g, b);
+              count++;
+            }
+            grayscale = count > 0 && difference / count < 12;
+          }
+        } catch {}
+      }
     } catch {}
     const quality = transformQualityForContent(encodeFormat, grayscale);
     const encoded = await transformLimiter.run(
@@ -1307,6 +1373,7 @@ async function transformImage(key, value, width, format, signal, priority = 0) {
           sequentialRead: true,
           limitInputPixels: 180_000_000,
         }).rotate();
+        if (grayscale) pipeline = pipeline.greyscale();
         if (width)
           pipeline = pipeline.resize({
             width,
@@ -1331,24 +1398,40 @@ async function transformImage(key, value, width, format, signal, priority = 0) {
     if (!bytes.byteLength || bytes.byteLength >= raw.bytes.byteLength)
       return { fallback: raw, cachePassthrough: true };
     let preview = "";
+    let colorPreview = "";
     try {
       const sample = await sharp(bytes, {
         failOn: "none",
         sequentialRead: true,
         limitInputPixels: 180_000_000,
       })
-        .greyscale()
+        .removeAlpha()
+        .toColourspace("srgb")
         .resize(7, 8, { fit: "fill" })
         .raw()
-        .toBuffer();
-      preview = encodePreviewToken(sample);
-      rememberPreview(key, preview);
+        .toBuffer({ resolveWithObject: true });
+      const channels = sample.info.channels || 3;
+      if (channels >= 3 && sample.data.length >= 168) {
+        const rgb = sample.data.subarray(0, 168);
+        colorPreview = encodeColorPreviewToken(rgb);
+        const luma = new Uint8Array(56);
+        for (let i = 0; i < 56; i++)
+          luma[i] = Math.round(
+            (rgb[i * 3] * 299 + rgb[i * 3 + 1] * 587 + rgb[i * 3 + 2] * 114) /
+              1000,
+          );
+        preview = encodePreviewToken(luma);
+      } else if (sample.data.length >= 56) {
+        preview = encodePreviewToken(sample.data);
+      }
+      rememberPreview(key, preview, colorPreview);
     } catch {}
     return {
       variant: {
         bytes,
         etag: '"' + (await sha256Hex(bytes)) + '"',
         ...(preview ? { preview } : {}),
+        ...(colorPreview ? { colorPreview } : {}),
         type: encodeFormat === "avif" ? "image/avif" : "image/webp",
         width: encoded.info.width || width || dims?.width || 0,
         height: encoded.info.height || dims?.height || 0,
@@ -1573,7 +1656,12 @@ export async function cachedMangaImageMeta(value) {
   const key = mangaImageUrl(value);
   const withPreview = (meta) => {
     const preview = previewByKey.get(key);
-    return { ...meta, ...(preview ? { preview } : {}) };
+    const colorPreview = colorPreviewByKey.get(key);
+    return {
+      ...meta,
+      ...(preview ? { preview } : {}),
+      ...(colorPreview ? { colorPreview } : {}),
+    };
   };
   const hit = imageMetaCache.get(key);
   if (hit) {
@@ -1618,13 +1706,27 @@ function enrichPageDimensions(value) {
   if (!value || !Array.isArray(value.pages)) return value;
   let changed = false;
   const pages = value.pages.map((page) => {
-    if (!page || page.width || page.height || typeof page.url !== "string")
-      return page;
+    if (!page || typeof page.url !== "string") return page;
     try {
-      const meta = imageMetaCache.get(mangaImageUrl(page.url));
-      if (meta && meta.expires > Date.now() && meta.width > 0 && meta.height > 0) {
+      const key = mangaImageUrl(page.url);
+      const meta = imageMetaCache.get(key);
+      const preview = previewByKey.get(key);
+      const colorPreview = colorPreviewByKey.get(key);
+      const hasDims =
+        !page.width &&
+        !page.height &&
+        meta &&
+        meta.expires > Date.now() &&
+        meta.width > 0 &&
+        meta.height > 0;
+      if (hasDims || preview || colorPreview) {
         changed = true;
-        return { ...page, width: meta.width, height: meta.height };
+        return {
+          ...page,
+          ...(hasDims ? { width: meta.width, height: meta.height } : {}),
+          ...(preview && !page.preview ? { preview } : {}),
+          ...(colorPreview && !page.colorPreview ? { colorPreview } : {}),
+        };
       }
     } catch {}
     return page;
@@ -1715,6 +1817,7 @@ export function resetMangaCachesForTests() {
   transformInFlight.clear();
   transformPassthrough.clear();
   previewByKey.clear();
+  colorPreviewByKey.clear();
   mangaCache.clear();
   mangaInFlight.clear();
   sharpLoader = null;

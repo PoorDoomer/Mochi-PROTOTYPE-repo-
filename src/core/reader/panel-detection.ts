@@ -139,11 +139,13 @@ export function analyzePageLuma(
   width: number,
   height: number,
   direction: "rtl" | "ltr" = "rtl",
+  precomputedBounds?: PanelBox,
 ): PageAnalysis {
   let sum = 0;
   for (let i = 0; i < luma.length; i++) sum += luma[i];
   const averageLuma = luma.length ? sum / luma.length : 0;
-  const contentBounds = detectContentBounds(luma, width, height);
+  const contentBounds =
+    precomputedBounds || detectContentBounds(luma, width, height);
   if (!width || !height || !luma.length)
     return { panels: [], contentBounds, cropped: false, averageLuma };
   const boundsW = Math.max(1, Math.round(contentBounds.width * width));

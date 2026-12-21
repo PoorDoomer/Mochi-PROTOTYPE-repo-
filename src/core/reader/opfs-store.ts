@@ -331,3 +331,26 @@ export function opfsStats() {
 export function opfsClear() {
   return serialized(() => clearUnlocked());
 }
+
+/** Store an entire offline chapter as one `.mochipack` blob in OPFS. */
+export function opfsSaveChapterPack(
+  id: string,
+  pack: Uint8Array | ArrayBuffer,
+) {
+  const source = pack instanceof Uint8Array ? pack : new Uint8Array(pack);
+  const copy = new ArrayBuffer(source.byteLength);
+  new Uint8Array(copy).set(source);
+  return opfsSave([
+    {
+      id: "pack:" + id,
+      blob: new Blob([copy], { type: "application/x-mochi-pack" }),
+    },
+  ]);
+}
+
+/** Read a `.mochipack` blob via a single OPFS handle open + arrayBuffer. */
+export async function opfsReadChapterPack(id: string) {
+  const result = await opfsRead(["pack:" + id]);
+  if (!Array.isArray(result) || !result[0]) return null;
+  return new Uint8Array(await result[0].arrayBuffer());
+}

@@ -111,6 +111,39 @@ export function gpuToneUniforms(
   };
 }
 
+/**
+ * Split a tall webtoon strip along detected blank gutters near target tile
+ * boundaries, never through artwork or speech bubbles.
+ */
+export function planStripSlices(
+  totalHeight: number,
+  seamRows: number[],
+  maxSliceHeight = 1600,
+) {
+  const height = Math.max(0, Math.floor(totalHeight));
+  const max = Math.max(320, Math.floor(maxSliceHeight));
+  const seams = [...new Set(seamRows)]
+    .filter((row) => Number.isFinite(row) && row > 0 && row < height)
+    .sort((a, b) => a - b);
+  const slices: { top: number; height: number }[] = [];
+  let top = 0;
+  while (height - top > max) {
+    const target = top + max;
+    let seam = target;
+    for (let i = seams.length - 1; i >= 0; i--) {
+      if (seams[i] > top + max * 0.4 && seams[i] <= target) {
+        seam = seams[i];
+        break;
+      }
+    }
+    if (seam <= top) seam = target;
+    slices.push({ top, height: seam - top });
+    top = seam;
+  }
+  if (height > top) slices.push({ top, height: height - top });
+  return slices;
+}
+
 export function gpuToneStats(
   stats: { workerAvailable: boolean },
   tone: string,

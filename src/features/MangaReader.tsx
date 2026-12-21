@@ -87,7 +87,11 @@ import {
   adaptiveBehindDistance,
   plannedPrefetchDistance,
 } from "../core/reader/prefetch-brain";
-import { previewTokenToDataUrl } from "../core/reader/preview-token";
+import {
+  colorPreviewTokenToDataUrl,
+  previewTokenToDataUrl,
+} from "../core/reader/preview-token";
+import { ReaderPerformanceHud } from "../components/ReaderPerformanceHud";
 type ReaderPrefs = {
   autoLayout?: boolean;
   spread?: boolean;
@@ -614,6 +618,31 @@ export function MangaReader({
   const prefetchBrain = useRef(new PrefetchBrain());
   const scrollProbe = useRef({ time: 0 });
   const previewFor = (index: number) => previewsRef.current.get(index);
+  const rememberPreviewToken = (
+    index: number,
+    meta: { preview?: string; colorPreview?: string },
+  ) => {
+    const cache = previewDataRef.current;
+    let dataUrl = "";
+    if (meta.colorPreview) {
+      dataUrl = cache.get(meta.colorPreview) ?? "";
+      if (!dataUrl) {
+        dataUrl = colorPreviewTokenToDataUrl(meta.colorPreview);
+        if (dataUrl) cache.set(meta.colorPreview, dataUrl);
+      }
+    }
+    if (!dataUrl && meta.preview) {
+      dataUrl = cache.get(meta.preview) ?? "";
+      if (!dataUrl) {
+        dataUrl = previewTokenToDataUrl(meta.preview);
+        if (dataUrl) cache.set(meta.preview, dataUrl);
+      }
+    }
+    if (cache.size > 256) cache.clear();
+    if (!dataUrl) return false;
+    previewsRef.current.set(index, dataUrl);
+    return true;
+  };
   const automaticLayout = useRef(prefs.autoLayout);
   automaticLayout.current = prefs.autoLayout;
   const pagesRef = useRef<MangaPage[]>([]);
@@ -632,6 +661,7 @@ export function MangaReader({
   const scrubPending = useRef<number | null>(null);
   const scrubPointer = useRef(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [hudOpen, setHudOpen] = useState(false);
   const ratioCache = useRef(new Map<number, number>());
   const ratioFor = (index: number) => {
     const measured = ratioCache.current.get(index);
@@ -983,6 +1013,15 @@ export function MangaReader({
           );
         if (c.signal.aborted) return;
         setPages(d.pages);
+        let embeddedPreviews = false;
+        d.pages.forEach((page, index) => {
+          if (
+            (page.preview || page.colorPreview) &&
+            rememberPreviewToken(index, page)
+          )
+            embeddedPreviews = true;
+        });
+        if (embeddedPreviews) setPreviewVersion((version) => version + 1);
         setBlobUrls([]);
         setSaved(source === "mochi");
         setPage(Math.min(readPosition(source, chapter), d.pages.length - 1));
@@ -1057,17 +1096,7 @@ export function MangaReader({
               rememberImageDimensions(p.url, meta.width!, meta.height!);
               ratioCache.current.set(index, meta.width! / meta.height!);
               updated = true;
-              if (typeof meta.preview === "string" && meta.preview) {
-                let dataUrl = previewDataRef.current.get(meta.preview);
-                if (dataUrl === undefined) {
-                  dataUrl = previewTokenToDataUrl(meta.preview);
-                  if (dataUrl) previewDataRef.current.set(meta.preview, dataUrl);
-                }
-                if (dataUrl) {
-                  previewsRef.current.set(index, dataUrl);
-                  previewUpdated = true;
-                }
-              }
+              if (rememberPreviewToken(index, meta)) previewUpdated = true;
             } else {
               failed.add(index);
               metaRequested.current.delete(index);
@@ -1469,6 +1498,11 @@ export function MangaReader({
       )
         return;
       const lower = e.key.toLowerCase();
+      if (e.shiftKey && lower === "d") {
+        e.preventDefault();
+        setHudOpen((value) => !value);
+        return;
+      }
       if (lower === "f") {
         e.preventDefault();
         toggleFullscreen();
@@ -1683,15 +1717,18 @@ export function MangaReader({
     prefetchedChapters.current.add(key);
     void mangaPages(source, adjacent.id, prefs.quality)
       .then((d) => {
-        const first = d.pages[0]?.url;
-        if (first)
+        // Warm the first two pages of the adjacent chapter (manifest + bytes)
+        // so chapter turns feel instant while staying bounded.
+        for (const page of d.pages.slice(0, 2)) {
+          if (!page?.url) continue;
           prefetchImage(
             pageProxy(
-              first,
+              page.url,
               source,
               imageWidth ? { width: imageWidth } : undefined,
             ),
           );
+        }
       })
       .catch(() => {
         prefetchedChapters.current.delete(key);
@@ -1890,6 +1927,27 @@ export function MangaReader({
       }}
       onPointerDown={() => {
         autoPauseUntil.current = performance.now() + 2500;
+        // Pointer-down speculation: warm the worker decode pool for the next
+        // paged turn before the click actually fires.
+        if (prefs.mode === "paged" && !loading && urls.length) {
+          const next = nextPagedStep(
+            pageRef.current,
+            step,
+            urls.length,
+            spreads,
+          );
+          const targets =
+            next === null
+              ? []
+              : [next, nextPagedStep(next, step, urls.length, spreads)];
+          for (const target of targets)
+            if (
+              target !== null &&
+              urls[target] &&
+              !urls[target].startsWith("blob:")
+            )
+              decodePool.prefetch(urls[target], true);
+        }
       }}
       onTouchStart={() => {
         jumpTarget.current = null;
@@ -2312,6 +2370,14 @@ export function MangaReader({
                   />
                   <span>Guided panel view · camera moves panel to panel</span>
                 </label>
+                <label className="settings-toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={hudOpen}
+                    onChange={(e) => setHudOpen(e.target.checked)}
+                  />
+                  <span>Performance HUD · Shift + D</span>
+                </label>
                 <label className="settings-range">
                   <span>
                     Brightness
@@ -2653,29 +2719,35 @@ export function MangaReader({
               data-total-pages={urls.length}
               style={{ height: heightIndex.totalHeight() + "px" }}
             >
-              {Array.from({ length: urls.length }, (_, i) => {
-                if (i < stripStart || i > stripEnd) return null;
-                const u = urls[i];
-                if (!u) return null;
-                const gap = i < urls.length - 1 ? verticalGap : 0;
-                return (
-                  <PageImage
-                    key={chapter + ":" + i + ":" + u}
-                    url={u}
-                    index={i}
-                    active={Math.abs(page - i) <= adaptive.activeRadius}
-                    priority={i === page}
-                    aspect={ratioFor(i)}
-                    onRatio={measuredRatio}
-                    virtualTop={heightIndex.offsetOf(i)}
-                    virtualHeight={Math.max(1, heightIndex.heightOf(i) - gap)}
-                    previewUrl={previewFor(i)}
-                    autoCrop={prefs.autoCrop}
-                    guidedPanels={prefs.guidedPanels}
-                    onAnalysis={recordAnalysis}
-                  />
-                );
-              })}
+              {(() => {
+                // O(K) mounted window: never allocate an intermediate array
+                // proportional to the chapter's page count.
+                const items: React.ReactNode[] = [];
+                const end = Math.min(stripEnd, urls.length - 1);
+                for (let i = Math.max(0, stripStart); i <= end; i++) {
+                  const u = urls[i];
+                  if (!u) continue;
+                  const gap = i < urls.length - 1 ? verticalGap : 0;
+                  items.push(
+                    <PageImage
+                      key={chapter + ":" + i + ":" + u}
+                      url={u}
+                      index={i}
+                      active={Math.abs(page - i) <= adaptive.activeRadius}
+                      priority={i === page}
+                      aspect={ratioFor(i)}
+                      onRatio={measuredRatio}
+                      virtualTop={heightIndex.offsetOf(i)}
+                      virtualHeight={Math.max(1, heightIndex.heightOf(i) - gap)}
+                      previewUrl={previewFor(i)}
+                      autoCrop={prefs.autoCrop}
+                      guidedPanels={prefs.guidedPanels}
+                      onAnalysis={recordAnalysis}
+                    />,
+                  );
+                }
+                return items;
+              })()}
             </div>
           )}
         </div>
@@ -2998,6 +3070,31 @@ export function MangaReader({
           )}
         </ReaderDrawer>
       )}
+      {hudOpen &&
+        (() => {
+          const plan = prefetchBrain.current.recommend();
+          const brain = prefetchBrain.current.stats();
+          return (
+            <ReaderPerformanceHud
+              onClose={() => setHudOpen(false)}
+              info={{
+                mode:
+                  prefs.mode +
+                  (prefs.spread && wide ? " · spread" : "") +
+                  (prefs.autoCrop ? " · crop" : ""),
+                page: page + 1 + " / " + urls.length,
+                chapter: current ? "Ch. " + current.number : undefined,
+                brain:
+                  plan.mode +
+                  " · ahead " +
+                  plan.ahead +
+                  " · dwell " +
+                  brain.dwellEma +
+                  "ms",
+              }}
+            />
+          );
+        })()}
       {shortcutsOpen && (
         <div
           className="reader-shortcuts-backdrop"
@@ -3035,6 +3132,8 @@ export function MangaReader({
               <dd>Switch ink / paper background</dd>
               <dt>Ctrl + wheel / pinch / double-tap</dt>
               <dd>Zoom around pointer</dd>
+              <dt>Shift + D</dt>
+              <dd>Toggle Stats for nerds performance HUD</dd>
               <dt>?</dt>
               <dd>Toggle this shortcut sheet</dd>
             </dl>

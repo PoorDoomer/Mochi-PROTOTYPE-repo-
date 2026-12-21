@@ -1010,18 +1010,18 @@ try {
   // bounds, prefetch explosion, layout drift or latency without flaking on
   // modest CI speed differences.
   const thresholds = {
-    maxFirstPageMs: 12000,
-    maxTurnP95Ms: 6000,
-    maxJumpMs: 15000,
+    maxFirstPageMs: 9000,
+    maxTurnP95Ms: 2500,
+    maxJumpMs: 8000,
     maxVerticalMounted: 9,
     maxPagedMounted: 2,
-    maxScrollCls: 0.35,
-    maxFinalCls: 0.35,
-    maxPagedClsAfterTurns: 0.02,
-    minFps: 10,
-    maxVerticalImageRequests: 90,
-    maxPagedImageRequests: 70,
-    maxLongTasksAfterTurns: 40,
+    maxScrollCls: 0.12,
+    maxFinalCls: 0.2,
+    maxPagedClsAfterTurns: 0.01,
+    minFps: 20,
+    maxVerticalImageRequests: 60,
+    maxPagedImageRequests: 35,
+    maxLongTasksAfterTurns: 12,
   };
   const benchmarkViolations = [];
   const gateCheck = (condition, message) => {

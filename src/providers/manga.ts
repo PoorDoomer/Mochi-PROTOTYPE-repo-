@@ -33,6 +33,8 @@ export interface MangaPage {
   url: string;
   width?: number;
   height?: number;
+  preview?: string;
+  colorPreview?: string;
 }
 const mangaSearchCache = createBoundedCache<unknown>({
   ttlMs: 2 * 60 * 1000,
@@ -243,6 +245,7 @@ export interface MangaImageMeta {
   height: number;
   type?: string;
   preview?: string;
+  colorPreview?: string;
 }
 export async function mangaImageMeta(
   url: string,
@@ -292,6 +295,9 @@ export async function mangaImageMetaBatch(
         height: item.height,
         type: item.type,
         ...(typeof item.preview === "string" ? { preview: item.preview } : {}),
+        ...(typeof item.colorPreview === "string"
+          ? { colorPreview: item.colorPreview }
+          : {}),
       };
     return {
       url,

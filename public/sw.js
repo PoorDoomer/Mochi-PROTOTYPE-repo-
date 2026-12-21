@@ -45,22 +45,48 @@ function isCacheableImage(response) {
   );
 }
 
-async function trimImageCache(cache) {
-  const keys = await cache.keys();
-  for (let i = 0; i < keys.length - IMAGE_CACHE_MAX_ENTRIES; i++)
-    await cache.delete(keys[i]);
+// In-memory LRU key order avoids an O(N) cache.keys() disk scan on every
+// page write. Rebuilt once when a restarted worker first touches the cache.
+let imageOrder = null;
+let imageOrderCache = null;
+async function loadImageOrder(cache) {
+  if (imageOrder && imageOrderCache === cache) return imageOrder;
+  imageOrderCache = cache;
+  imageOrder = (await cache.keys()).map((request) => request.url);
+  return imageOrder;
 }
 
 async function storePageImage(cache, url, response) {
   // Re-insert so the most recently used page stays at the tail of the LRU.
   await cache.delete(url);
   await cache.put(url, response);
-  await trimImageCache(cache);
+  const order = await loadImageOrder(cache);
+  const existing = order.indexOf(url);
+  if (existing >= 0) order.splice(existing, 1);
+  order.push(url);
+  while (order.length > IMAGE_CACHE_MAX_ENTRIES)
+    await cache.delete(order.shift());
 }
 
-async function revalidatePageImage(cache, url, etag, accept) {
-  // Page URLs are stable; only spend a conditional request when the server
-  // gave us a validator so a 304 can confirm the cached bytes cheaply.
+// Slow background validation: a cached page is served with zero network
+// involvement, and conditional revalidation only runs for old responses a
+// bounded number of times per URL per worker lifetime.
+const revalidatedAt = new Map();
+const REVALIDATE_AFTER_MS = 6 * 60 * 60 * 1000;
+function shouldRevalidate(url, cached) {
+  if (!cached.headers.get("etag")) return false;
+  const stamp = Date.parse(cached.headers.get("date") || "");
+  if (Number.isFinite(stamp) && Date.now() - stamp < REVALIDATE_AFTER_MS)
+    return false;
+  const last = revalidatedAt.get(url) || 0;
+  if (Date.now() - last < REVALIDATE_AFTER_MS) return false;
+  if (revalidatedAt.size > 256) revalidatedAt.clear();
+  revalidatedAt.set(url, Date.now());
+  return true;
+}
+
+async function revalidatePageImage(cache, url, cached, accept) {
+  const etag = cached.headers.get("etag");
   if (!etag) return;
   try {
     const response = await fetch(url, {
@@ -87,12 +113,13 @@ function pageImageResponse(event, request, url) {
     const cacheKey = url.href;
     const cached = await cache.match(cacheKey, { ignoreVary: true });
     if (cached) {
-      background = revalidatePageImage(
-        cache,
-        cacheKey,
-        cached.headers.get("etag"),
-        request.headers.get("accept") || "",
-      ).catch(() => {});
+      if (shouldRevalidate(cacheKey, cached))
+        background = revalidatePageImage(
+          cache,
+          cacheKey,
+          cached,
+          request.headers.get("accept") || "",
+        ).catch(() => {});
       return cached;
     }
     try {

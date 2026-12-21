@@ -4,6 +4,10 @@ import {
   rgbaToLuma,
   type PageAnalysis,
 } from "../core/reader/panel-detection.ts";
+import {
+  loadReaderKernel,
+  type ReaderKernel,
+} from "../core/reader/reader-kernel.ts";
 
 type DecodeRequest = {
   id: number;
@@ -14,6 +18,9 @@ type DecodeRequest = {
 type CancelMessage = { type: "cancel"; id: number };
 
 const controllers = new Map<number, AbortController>();
+const kernelReady: Promise<ReaderKernel | null> = loadReaderKernel().catch(
+  () => null,
+);
 
 self.onmessage = async (
   event: MessageEvent<DecodeRequest | CancelMessage>,
@@ -54,11 +61,10 @@ self.onmessage = async (
         if (context) {
           context.drawImage(bitmap, 0, 0, width, height);
           const pixels = context.getImageData(0, 0, width, height).data;
-          analysis = analyzePageLuma(
-            rgbaToLuma(pixels, width, height),
-            width,
-            height,
-          );
+          const luma = rgbaToLuma(pixels, width, height);
+          const kernel = await kernelReady;
+          const bounds = kernel?.contentBounds(luma, width, height) || undefined;
+          analysis = analyzePageLuma(luma, width, height, "rtl", bounds);
         }
       }
     } catch {}
