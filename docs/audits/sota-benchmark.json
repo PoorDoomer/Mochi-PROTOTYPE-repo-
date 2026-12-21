@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-21T20:06:53.154Z",
+  "generatedAt": "2026-12-21T23:47:40.403Z",
   "node": "v26.12.1",
   "platform": "win32",
   "status": "PASS",
@@ -19,17 +19,17 @@
     }
   },
   "results": {
-    "heightIndexPerRoundMs": 0.5686,
-    "linearScanPerRoundMs": 51.3485,
-    "heightIndexLookupSpeedup": 90.3,
-    "fullUnzipMs": 10.33,
-    "streamingOpenMs": 1.88,
-    "streamingRead3Ms": 25.66,
-    "streamingOpenAnd3PagesMs": 27.54,
+    "heightIndexPerRoundMs": 0.4869,
+    "linearScanPerRoundMs": 42.2018,
+    "heightIndexLookupSpeedup": 86.7,
+    "fullUnzipMs": 8.5,
+    "streamingOpenMs": 0.92,
+    "streamingRead3Ms": 14.69,
+    "streamingOpenAnd3PagesMs": 15.61,
     "fullUnpackedBytes": 16777216,
     "streamingReadBytes": 786432,
     "streamingMemoryRatio": 0.0469,
-    "prefetchBrain100kMs": 5.22
+    "prefetchBrain100kMs": 5.54
   },
   "thresholds": {
     "indexLookupSpeedupMin": 5,
