@@ -38,6 +38,23 @@ export function Discover() {
   const [error, setError] = useViewState("discover-error", "");
   const [loading, setLoading] = useState(false);
   const request = useRef<AbortController | null>(null);
+  const autoTimer = useRef<number | null>(null);
+  function clearAuto() {
+    if (autoTimer.current !== null) {
+      window.clearTimeout(autoTimer.current);
+      autoTimer.current = null;
+    }
+  }
+  function changeDraft(value: string) {
+    setDraft(value);
+    clearAuto();
+    const next = value.trim();
+    autoTimer.current = window.setTimeout(() => {
+      autoTimer.current = null;
+      if (next === q) return;
+      setFilters((f) => (f.q === next ? f : { ...f, q: next }));
+    }, 350);
+  }
   const type = kind === "anime" ? "series" : kind;
   const addons = app.addons.filter(
     (a) =>
@@ -204,14 +221,18 @@ export function Discover() {
     }
   }
   useEffect(() => {
-    setDraft(q);
+    // Keep any trailing space the user is still typing after a live search.
+    setDraft((d) => (d.trim() === q ? d : q));
     if (mix) return;
     if (
       !complete ||
       resultKey !== [kind, source, format, q, app.online].join(":")
     )
       void run();
-    return () => request.current?.abort();
+    return () => {
+      clearAuto();
+      request.current?.abort();
+    };
   }, [kind, source, format, q, mix, app.online]);
   function choose(nextKind: MediaKind, nextFormat = "all") {
     if (
@@ -298,6 +319,7 @@ export function Discover() {
             className="discover-search"
             onSubmit={(e) => {
               e.preventDefault();
+              clearAuto();
               if (draft.trim() === q) void run();
               else setFilters((f) => ({ ...f, q: draft.trim() }));
             }}
@@ -314,7 +336,7 @@ export function Discover() {
               aria-label="Search discovery catalog"
               value={draft}
               maxLength={150}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => changeDraft(e.target.value)}
             />
             <select
               value={source}

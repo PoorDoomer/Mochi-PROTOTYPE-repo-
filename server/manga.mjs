@@ -502,7 +502,51 @@ export function mangaImageUrl(value) {
     );
   return u.href;
 }
-export async function mangaImage(value) {
+const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
+const IMAGE_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+const IMAGE_CACHE_MAX_ENTRIES = 128;
+const MANGA_CACHE_LIMIT = 300;
+const MANGA_CACHE_TTL = {
+  search: 2 * 60 * 1000,
+  details: 10 * 60 * 1000,
+  chapters: 5 * 60 * 1000,
+  pages: 3 * 60 * 1000,
+};
+const imageCache = new Map();
+let imageCacheBytes = 0;
+const imageInFlight = new Map();
+const mangaCache = new Map();
+const mangaInFlight = new Map();
+
+function imageType(head, declared) {
+  if (head.length >= 3 && head[0] === 255 && head[1] === 216 && head[2] === 255)
+    return "image/jpeg";
+  if (
+    head.length >= 4 &&
+    head[0] === 137 &&
+    head[1] === 80 &&
+    head[2] === 78 &&
+    head[3] === 71
+  )
+    return "image/png";
+  if (
+    head.length >= 12 &&
+    String.fromCharCode(head[0], head[1], head[2], head[3]) === "RIFF" &&
+    String.fromCharCode(head[8], head[9], head[10], head[11]) === "WEBP"
+  )
+    return "image/webp";
+  if (
+    head.length >= 8 &&
+    declared === "image/avif" &&
+    String.fromCharCode(head[4], head[5], head[6], head[7]) === "ftyp"
+  )
+    return "image/avif";
+  return "";
+}
+
+// Read just enough of the upstream body to validate the signature, then hand
+// the reader back so the rest can stream to the browser while it arrives.
+async function openMangaImage(value) {
   const r = await fetch(mangaImageUrl(value), {
     redirect: "manual",
     signal: AbortSignal.timeout(15000),
@@ -527,48 +571,290 @@ export async function mangaImage(value) {
     throw new Error(
       "This page is unavailable. Retry or choose another edition.",
     );
+  if (!r.body) throw new Error("The source returned a non-image page.");
   const reader = r.body.getReader(),
-    chunks = [];
-  let size = 0;
+    prefix = [];
+  let prefixSize = 0,
+    done = false;
   try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > 12 * 1024 * 1024)
+    while (prefixSize < 12 && !done) {
+      const step = await reader.read();
+      if (step.done) {
+        done = true;
+        break;
+      }
+      if (!step.value?.length) continue;
+      prefix.push(step.value);
+      prefixSize += step.value.length;
+      if (prefixSize > MAX_IMAGE_BYTES)
         throw new Error("Page exceeds the 12 MB image limit.");
-      chunks.push(value);
     }
-  } finally {
+  } catch (e) {
     await reader.cancel().catch(() => {});
+    throw e;
   }
-  const bytes = new Uint8Array(size);
+  const head = new Uint8Array(Math.min(prefixSize, 12));
   let offset = 0;
-  for (const chunk of chunks) {
+  for (const chunk of prefix) {
+    const take = Math.min(chunk.length, head.length - offset);
+    if (take > 0) head.set(chunk.subarray(0, take), offset);
+    offset += take;
+    if (offset >= head.length) break;
+  }
+  const type = imageType(head, r.headers.get("content-type"));
+  if (!type) {
+    await reader.cancel().catch(() => {});
+    throw new Error("The source returned a non-image page.");
+  }
+  return { type, prefix, prefixSize, reader, done };
+}
+
+function imageHeaders(type, length) {
+  return {
+    "Content-Type": type,
+    "Cache-Control": "public, max-age=86400",
+    "X-Content-Type-Options": "nosniff",
+    ...(length === undefined ? {} : { "Content-Length": String(length) }),
+  };
+}
+
+/** Raw streaming proxy: validates the page, then passes bytes through. */
+export async function mangaImage(value) {
+  const { type, prefix, prefixSize, reader, done } = await openMangaImage(
+    value,
+  );
+  let finished = done,
+    size = prefixSize;
+  const body = new ReadableStream({
+    start(controller) {
+      for (const chunk of prefix) controller.enqueue(chunk);
+      if (finished) controller.close();
+    },
+    async pull(controller) {
+      try {
+        const step = await reader.read();
+        if (step.done) {
+          finished = true;
+          controller.close();
+          return;
+        }
+        size += step.value.length;
+        if (size > MAX_IMAGE_BYTES) {
+          finished = true;
+          await reader.cancel().catch(() => {});
+          controller.error(new Error("Page exceeds the 12 MB image limit."));
+          return;
+        }
+        controller.enqueue(step.value);
+      } catch (e) {
+        finished = true;
+        controller.error(e);
+      }
+    },
+    cancel(reason) {
+      finished = true;
+      return reader.cancel(reason).catch(() => {});
+    },
+  });
+  return new Response(body, { headers: imageHeaders(type) });
+}
+
+function notifyShared(shared) {
+  if (!shared.waiters.size) return;
+  const waiters = [...shared.waiters];
+  shared.waiters.clear();
+  for (const wake of waiters) wake();
+}
+
+function tailShared(shared) {
+  const bytes = new Uint8Array(shared.size);
+  let offset = 0;
+  for (const chunk of shared.chunks) {
     bytes.set(chunk, offset);
     offset += chunk.length;
   }
-  const type =
-    bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255
-      ? "image/jpeg"
-      : bytes[0] === 137 &&
-          bytes[1] === 80 &&
-          bytes[2] === 78 &&
-          bytes[3] === 71
-        ? "image/png"
-        : String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" &&
-            String.fromCharCode(...bytes.slice(8, 12)) === "WEBP"
-          ? "image/webp"
-          : r.headers.get("content-type") === "image/avif" &&
-              String.fromCharCode(...bytes.slice(4, 8)) === "ftyp"
-            ? "image/avif"
-            : "";
-  if (!type) throw Error("The source returned a non-image page.");
-  return new Response(bytes, {
-    headers: {
-      "Content-Type": type,
-      "Cache-Control": "public, max-age=86400",
-      "X-Content-Type-Options": "nosniff",
+  shared.bytes = bytes;
+}
+
+function finishShared(shared) {
+  if (shared.finalized || shared.error) return;
+  shared.finalized = true;
+  tailShared(shared);
+  const { key, type, bytes } = shared;
+  if (!bytes || bytes.byteLength > IMAGE_CACHE_MAX_BYTES) return;
+  const previous = imageCache.get(key);
+  if (previous) {
+    imageCacheBytes -= previous.bytes.byteLength;
+    imageCache.delete(key);
+  }
+  while (
+    imageCache.size &&
+    (imageCacheBytes + bytes.byteLength > IMAGE_CACHE_MAX_BYTES ||
+      imageCache.size >= IMAGE_CACHE_MAX_ENTRIES)
+  ) {
+    const [oldestKey, oldest] = imageCache.entries().next().value;
+    imageCache.delete(oldestKey);
+    imageCacheBytes -= oldest.bytes.byteLength;
+  }
+  imageCache.set(key, { type, bytes });
+  imageCacheBytes += bytes.byteLength;
+}
+
+async function pumpShared(shared) {
+  try {
+    while (true) {
+      const step = await shared.reader.read();
+      if (step.done) break;
+      if (!step.value?.length) continue;
+      shared.size += step.value.length;
+      if (shared.size > MAX_IMAGE_BYTES)
+        throw new Error("Page exceeds the 12 MB image limit.");
+      shared.chunks.push(step.value);
+      notifyShared(shared);
+    }
+    shared.done = true;
+    finishShared(shared);
+  } catch (e) {
+    shared.error = e instanceof Error ? e : new Error("Page read failed.");
+    shared.done = true;
+    await shared.reader?.cancel().catch(() => {});
+  } finally {
+    notifyShared(shared);
+    if (imageInFlight.get(shared.key) === shared)
+      imageInFlight.delete(shared.key);
+  }
+}
+
+function streamShared(shared) {
+  let cursor = 0,
+    closed = false;
+  const body = new ReadableStream({
+    async pull(controller) {
+      while (!closed) {
+        if (cursor < shared.chunks.length) {
+          controller.enqueue(shared.chunks[cursor++]);
+          return;
+        }
+        if (shared.error) {
+          closed = true;
+          controller.error(shared.error);
+          return;
+        }
+        if (shared.done) {
+          closed = true;
+          controller.close();
+          return;
+        }
+        await new Promise((resolve) => shared.waiters.add(resolve));
+      }
+    },
+    cancel() {
+      closed = true;
+      notifyShared(shared);
     },
   });
+  return new Response(body, { headers: imageHeaders(shared.type) });
+}
+
+/**
+ * Cached proxy used by the API route. A bounded byte LRU serves repeated page
+ * requests instantly; concurrent requests for the same URL share one upstream
+ * stream, and each gets its own streaming response as chunks arrive.
+ */
+export async function cachedMangaImage(value) {
+  const key = mangaImageUrl(value);
+  const hit = imageCache.get(key);
+  if (hit) {
+    imageCache.delete(key);
+    imageCache.set(key, hit);
+    return new Response(hit.bytes, {
+      headers: imageHeaders(hit.type, hit.bytes.byteLength),
+    });
+  }
+  let shared = imageInFlight.get(key);
+  if (!shared) {
+    shared = {
+      key,
+      chunks: [],
+      size: 0,
+      type: "",
+      bytes: null,
+      ready: null,
+      reader: null,
+      done: false,
+      error: null,
+      finalized: false,
+      waiters: new Set(),
+    };
+    imageInFlight.set(key, shared);
+    shared.ready = (async () => {
+      let opened;
+      try {
+        opened = await openMangaImage(value);
+      } catch (e) {
+        if (imageInFlight.get(key) === shared) imageInFlight.delete(key);
+        notifyShared(shared);
+        throw e;
+      }
+      shared.type = opened.type;
+      shared.reader = opened.reader;
+      shared.chunks.push(...opened.prefix);
+      shared.size = opened.prefixSize;
+      shared.done = opened.done;
+      if (opened.done) {
+        finishShared(shared);
+        if (imageInFlight.get(key) === shared) imageInFlight.delete(key);
+      } else void pumpShared(shared);
+    })();
+    shared.ready.catch(() => {});
+  }
+  try {
+    await shared.ready;
+  } catch (e) {
+    if (imageInFlight.get(key) === shared) imageInFlight.delete(key);
+    throw e;
+  }
+  return streamShared(shared);
+}
+
+function mangaCacheKey(source, action, p) {
+  const entries = Object.entries(p)
+    .filter(([, value]) => value !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return JSON.stringify([source, action, entries]);
+}
+
+/** Single-flight chapter metadata cache with a short per-action TTL. */
+export async function cachedMangaResource(source, action, p = {}) {
+  const ttl = MANGA_CACHE_TTL[action];
+  if (!ttl) return mangaResource(source, action, p);
+  const key = mangaCacheKey(source, action, p),
+    now = Date.now(),
+    hit = mangaCache.get(key);
+  if (hit) {
+    if (hit.expires > now) {
+      mangaCache.delete(key);
+      mangaCache.set(key, hit);
+      return hit.value;
+    }
+    mangaCache.delete(key);
+  }
+  const pending = mangaInFlight.get(key);
+  if (pending) return pending;
+  const task = (async () => {
+    const value = await mangaResource(source, action, p);
+    if (value && typeof value === "object") {
+      mangaCache.delete(key);
+      mangaCache.set(key, { value, expires: Date.now() + ttl });
+      while (mangaCache.size > MANGA_CACHE_LIMIT)
+        mangaCache.delete(mangaCache.keys().next().value);
+    }
+    return value;
+  })();
+  mangaInFlight.set(key, task);
+  try {
+    return await task;
+  } finally {
+    if (mangaInFlight.get(key) === task) mangaInFlight.delete(key);
+  }
 }

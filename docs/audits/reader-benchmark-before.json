@@ -1,0 +1,202 @@
+{
+    "conditions":  "Synthetic 120-page chapter; mocked metadata; tiny local fixture image; headless Chromium; service workers blocked. First-page time is performance.now() once page 1 is decoded. Turn time covers keyboard navigation through the new page\u0027s load and two animation frames.",
+    "pages":  120,
+    "samples":  4,
+    "environment":  {
+                        "node":  "v26.12.1",
+                        "platform":  "win32",
+                        "chromium":  "159.0.8154.6"
+                    },
+    "vertical":  [
+                     {
+                         "sample":  0,
+                         "firstPageMs":  260.60000002384186,
+                         "mountedPages":  120,
+                         "loadedImages":  4,
+                         "spacers":  0,
+                         "longTasks":  0,
+                         "readerObservers":  1,
+                         "scrollHeight":  162294,
+                         "jump":  {
+                                      "jumpMs":  49.19999998807907,
+                                      "mountedPages":  120,
+                                      "loadedImages":  7,
+                                      "spacers":  0,
+                                      "readerObservers":  1
+                                  }
+                     },
+                     {
+                         "sample":  1,
+                         "firstPageMs":  235.30000001192093,
+                         "mountedPages":  120,
+                         "loadedImages":  4,
+                         "spacers":  0,
+                         "longTasks":  0,
+                         "readerObservers":  1,
+                         "scrollHeight":  162294,
+                         "jump":  {
+                                      "jumpMs":  48.40000003576279,
+                                      "mountedPages":  120,
+                                      "loadedImages":  7,
+                                      "spacers":  0,
+                                      "readerObservers":  1
+                                  }
+                     },
+                     {
+                         "sample":  2,
+                         "firstPageMs":  250.30000001192093,
+                         "mountedPages":  120,
+                         "loadedImages":  4,
+                         "spacers":  0,
+                         "longTasks":  0,
+                         "readerObservers":  1,
+                         "scrollHeight":  162294,
+                         "jump":  {
+                                      "jumpMs":  49.200000047683716,
+                                      "mountedPages":  120,
+                                      "loadedImages":  7,
+                                      "spacers":  0,
+                                      "readerObservers":  1
+                                  }
+                     },
+                     {
+                         "sample":  3,
+                         "firstPageMs":  252.10000002384186,
+                         "mountedPages":  120,
+                         "loadedImages":  4,
+                         "spacers":  0,
+                         "longTasks":  0,
+                         "readerObservers":  1,
+                         "scrollHeight":  162294,
+                         "jump":  {
+                                      "jumpMs":  48,
+                                      "mountedPages":  120,
+                                      "loadedImages":  7,
+                                      "spacers":  0,
+                                      "readerObservers":  1
+                                  }
+                     }
+                 ],
+    "paged":  [
+                  {
+                      "sample":  0,
+                      "firstPageMs":  243.20000004768372,
+                      "mountedPages":  1,
+                      "loadedImages":  1,
+                      "longTasks":  0,
+                      "turns":  30,
+                      "turnP50Ms":  48.1,
+                      "turnP95Ms":  49.5,
+                      "turnMaxMs":  49.8,
+                      "mountedAfterTurns":  1,
+                      "longTasksAfterTurns":  0
+                  },
+                  {
+                      "sample":  1,
+                      "firstPageMs":  257.80000001192093,
+                      "mountedPages":  1,
+                      "loadedImages":  1,
+                      "longTasks":  0,
+                      "turns":  30,
+                      "turnP50Ms":  48.1,
+                      "turnP95Ms":  49.2,
+                      "turnMaxMs":  49.4,
+                      "mountedAfterTurns":  1,
+                      "longTasksAfterTurns":  0
+                  },
+                  {
+                      "sample":  2,
+                      "firstPageMs":  241,
+                      "mountedPages":  1,
+                      "loadedImages":  1,
+                      "longTasks":  0,
+                      "turns":  30,
+                      "turnP50Ms":  48.4,
+                      "turnP95Ms":  49.7,
+                      "turnMaxMs":  49.8,
+                      "mountedAfterTurns":  1,
+                      "longTasksAfterTurns":  0
+                  },
+                  {
+                      "sample":  3,
+                      "firstPageMs":  241.60000002384186,
+                      "mountedPages":  1,
+                      "loadedImages":  1,
+                      "longTasks":  0,
+                      "turns":  30,
+                      "turnP50Ms":  48.3,
+                      "turnP95Ms":  49.4,
+                      "turnMaxMs":  49.4,
+                      "mountedAfterTurns":  1,
+                      "longTasksAfterTurns":  0
+                  }
+              ],
+    "summary":  {
+                    "vertical":  {
+                                     "firstPageMs":  {
+                                                         "p50":  252.1,
+                                                         "p95":  260.6
+                                                     },
+                                     "mountedPages":  {
+                                                          "p50":  120,
+                                                          "p95":  120
+                                                      },
+                                     "loadedImages":  {
+                                                          "p50":  4,
+                                                          "p95":  4
+                                                      },
+                                     "spacers":  {
+                                                     "p50":  0,
+                                                     "p95":  0
+                                                 },
+                                     "longTasks":  {
+                                                       "p50":  0,
+                                                       "p95":  0
+                                                   }
+                                 },
+                    "verticalJump":  {
+                                         "jumpMs":  {
+                                                        "p50":  49.2,
+                                                        "p95":  49.2
+                                                    },
+                                         "mountedPages":  {
+                                                              "p50":  120,
+                                                              "p95":  120
+                                                          },
+                                         "loadedImages":  {
+                                                              "p50":  7,
+                                                              "p95":  7
+                                                          }
+                                     },
+                    "paged":  {
+                                  "firstPageMs":  {
+                                                      "p50":  243.2,
+                                                      "p95":  257.8
+                                                  },
+                                  "mountedPages":  {
+                                                       "p50":  1,
+                                                       "p95":  1
+                                                   },
+                                  "loadedImages":  {
+                                                       "p50":  1,
+                                                       "p95":  1
+                                                   },
+                                  "turnP50Ms":  {
+                                                    "p50":  48.3,
+                                                    "p95":  48.4
+                                                },
+                                  "turnP95Ms":  {
+                                                    "p50":  49.5,
+                                                    "p95":  49.7
+                                                },
+                                  "longTasksAfterTurns":  {
+                                                              "p50":  0,
+                                                              "p95":  0
+                                                          }
+                              }
+                },
+    "source":  {
+                   "revision":  "4e4b86e",
+                   "description":  "Reconstructed from the pre-change commit in a detached worktree using the new benchmark script; jump selector fell back to the pre-virtualization figure, scrolled to center, and dispatched a wheel event to clear the old reader jump lock."
+               }
+}

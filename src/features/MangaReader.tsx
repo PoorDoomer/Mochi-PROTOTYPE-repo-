@@ -87,11 +87,13 @@ const PageImage = memo(function PageImage({
   index,
   active,
   aspect,
+  onRatio,
 }: {
   url: string;
   index: number;
   active: boolean;
   aspect?: number;
+  onRatio?: (index: number, ratio: number) => void;
 }) {
   // Callers key this state by resource URL. A passive reset could overwrite
   // a cached image's load event; retries reset before replacing the image.
@@ -119,7 +121,14 @@ const PageImage = memo(function PageImage({
             fetchPriority="high"
             onLoad={(e) => {
               const image = e.currentTarget;
-              setRatio(image.naturalWidth / image.naturalHeight);
+              const measured =
+                image.naturalWidth > 0 && image.naturalHeight > 0
+                  ? image.naturalWidth / image.naturalHeight
+                  : ratio;
+              if (Number.isFinite(measured) && measured > 0) {
+                setRatio(measured);
+                onRatio?.(index, measured);
+              }
               // A successful load already gives the browser a renderable image.
               // Some engines reject a second decode() after a cached retry.
               setState(image.naturalWidth > 0 ? "ready" : "error");
@@ -156,6 +165,26 @@ const PageImage = memo(function PageImage({
   );
 });
 
+// A light placeholder keeps the document height stable outside the mounted
+// window so scrollbars, jumps and resume positions stay accurate.
+const PageSpacer = memo(function PageSpacer({
+  index,
+  ratio,
+}: {
+  index: number;
+  ratio?: number;
+}) {
+  return (
+    <div
+      className="manga-spacer"
+      data-page={index}
+      aria-hidden="true"
+      style={{ aspectRatio: ratio || 0.7 }}
+    />
+  );
+});
+const STRIP_WINDOW = 4;
+
 export function MangaReader({
   source,
   id,
@@ -191,6 +220,21 @@ export function MangaReader({
   const end = page + step >= pages.length;
   const lastVisible = useRef(0);
   if (pages.length) lastVisible.current = page + step;
+  const ratioCache = useRef(new Map<number, number>());
+  const measuredRatio = useCallback((index: number, ratio: number) => {
+    ratioCache.current.set(index, ratio);
+  }, []);
+  const ratioFor = (index: number) => {
+    const measured = ratioCache.current.get(index);
+    if (measured) return measured;
+    const p = pages[index];
+    return p?.width && p?.height ? p.width / p.height : undefined;
+  };
+  const virtualStrip = prefs.mode !== "paged" && urls.length > 0;
+  const stripStart = virtualStrip ? Math.max(0, page - STRIP_WINDOW) : 0;
+  const stripEnd = virtualStrip
+    ? Math.min(urls.length - 1, page + STRIP_WINDOW)
+    : urls.length - 1;
   useReadingSession(!loading && pages.length ? media : undefined);
   useEffect(() => {
     const m = matchMedia("(min-width:700px)"),
@@ -250,6 +294,7 @@ export function MangaReader({
     setError("");
     setPages([]);
     setUrls([]);
+    ratioCache.current.clear();
     resume.current = false;
     jumpTarget.current = null;
     async function load() {
@@ -359,27 +404,50 @@ export function MangaReader({
     [chapter, pages.length],
   );
   // Durable comic anchor: best effort fingerprint of the page image on screen,
-  // so a re-collected edition can find the page again by content. A page whose
-  // image cannot be read simply keeps its numeric position.
+  // so a re-collected edition can find the page again by content. The scan is
+  // deferred to idle time and cancelled when the reader moves on, so it never
+  // competes with image decoding or hashes pages the reader only scrolled past.
   const pageUrl = urls[page];
   useEffect(() => {
     if (!media || !pageUrl) return;
     let cancelled = false;
-    void fingerprintUrl(pageUrl).then((fingerprint) => {
-      if (cancelled || !fingerprint) return;
-      const ref = saveAnchor(
-        createComicAnchor({
-          mediaId: media.id,
-          page: pageRef.current,
-          fingerprint,
-        }),
-      );
-      app.update(media.id, (latest) =>
-        latest.reader ? { reader: { ...latest.reader, anchor: ref } } : {},
-      );
-    });
+    const targetPage = page;
+    const abort = new AbortController();
+    const idle = window as unknown as {
+      requestIdleCallback?: (
+        callback: () => void,
+        options?: { timeout: number },
+      ) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let idleId: number | undefined;
+    let timer: number | undefined;
+    const scan = () => {
+      idleId = undefined;
+      timer = undefined;
+      if (cancelled) return;
+      void fingerprintUrl(pageUrl, abort.signal).then((fingerprint) => {
+        if (cancelled || !fingerprint) return;
+        const ref = saveAnchor(
+          createComicAnchor({
+            mediaId: media.id,
+            page: targetPage,
+            fingerprint,
+          }),
+        );
+        app.update(media.id, (latest) =>
+          latest.reader ? { reader: { ...latest.reader, anchor: ref } } : {},
+        );
+      });
+    };
+    if (typeof idle.requestIdleCallback === "function")
+      idleId = idle.requestIdleCallback(scan, { timeout: 2500 });
+    else timer = window.setTimeout(scan, 350);
     return () => {
       cancelled = true;
+      abort.abort();
+      if (idleId !== undefined) idle.cancelIdleCallback?.(idleId);
+      if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [pageUrl, media?.id]);
   useEffect(() => {
@@ -418,6 +486,40 @@ export function MangaReader({
       .querySelectorAll(".manga-page")
       .forEach((element) => observer.observe(element));
     return () => observer.disconnect();
+  }, [
+    prefs.mode,
+    loading,
+    urls.length,
+    stripStart,
+    stripEnd,
+  ]);
+  // Off-window placeholders cover pages outside the mounted window. A scroll
+  // jump (scrollbar drag, assistive scroll) can land on one directly; point
+  // lookup recovers the page index and re-centers the window around it.
+  useEffect(() => {
+    if (prefs.mode === "paged" || loading || !urls.length) return;
+    let frame = 0;
+    const onScroll = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (!resume.current) return;
+        const element = document
+          .elementFromPoint(innerWidth / 2, innerHeight * 0.2)
+          ?.closest<HTMLElement>(".manga-page[data-page], .manga-spacer[data-page]");
+        if (!element) return;
+        const next = Number(element.dataset.page);
+        if (Number.isInteger(next) && next !== pageRef.current) {
+          pageRef.current = next;
+          setPage(next);
+        }
+      });
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
   }, [prefs.mode, loading, urls.length]);
   const scrollPage = useCallback((target: number) => {
     jumpTarget.current = target;
@@ -1021,21 +1123,29 @@ export function MangaReader({
               </div>
             </ZoomSurface>
           ) : (
-            urls.map((u, i) => (
-              <PageImage
-                key={chapter + ":" + i + ":" + u}
-                url={u}
-                index={i}
-                active={
-                  Math.abs(page - i) <= (prefs.mode === "webtoon" ? 1 : 3)
-                }
-                aspect={
-                  pages[i]?.width && pages[i]?.height
-                    ? pages[i].width! / pages[i].height!
-                    : undefined
-                }
-              />
-            ))
+            Array.from({ length: urls.length }, (_, i) => {
+              if (i < stripStart || i > stripEnd)
+                return (
+                  <PageSpacer
+                    key={chapter + ":" + i + ":" + urls[i]}
+                    index={i}
+                    ratio={ratioFor(i)}
+                  />
+                );
+              const u = urls[i];
+              return (
+                <PageImage
+                  key={chapter + ":" + i + ":" + u}
+                  url={u}
+                  index={i}
+                  active={
+                    Math.abs(page - i) <= (prefs.mode === "webtoon" ? 1 : 3)
+                  }
+                  aspect={ratioFor(i)}
+                  onRatio={measuredRatio}
+                />
+              );
+            })
           )}
         </div>
       )}

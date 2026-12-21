@@ -155,15 +155,55 @@ export async function imageFingerprint(
     b.toString(16).padStart(2, "0"),
   ).join("");
 }
-/** Best effort: a page whose image cannot be fetched simply has no anchor. */
-export async function fingerprintUrl(url: string): Promise<string | undefined> {
-  try {
-    const response = await fetch(url);
-    if (!response.ok) return undefined;
-    return await imageFingerprint(await response.blob());
-  } catch {
-    return undefined;
+const fingerprintCache = new Map<string, string>(),
+  fingerprintPending = new Map<string, Promise<string | undefined>>();
+const FINGERPRINT_CACHE_LIMIT = 80;
+function rememberFingerprint(url: string, fingerprint: string) {
+  fingerprintCache.delete(url);
+  fingerprintCache.set(url, fingerprint);
+  while (fingerprintCache.size > FINGERPRINT_CACHE_LIMIT)
+    fingerprintCache.delete(fingerprintCache.keys().next().value!);
+}
+/**
+ * Best effort: a page whose image cannot be fetched simply has no anchor.
+ * Results are cached by URL and concurrent scans share one fetch, so scrolling
+ * back over a page or reopening a chapter does not re-download or re-hash it.
+ */
+export async function fingerprintUrl(
+  url: string,
+  signal?: AbortSignal,
+): Promise<string | undefined> {
+  const cached = fingerprintCache.get(url);
+  if (cached) {
+    fingerprintCache.delete(url);
+    fingerprintCache.set(url, cached);
+    return cached;
   }
+  if (signal?.aborted) return undefined;
+  // A caller with its own abort signal gets an independent task; everyone
+  // else shares the pending fetch for the same URL.
+  if (!signal) {
+    const pending = fingerprintPending.get(url);
+    if (pending) return pending;
+  }
+  const task = (async () => {
+    try {
+      const response = await fetch(url, signal ? { signal } : undefined);
+      if (!response.ok) return undefined;
+      const fingerprint = await imageFingerprint(await response.blob());
+      if (fingerprint) rememberFingerprint(url, fingerprint);
+      return fingerprint;
+    } catch {
+      return undefined;
+    }
+  })();
+  if (!signal) {
+    fingerprintPending.set(url, task);
+    task.finally(() => {
+      if (fingerprintPending.get(url) === task) fingerprintPending.delete(url);
+    });
+  }
+  return task;
 }
 // ---------------------------------------------------------------- local store
 function readStore(store?: AnchorStore): Record<string, ReadingAnchor[]> {

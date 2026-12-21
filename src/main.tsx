@@ -6,6 +6,7 @@ import { SyncService } from "./core/SyncService";
 import { Store, useApp } from "./core/Store";
 import { Shell } from "./components/Shell";
 import { Home } from "./features/Home";
+import { preloadBookReader, preloadMangaReader } from "./core/preload";
 const Library = lazy(() =>
   import("./features/Library").then((m) => ({ default: m.Library })),
 );
@@ -53,10 +54,10 @@ const MangaTitle = lazy(() =>
   import("./features/Manga").then((m) => ({ default: m.MangaTitle })),
 );
 const MangaReader = lazy(() =>
-  import("./features/MangaReader").then((m) => ({ default: m.MangaReader })),
+  preloadMangaReader().then((m) => ({ default: m.MangaReader })),
 );
 const ReaderPage = lazy(() =>
-  import("./features/Reader").then((m) => ({ default: m.ReaderPage })),
+  preloadBookReader().then((m) => ({ default: m.ReaderPage })),
 );
 const Statistics = lazy(() =>
   import("./features/Statistics").then((m) => ({ default: m.Statistics })),

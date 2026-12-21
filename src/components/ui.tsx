@@ -17,6 +17,7 @@ import { useFocusScope } from "../core/focus";
 import type { Media, Entry, Rating } from "../core/types";
 import { RatingStars } from "./EntryActions";
 import { useApp } from "../core/Store";
+import { preloadIntent } from "../core/preload";
 import { Mascot } from "./Mascot";
 export function Modal({
   title,
@@ -194,6 +195,7 @@ export function MediaCard({
       <button
         className="button card-resume"
         aria-label={action + " " + media.title}
+        {...preloadIntent(media)}
         onClick={() => app.resume(media)}
       >
         {["movie", "series", "anime"].includes(media.kind) ? (

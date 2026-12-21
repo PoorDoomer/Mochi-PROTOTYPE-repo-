@@ -63,7 +63,15 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
   const [complete, setComplete] = useViewState("federated-complete", false);
   const generation = useRef(0);
   const controller = useRef<AbortController | null>(null);
+  const autoTimer = useRef<number | null>(null);
+  function clearAuto() {
+    if (autoTimer.current !== null) {
+      window.clearTimeout(autoTimer.current);
+      autoTimer.current = null;
+    }
+  }
   function cancel() {
+    clearAuto();
     generation.current++;
     controller.current?.abort();
     setBusy(false);
@@ -252,6 +260,48 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
       setComplete(true);
     }
   }
+  const searchRef = useRef(search);
+  searchRef.current = search;
+  const inputRef = useRef<HTMLInputElement>(null);
+  const committedRef = useRef(committed);
+  committedRef.current = committed;
+  const lastUrlQuery = useRef(committed);
+  // Live typing in the header search bar lands here: keep the caret going.
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem("mochi.autofocus-search") !== "1") return;
+      sessionStorage.removeItem("mochi.autofocus-search");
+      const input = inputRef.current;
+      if (input) {
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+    } catch {}
+  }, []);
+  // Live search: wait for a short pause in typing, then search automatically.
+  useEffect(() => {
+    const q = query.trim();
+    if (q === committed.trim()) return;
+    clearAuto();
+    autoTimer.current = window.setTimeout(() => {
+      autoTimer.current = null;
+      // Enter/the Search button may have already started this exact query.
+      if (q === committedRef.current.trim()) return;
+      void searchRef.current(q);
+    }, 350);
+    return clearAuto;
+  }, [query]);
+  // The URL can also change from outside while this page is mounted, e.g. live
+  // typing in the header search bar. Follow it unless our own search did it.
+  useEffect(() => {
+    if (committed === lastUrlQuery.current) return;
+    lastUrlQuery.current = committed;
+    const next = committed.trim();
+    if (next === query.trim()) return;
+    clearAuto();
+    setQuery(committed);
+    void searchRef.current(next);
+  }, [committed]);
   useEffect(() => {
     if (committed && !complete)
       void search(
@@ -260,6 +310,7 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
         items.length > 0 || Object.keys(states).length > 0,
       );
     return () => {
+      clearAuto();
       generation.current++;
       controller.current?.abort();
     };
@@ -412,7 +463,10 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
             className={kind === k ? "active" : ""}
             aria-pressed={kind === k}
             onClick={() => {
-              if (k !== kind) void search(query, k);
+              if (k !== kind) {
+                clearAuto();
+                void search(query, k);
+              }
             }}
           >
             <FormatStamp kind={k} />
@@ -424,11 +478,13 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
         className="discover-search"
         onSubmit={(e) => {
           e.preventDefault();
+          clearAuto();
           void search();
         }}
       >
         <Search size={20} />
         <input
+          ref={inputRef}
           type="search"
           aria-label="Search all sources"
           value={query}
@@ -728,7 +784,10 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
               {kind && (
                 <button
                   className="button"
-                  onClick={() => void search(query, "")}
+                  onClick={() => {
+                    clearAuto();
+                    void search(query, "");
+                  }}
                 >
                   Search all formats
                 </button>

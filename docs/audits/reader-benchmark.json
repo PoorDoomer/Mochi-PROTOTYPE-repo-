@@ -1,0 +1,198 @@
+{
+  "conditions": "Synthetic 120-page chapter; mocked metadata; tiny local fixture image; headless Chromium; service workers blocked. First-page time is performance.now() once page 1 is decoded. Turn time covers keyboard navigation through the new page's load and two animation frames.",
+  "pages": 120,
+  "samples": 4,
+  "environment": {
+    "node": "v26.12.1",
+    "platform": "win32",
+    "chromium": "159.0.8154.6"
+  },
+  "vertical": [
+    {
+      "sample": 0,
+      "firstPageMs": 346.5,
+      "mountedPages": 5,
+      "loadedImages": 4,
+      "spacers": 115,
+      "longTasks": 1,
+      "readerObservers": 1,
+      "scrollHeight": 162294,
+      "jump": {
+        "jumpMs": 55.69999998807907,
+        "mountedPages": 9,
+        "loadedImages": 7,
+        "spacers": 111,
+        "readerObservers": 2
+      }
+    },
+    {
+      "sample": 1,
+      "firstPageMs": 238.30000001192093,
+      "mountedPages": 5,
+      "loadedImages": 4,
+      "spacers": 115,
+      "longTasks": 0,
+      "readerObservers": 1,
+      "scrollHeight": 162294,
+      "jump": {
+        "jumpMs": 56.30000001192093,
+        "mountedPages": 9,
+        "loadedImages": 7,
+        "spacers": 111,
+        "readerObservers": 2
+      }
+    },
+    {
+      "sample": 2,
+      "firstPageMs": 253.80000001192093,
+      "mountedPages": 5,
+      "loadedImages": 4,
+      "spacers": 115,
+      "longTasks": 0,
+      "readerObservers": 1,
+      "scrollHeight": 162294,
+      "jump": {
+        "jumpMs": 45.09999996423721,
+        "mountedPages": 9,
+        "loadedImages": 7,
+        "spacers": 111,
+        "readerObservers": 2
+      }
+    },
+    {
+      "sample": 3,
+      "firstPageMs": 238.80000001192093,
+      "mountedPages": 5,
+      "loadedImages": 4,
+      "spacers": 115,
+      "longTasks": 0,
+      "readerObservers": 1,
+      "scrollHeight": 162294,
+      "jump": {
+        "jumpMs": 57,
+        "mountedPages": 9,
+        "loadedImages": 7,
+        "spacers": 111,
+        "readerObservers": 2
+      }
+    }
+  ],
+  "paged": [
+    {
+      "sample": 0,
+      "firstPageMs": 236.70000004768372,
+      "mountedPages": 1,
+      "loadedImages": 1,
+      "longTasks": 0,
+      "turns": 30,
+      "turnP50Ms": 48,
+      "turnP95Ms": 49.4,
+      "turnMaxMs": 49.7,
+      "mountedAfterTurns": 1,
+      "longTasksAfterTurns": 0
+    },
+    {
+      "sample": 1,
+      "firstPageMs": 242.80000001192093,
+      "mountedPages": 1,
+      "loadedImages": 1,
+      "longTasks": 0,
+      "turns": 30,
+      "turnP50Ms": 48.4,
+      "turnP95Ms": 49.7,
+      "turnMaxMs": 49.8,
+      "mountedAfterTurns": 1,
+      "longTasksAfterTurns": 0
+    },
+    {
+      "sample": 2,
+      "firstPageMs": 241.9000000357628,
+      "mountedPages": 1,
+      "loadedImages": 1,
+      "longTasks": 0,
+      "turns": 30,
+      "turnP50Ms": 48.3,
+      "turnP95Ms": 49.7,
+      "turnMaxMs": 50.1,
+      "mountedAfterTurns": 1,
+      "longTasksAfterTurns": 0
+    },
+    {
+      "sample": 3,
+      "firstPageMs": 246.69999998807907,
+      "mountedPages": 1,
+      "loadedImages": 1,
+      "longTasks": 0,
+      "turns": 30,
+      "turnP50Ms": 48.2,
+      "turnP95Ms": 49.5,
+      "turnMaxMs": 50,
+      "mountedAfterTurns": 1,
+      "longTasksAfterTurns": 0
+    }
+  ],
+  "summary": {
+    "vertical": {
+      "firstPageMs": {
+        "p50": 253.8,
+        "p95": 346.5
+      },
+      "mountedPages": {
+        "p50": 5,
+        "p95": 5
+      },
+      "loadedImages": {
+        "p50": 4,
+        "p95": 4
+      },
+      "spacers": {
+        "p50": 115,
+        "p95": 115
+      },
+      "longTasks": {
+        "p50": 0,
+        "p95": 1
+      }
+    },
+    "verticalJump": {
+      "jumpMs": {
+        "p50": 56.3,
+        "p95": 57
+      },
+      "mountedPages": {
+        "p50": 9,
+        "p95": 9
+      },
+      "loadedImages": {
+        "p50": 7,
+        "p95": 7
+      }
+    },
+    "paged": {
+      "firstPageMs": {
+        "p50": 242.8,
+        "p95": 246.7
+      },
+      "mountedPages": {
+        "p50": 1,
+        "p95": 1
+      },
+      "loadedImages": {
+        "p50": 1,
+        "p95": 1
+      },
+      "turnP50Ms": {
+        "p50": 48.3,
+        "p95": 48.4
+      },
+      "turnP95Ms": {
+        "p50": 49.7,
+        "p95": 49.7
+      },
+      "longTasksAfterTurns": {
+        "p50": 0,
+        "p95": 0
+      }
+    }
+  }
+}

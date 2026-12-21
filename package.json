@@ -42,6 +42,7 @@
     "benchmark:player:controls": "node scripts/benchmark-player-controls.mjs",
     "benchmark:journeys": "node scripts/benchmark-journeys.mjs",
     "benchmark:assets": "node scripts/benchmark-assets.mjs",
+    "benchmark:reader": "node scripts/benchmark-reader.mjs",
     "benchmark:stream-network": "node scripts/stream-network-benchmark.mjs",
     "benchmark:offline-dedup": "node scripts/benchmark-offline-dedup.mjs",
     "fixtures:anchors": "node scripts/generate-anchor-fixtures.mjs",

@@ -11,6 +11,7 @@ import {
 import { useRef } from "react";
 import { useApp } from "../core/Store";
 import { useViewState } from "../core/navigation";
+import { preloadIntent } from "../core/preload";
 import { catalog } from "../core/catalog";
 import { delivery } from "../core/originals";
 const stories = [
@@ -117,6 +118,7 @@ export function Hero() {
           <button
             className="start-story"
             aria-label={action + " " + title}
+            {...(media ? preloadIntent(media) : {})}
             onClick={() =>
               media
                 ? app.resume(media)

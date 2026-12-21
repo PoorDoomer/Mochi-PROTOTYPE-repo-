@@ -3480,13 +3480,21 @@ main > .intro-banner,
   min-height: 100dvh;
   cursor: pointer;
 }
-.manga-page {
+.manga-page,
+.manga-spacer {
   margin: 0 auto;
   width: min(100%, var(--manga-width));
   position: relative;
-  background: var(--surface);
   overflow: hidden;
   contain: layout paint;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 700px;
+}
+.manga-page {
+  background: var(--surface);
+}
+.manga-spacer {
+  background: transparent;
 }
 .manga-page img {
   display: block;
@@ -3509,7 +3517,8 @@ main > .intro-banner,
   width: min(100%, var(--manga-width));
   height: auto;
 }
-.mode-vertical .manga-page {
+.mode-vertical .manga-page,
+.mode-vertical .manga-spacer {
   scroll-margin-top: 85px;
 }
 .mode-vertical .manga-canvas {
@@ -4311,7 +4320,7 @@ html[data-theme="midnight"] .intro-banner.mint h2 {
   scroll-margin-top: 0;
   background: transparent;
 }
-.mode-vertical .manga-page + .manga-page {
+.mode-vertical .manga-canvas > * + * {
   margin-top: 16px;
 }
 .manga-reader:fullscreen {

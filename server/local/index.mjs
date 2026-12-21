@@ -6,6 +6,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { lookup } from "node:dns";
+import { promisify } from "node:util";
+import { brotliCompress, gzip, constants as zlibConstants } from "node:zlib";
 import { Agent, setGlobalDispatcher } from "undici";
 import { openDatabase } from "./sqlite.mjs";
 import { createAuth } from "./auth.mjs";
@@ -13,6 +15,48 @@ import worker from "../index.mjs";
 import { json } from "../security.mjs";
 import { createMonitoring, monitoringEnabled } from "../monitoring.mjs";
 const directory = path.dirname(fileURLToPath(import.meta.url));
+const brotli = promisify(brotliCompress),
+  gzipAsync = promisify(gzip);
+const compressibleType =
+  /^(?:text\/|application\/(?:javascript|json|manifest\+json|xml|wasm)|image\/svg\+xml)/i;
+const staticCache = new Map();
+const STATIC_CACHE_LIMIT = 32 * 1024 * 1024;
+let staticCacheBytes = 0;
+function staticEntryCost(entry) {
+  let total = entry.raw.byteLength;
+  for (const buffer of Object.values(entry.encodings)) total += buffer.byteLength;
+  return total;
+}
+function rememberStatic(file, entry) {
+  const previous = staticCache.get(file);
+  if (previous) {
+    staticCache.delete(file);
+    staticCacheBytes -= previous.cost;
+  }
+  entry.cost = staticEntryCost(entry);
+  staticCache.set(file, entry);
+  staticCacheBytes += entry.cost;
+  while (staticCache.size > 1 && staticCacheBytes > STATIC_CACHE_LIMIT) {
+    const [oldestKey, oldest] = staticCache.entries().next().value;
+    staticCache.delete(oldestKey);
+    staticCacheBytes -= oldest.cost;
+  }
+}
+function addStaticEncoding(file, entry, encoding, buffer) {
+  entry.encodings[encoding] = buffer;
+  const cost = staticEntryCost(entry);
+  staticCacheBytes += cost - entry.cost;
+  entry.cost = cost;
+  if (staticCache.get(file) === entry) {
+    staticCache.delete(file);
+    staticCache.set(file, entry);
+  }
+  while (staticCache.size > 1 && staticCacheBytes > STATIC_CACHE_LIMIT) {
+    const [oldestKey, oldest] = staticCache.entries().next().value;
+    staticCache.delete(oldestKey);
+    staticCacheBytes -= oldest.cost;
+  }
+}
 const mime = {
   ".webp": "image/webp",
   ".html": "text/html; charset=utf-8",
@@ -196,20 +240,81 @@ export async function startLocal({
               file = path.join(assetsDir, "index.html");
             else file = "";
           }
-          response = file
-            ? new Response(await readFile(file), {
-                headers: {
-                  "Content-Type":
-                    mime[path.extname(file)] || "application/octet-stream",
-                  "Cache-Control": "no-cache",
-                  "X-Content-Type-Options": "nosniff",
-                  "X-Frame-Options": "SAMEORIGIN",
-                  "Referrer-Policy": "strict-origin-when-cross-origin",
-                  "Content-Security-Policy":
-                    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' blob: https:; media-src 'self' blob: https:; frame-src 'self' blob: https:; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
-                },
-              })
-            : new Response("Not found", { status: 404 });
+          if (file) {
+            const info = await stat(file);
+            let entry = staticCache.get(file);
+            if (
+              !entry ||
+              entry.mtimeMs !== info.mtimeMs ||
+              entry.size !== info.size
+            ) {
+              entry = {
+                mtimeMs: info.mtimeMs,
+                size: info.size,
+                raw: await readFile(file),
+                encodings: {},
+                cost: 0,
+              };
+              rememberStatic(file, entry);
+            } else {
+              // Refresh LRU position on a hit.
+              staticCache.delete(file);
+              staticCache.set(file, entry);
+            }
+            const type =
+              mime[path.extname(file)] || "application/octet-stream";
+            const compressible = compressibleType.test(type);
+            let encoding = "";
+            const accepted = req.headers["accept-encoding"];
+            if (
+              compressible &&
+              entry.raw.byteLength >= 1024 &&
+              typeof accepted === "string"
+            ) {
+              if (/\bbr\b/.test(accepted)) encoding = "br";
+              else if (/\bgzip\b/.test(accepted)) encoding = "gzip";
+            }
+            let body = entry.raw;
+            if (encoding) {
+              let encoded = entry.encodings[encoding];
+              if (!encoded) {
+                encoded =
+                  encoding === "br"
+                    ? await brotli(entry.raw, {
+                        params: {
+                          [zlibConstants.BROTLI_PARAM_QUALITY]: 5,
+                        },
+                      })
+                    : await gzipAsync(entry.raw, { level: 6 });
+                addStaticEncoding(file, entry, encoding, encoded);
+              }
+              body = encoded;
+            }
+            const hashedAsset =
+              /^\/assets\/.*-[a-z\d_-]{8,}\.[a-z\d]+$/i.test(name);
+            const cacheControl =
+              type.startsWith("text/html") ||
+              name === "/sw.js" ||
+              name.endsWith(".zip")
+                ? "no-cache"
+                : hashedAsset
+                  ? "public, max-age=31536000, immutable"
+                  : "public, max-age=86400";
+            response = new Response(body, {
+              headers: {
+                "Content-Type": type,
+                "Cache-Control": cacheControl,
+                "Content-Length": String(body.byteLength),
+                "X-Content-Type-Options": "nosniff",
+                "X-Frame-Options": "SAMEORIGIN",
+                "Referrer-Policy": "strict-origin-when-cross-origin",
+                "Content-Security-Policy":
+                  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' blob: https:; media-src 'self' blob: https:; frame-src 'self' blob: https:; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
+                ...(compressible ? { Vary: "Accept-Encoding" } : {}),
+                ...(encoding ? { "Content-Encoding": encoding } : {}),
+              },
+            });
+          } else response = new Response("Not found", { status: 404 });
         }
       }
       const outHeaders = Object.fromEntries(response.headers);

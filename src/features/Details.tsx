@@ -20,6 +20,7 @@ import { catalog } from "../core/catalog";
 import { Cover, kindLabels } from "../components/ui";
 import { EntryActions } from "../components/EntryActions";
 import { canWatchVideo, requiresNativePlayback } from "../core/nativeStreaming";
+import { preloadIntent } from "../core/preload";
 export function Details({
   media,
   onClose,
@@ -109,6 +110,7 @@ export function Details({
           <div className="detail-actions">
             <button
               className="button primary"
+              {...preloadIntent(media)}
               onClick={() => {
                 if (requiresNativePlayback(media)) app.navigate("/guide?q=watch");
                 else app.resume(media);

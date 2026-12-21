@@ -14,6 +14,7 @@ import { delivery } from "../core/originals";
 import { enqueueMany } from "../core/downloads";
 import { useViewState, withParams } from "../core/navigation";
 import { useApp } from "../core/Store";
+import { preloadMangaReader } from "../core/preload";
 import { Cover } from "../components/ui";
 import { Loading } from "../components/Loading";
 import {
@@ -43,6 +44,13 @@ export function MangaBrowser({
   const app = useApp();
   const params = new URLSearchParams(app.search);
   const request = useRef<AbortController | null>(null);
+  const autoTimer = useRef<number | null>(null);
+  function clearAuto() {
+    if (autoTimer.current !== null) {
+      window.clearTimeout(autoTimer.current);
+      autoTimer.current = null;
+    }
+  }
   const [source, setSource] = useViewState(
       "manga-source",
       params.get("source") || initialSource,
@@ -115,7 +123,10 @@ export function MangaBrowser({
   }
   useEffect(() => {
     if (!complete) void run(source, search);
-    return () => request.current?.abort();
+    return () => {
+      clearAuto();
+      request.current?.abort();
+    };
   }, [initial, initialSource]);
   return (
     <>
@@ -123,6 +134,7 @@ export function MangaBrowser({
         className="discover-search"
         onSubmit={(e) => {
           e.preventDefault();
+          clearAuto();
           app.navigate(
             withParams("/search", { kind: "manga", q: search.trim() }),
           );
@@ -134,14 +146,25 @@ export function MangaBrowser({
           placeholder="Which manga are you looking for?"
           value={search}
           maxLength={150}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            const value = e.target.value;
+            setSearch(value);
+            clearAuto();
+            autoTimer.current = window.setTimeout(() => {
+              autoTimer.current = null;
+              void run(source, value);
+            }, 350);
+          }}
         />
         <button
           className="button"
           aria-busy={loading}
           aria-label="Search manga"
           type="button"
-          onClick={() => void run()}
+          onClick={() => {
+            clearAuto();
+            void run();
+          }}
         >
           Search {mangaCatalogs.find((s) => s.id === source)?.name || "manga"}
         </button>
@@ -175,6 +198,7 @@ export function MangaBrowser({
             className={source === s.id ? "active" : ""}
             aria-pressed={source === s.id}
             onClick={() => {
+              clearAuto();
               setSource(s.id);
               setItems([]);
               setNext(null);
@@ -201,7 +225,12 @@ export function MangaBrowser({
         <Loading label="Finding manga from your selected source…" />
       )}
       {!search && (
-        <button className="delivery-strip" onClick={() => app.resume(delivery)}>
+        <button
+          className="delivery-strip"
+          onPointerEnter={() => void preloadMangaReader()}
+          onFocus={() => void preloadMangaReader()}
+          onClick={() => app.resume(delivery)}
+        >
           <img src="/assets/sprouts-4.webp" width="46" height="46" alt="" />
           <span>
             <strong>The Last Delivery</strong>
@@ -449,6 +478,8 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
               {start && (
                 <button
                   className="button primary"
+                  onPointerEnter={() => void preloadMangaReader()}
+                  onFocus={() => void preloadMangaReader()}
                   onClick={() => openChapter(start)}
                 >
                   <BookOpen size={17} />
@@ -556,6 +587,8 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
           <button
             key={c.id}
             className="chapter-row"
+            onPointerEnter={() => void preloadMangaReader()}
+            onFocus={() => void preloadMangaReader()}
             onClick={() => openChapter(c)}
           >
             <BookOpen size={19} />

@@ -13,7 +13,11 @@ import { streamIdMapping } from "./stream-ids.mjs";
 import { openapi } from "./openapi.mjs";
 import { openCinemaManifest, openCinema } from "./open-cinema.mjs";
 import { assetBytes } from "./assets.mjs";
-import { mangaSources, mangaResource, mangaImage } from "./manga.mjs";
+import {
+  mangaSources,
+  cachedMangaResource,
+  cachedMangaImage,
+} from "./manga.mjs";
 import { customMangaApi, customMangaImage } from "./manga-addons.mjs";
 import { readDiscussion, postComment, changeComment } from "./discussions.mjs";
 import { enhancedApi } from "./enhanced.mjs";
@@ -119,7 +123,7 @@ async function api(request, env) {
   if (path === "/api/manga" && request.method === "GET") {
     if (!u.searchParams.get("action")) return json({ sources: mangaSources });
     return json(
-      await mangaResource(
+      await cachedMangaResource(
         u.searchParams.get("source"),
         u.searchParams.get("action"),
         Object.fromEntries(u.searchParams),
@@ -132,7 +136,7 @@ async function api(request, env) {
           u.searchParams.get("endpoint"),
           u.searchParams.get("url"),
         )
-      : mangaImage(u.searchParams.get("url"));
+      : cachedMangaImage(u.searchParams.get("url"));
   if (request.method !== "GET") {
     const origin = request.headers.get("origin");
     if (

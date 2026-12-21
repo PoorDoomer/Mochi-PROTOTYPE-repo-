@@ -34,16 +34,27 @@ import { Modal } from "./ui";
 function GlobalSearch({ open }: { open: () => void }) {
   const app = useApp();
   const [query, setQuery] = useViewState("quick-query", "");
+  const timer = useRef<number | null>(null);
+  function clearAuto() {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+  }
+  useEffect(() => clearAuto, []);
+  function searchUrl(value: string) {
+    return (
+      "/search" + (value.trim() ? "?q=" + encodeURIComponent(value.trim()) : "")
+    );
+  }
   return (
     <form
       className="global-search"
       role="search"
       onSubmit={(e) => {
         e.preventDefault();
-        app.navigate(
-          "/search" +
-            (query.trim() ? "?q=" + encodeURIComponent(query.trim()) : ""),
-        );
+        clearAuto();
+        app.navigate(searchUrl(query));
       }}
     >
       <button aria-label="Submit search">
@@ -59,7 +70,24 @@ function GlobalSearch({ open }: { open: () => void }) {
             : "Search manga, books, papers…"
         }
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={(e) => {
+          const value = e.target.value;
+          setQuery(value);
+          clearAuto();
+          timer.current = window.setTimeout(() => {
+            timer.current = null;
+            // Clearing the field outside the search page should not navigate.
+            if (!value.trim() && location.pathname !== "/search") return;
+            if (location.pathname !== "/search")
+              try {
+                // Hand keyboard focus to the big search bar on the search page.
+                sessionStorage.setItem("mochi.autofocus-search", "1");
+              } catch {}
+            app.navigate(searchUrl(value), {
+              replace: location.pathname === "/search",
+            });
+          }, 350);
+        }}
       />
       <button
         type="button"
