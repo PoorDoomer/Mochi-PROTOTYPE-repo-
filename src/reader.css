@@ -2751,3 +2751,186 @@
 [data-motion="reduced"] .chapter-pull-indicator {
   animation: none !important;
 }
+
+/* ---------- Auto-trim crop layer, guided panels & chapter drawer ---------- */
+.manga-reader .page-crop {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+}
+.manga-reader .page-crop > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.manga-reader.mode-paged .manga-canvas > .guided-panel-stage {
+  flex: 1 1 auto;
+  align-self: stretch;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.guided-panel-stage {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+.guided-panel-frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding: 8px 12px;
+  box-sizing: border-box;
+}
+.guided-panel-frame > img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 6px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+.guided-panel-frame > img.is-ready {
+  opacity: 1;
+}
+.guided-panel-zone {
+  position: absolute;
+  top: 0;
+  bottom: 56px;
+  width: 24%;
+  z-index: 2;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.guided-panel-zone.left {
+  left: 0;
+}
+.guided-panel-zone.right {
+  right: 0;
+}
+.guided-panel-bar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px calc(8px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--reader-border);
+  background: var(--reader-glass);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+.guided-panel-bar .button {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 12px;
+  gap: 6px;
+  color: var(--text);
+  background: var(--reader-chip);
+  border-color: var(--reader-border);
+}
+.guided-panel-bar .icon-button {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
+  color: var(--text);
+  background: var(--reader-chip);
+}
+.guided-panel-bar .icon-button.primary {
+  background: var(--pink);
+  color: #21141b;
+  border-radius: 50%;
+}
+.chapters-drawer .chapter-search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--reader-border);
+  background: var(--reader-chip);
+  color: var(--text);
+  font-size: 13px;
+}
+.chapter-drawer-list {
+  display: grid;
+  gap: 8px;
+}
+.chapter-drawer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 13px;
+  border: 1px solid var(--reader-border);
+  background: var(--reader-chip);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.chapter-drawer-row:hover {
+  background: var(--reader-chip-active);
+}
+.chapter-drawer-row.is-current {
+  border-color: var(--pink);
+  background: var(--reader-chip-active);
+}
+.chapter-drawer-row > span:first-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.chapter-drawer-row strong {
+  font-size: 13px;
+}
+.chapter-drawer-row small {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chapter-drawer-row .pill {
+  flex: 0 0 auto;
+  font-size: 10px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--pink);
+  color: #21141b;
+  font-weight: 700;
+}
+@media (max-width: 720px) {
+  .guided-panel-bar {
+    padding: 6px 10px calc(6px + env(safe-area-inset-bottom, 0px));
+    font-size: 11px;
+  }
+  .guided-panel-bar .button {
+    padding: 6px 9px;
+  }
+  .manga-reader.mode-paged .manga-canvas > .guided-panel-stage {
+    height: 100%;
+  }
+}

@@ -21,6 +21,7 @@ import {
   BookOpen,
   Check,
   MessageCircle,
+  List,
 } from "lucide-react";
 import { pageAnchor } from "../core/journeys";
 import { useApp } from "../core/Store";
@@ -28,6 +29,9 @@ import { MediaComments } from "../components/MediaComments";
 import { chapterScope } from "../../shared/media-identity";
 import { MediaLoadingScreen } from "../components/MediaLoadingScreen";
 import { ReaderDrawer } from "../components/ReaderDrawer";
+import { GuidedPanelStage } from "../components/GuidedPanelStage";
+import { decodePool } from "../core/reader/decode-pool";
+import type { PageAnalysis } from "../core/reader/panel-detection";
 import { getFiles } from "../core/storage";
 import { createComicAnchor, fingerprintUrl, saveAnchor } from "../core/anchors";
 import {
@@ -99,6 +103,8 @@ type ReaderPrefs = {
   tone: "none" | "warm" | "gray" | "contrast" | "invert";
   autoScroll: number;
   chapterEdge: "pull" | "button" | "auto";
+  autoCrop?: boolean;
+  guidedPanels?: boolean;
 };
 const defaultPrefs: ReaderPrefs = {
   mode: "paged",
@@ -112,6 +118,8 @@ const defaultPrefs: ReaderPrefs = {
   tone: "none",
   autoScroll: 0,
   chapterEdge: "pull",
+  autoCrop: false,
+  guidedPanels: false,
 };
 function loadPrefs(): ReaderPrefs {
   try {
@@ -148,10 +156,61 @@ function loadPrefs(): ReaderPrefs {
       chapterEdge: ["pull", "button", "auto"].includes(p.chapterEdge)
         ? p.chapterEdge
         : "pull",
+      autoCrop: p.autoCrop === true,
+      guidedPanels: p.guidedPanels === true,
     };
   } catch {
     return defaultPrefs;
   }
+}
+function withLayoutProfile(base: ReaderPrefs, saved: unknown): ReaderPrefs {
+  if (!saved || typeof saved !== "object") return base;
+  const p = saved as Record<string, unknown>;
+  return {
+    ...base,
+    ...(p.mode === "paged" || p.mode === "vertical" || p.mode === "webtoon"
+      ? { mode: p.mode, autoLayout: false }
+      : {}),
+    ...(typeof p.autoLayout === "boolean" ? { autoLayout: p.autoLayout } : {}),
+    ...(p.direction === "rtl" || p.direction === "ltr"
+      ? { direction: p.direction }
+      : {}),
+    ...(p.fit === "height" || p.fit === "width" ? { fit: p.fit } : {}),
+    ...(typeof p.spread === "boolean" ? { spread: p.spread } : {}),
+    ...(typeof p.spreadOffset === "boolean"
+      ? { spreadOffset: p.spreadOffset }
+      : {}),
+    ...(Number.isFinite(p.width)
+      ? { width: Math.max(400, Math.min(1400, Number(p.width))) }
+      : {}),
+    ...(p.tapZones === "edges" ||
+    p.tapZones === "reverse" ||
+    p.tapZones === "off"
+      ? { tapZones: p.tapZones }
+      : {}),
+    ...(typeof p.autoCrop === "boolean" ? { autoCrop: p.autoCrop } : {}),
+    ...(typeof p.guidedPanels === "boolean"
+      ? { guidedPanels: p.guidedPanels }
+      : {}),
+  };
+}
+
+function autoCropStyle(bounds: PageAnalysis["contentBounds"]): React.CSSProperties {
+  const scale = Math.max(
+    1 / Math.max(0.05, bounds.width),
+    1 / Math.max(0.05, bounds.height),
+  );
+  const cx = bounds.x + bounds.width / 2;
+  const cy = bounds.y + bounds.height / 2;
+  return {
+    position: "absolute",
+    width: scale * 100 + "%",
+    height: scale * 100 + "%",
+    left: (0.5 - cx * scale) * 100 + "%",
+    top: (0.5 - cy * scale) * 100 + "%",
+    maxWidth: "none",
+    objectFit: "fill",
+  };
 }
 
 const PageImage = memo(function PageImage({
@@ -168,6 +227,9 @@ const PageImage = memo(function PageImage({
   tone,
   brightness,
   previewUrl,
+  autoCrop,
+  guidedPanels,
+  onAnalysis,
 }: {
   url: string;
   index: number;
@@ -182,16 +244,51 @@ const PageImage = memo(function PageImage({
   tone?: string;
   brightness?: number;
   previewUrl?: string;
+  autoCrop?: boolean;
+  guidedPanels?: boolean;
+  onAnalysis?: (index: number, analysis: PageAnalysis) => void;
 }) {
   // Callers key this state by resource URL. A passive reset could overwrite
   // a cached image's load event; retries reset before replacing the image.
   const [state, setState] = useState<"loading" | "ready" | "error">("loading"),
     [attempt, setAttempt] = useState(0),
     [ratio, setRatio] = useState(aspect || 0.7);
+  const [analysis, setAnalysis] = useState<PageAnalysis | undefined>(() =>
+    url && !url.startsWith("blob:") ? decodePool.analysisFor(url) : undefined,
+  );
   useEffect(() => {
     if (aspect && state === "loading") setRatio(aspect);
   }, [aspect, state]);
+  useEffect(() => {
+    if (!active || (!autoCrop && !guidedPanels)) return;
+    const cached = decodePool.analysisFor(url);
+    if (cached) {
+      setAnalysis(cached);
+      onAnalysis?.(index, cached);
+      return;
+    }
+    if (!url || url.startsWith("blob:")) return;
+    let live = true;
+    void decodePool
+      .request(url)
+      .then(() => {
+        if (!live) return;
+        const found = decodePool.analysisFor(url);
+        if (found) {
+          setAnalysis(found);
+          onAnalysis?.(index, found);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [url, active, autoCrop, guidedPanels, index, onAnalysis]);
   const virtual = virtualTop !== undefined && virtualHeight !== undefined;
+  const cropStyle =
+    autoCrop && analysis?.cropped
+      ? autoCropStyle(analysis.contentBounds)
+      : undefined;
   return (
     <figure
       className={
@@ -212,40 +309,46 @@ const PageImage = memo(function PageImage({
     >
       {active && (
         <>
-          <img
-            key={attempt}
-            src={
-              url +
-              (attempt && !url.startsWith("blob:")
-                ? (url.includes("?") ? "&" : "?") + "retry=" + attempt
-                : "")
-            }
-            alt={"Manga page " + (index + 1)}
-            loading="eager"
-            decoding="async"
-            fetchPriority={priority ? "high" : "low"}
-            onLoad={(e) => {
-              const image = e.currentTarget;
-              const measured =
-                image.naturalWidth > 0 && image.naturalHeight > 0
-                  ? image.naturalWidth / image.naturalHeight
-                  : ratio;
-              if (Number.isFinite(measured) && measured > 0) {
-                setRatio(measured);
-                onRatio?.(index, measured);
+          <span className="page-crop">
+            <img
+              key={attempt}
+              src={
+                url +
+                (attempt && !url.startsWith("blob:")
+                  ? (url.includes("?") ? "&" : "?") + "retry=" + attempt
+                  : "")
               }
-              // A successful load already gives the browser a renderable image.
-              // Some engines reject a second decode() after a cached retry.
-              if (image.naturalWidth > 0 && typeof image.decode === "function")
-                void image.decode().catch(() => {});
-              setState(image.naturalWidth > 0 ? "ready" : "error");
-              onSettled?.(index);
-            }}
-            onError={() => {
-              setState("error");
-              onSettled?.(index);
-            }}
-          />
+              alt={"Manga page " + (index + 1)}
+              loading="eager"
+              decoding="async"
+              fetchPriority={priority ? "high" : "low"}
+              style={cropStyle}
+              onLoad={(e) => {
+                const image = e.currentTarget;
+                const measured =
+                  image.naturalWidth > 0 && image.naturalHeight > 0
+                    ? image.naturalWidth / image.naturalHeight
+                    : ratio;
+                if (Number.isFinite(measured) && measured > 0) {
+                  setRatio(measured);
+                  onRatio?.(index, measured);
+                }
+                // A successful load already gives the browser a renderable image.
+                // Some engines reject a second decode() after a cached retry.
+                if (
+                  image.naturalWidth > 0 &&
+                  typeof image.decode === "function"
+                )
+                  void image.decode().catch(() => {});
+                setState(image.naturalWidth > 0 ? "ready" : "error");
+                onSettled?.(index);
+              }}
+              onError={() => {
+                setState("error");
+                onSettled?.(index);
+              }}
+            />
+          </span>
           {state === "loading" && (
             <div className="page-placeholder" role="status">
               {previewUrl && (
@@ -324,6 +427,9 @@ function PagedSpread({
   tone,
   brightness,
   previewFor,
+  autoCrop,
+  guidedPanels,
+  onAnalysis,
 }: {
   chapter: string;
   page: number;
@@ -336,6 +442,9 @@ function PagedSpread({
   tone: string;
   brightness: number;
   previewFor?: (index: number) => string | undefined;
+  autoCrop?: boolean;
+  guidedPanels?: boolean;
+  onAnalysis?: (index: number, analysis: PageAnalysis) => void;
 }) {
   const [shown, setShown] = useState({ page, step });
   const incomingKey = page + ":" + step;
@@ -411,6 +520,9 @@ function PagedSpread({
             tone={tone}
             brightness={brightness}
             previewUrl={previewFor?.(index)}
+            autoCrop={autoCrop}
+            guidedPanels={guidedPanels}
+            onAnalysis={onAnalysis}
           />
         ))}
       </div>
@@ -450,8 +562,35 @@ export function MangaReader({
   chapter: string;
 }) {
   const app = useApp();
-  const [prefs, setPrefs] = useState(loadPrefs),
-    [settings, setSettings] = useState(false),
+  const profileStorageKey = "mochi.manga.profile." + source + ":" + id;
+  const [prefs, setPrefs] = useState(() => {
+    const base = loadPrefs();
+    try {
+      return withLayoutProfile(
+        base,
+        JSON.parse(localStorage.getItem(profileStorageKey) || "null"),
+      );
+    } catch {
+      return base;
+    }
+  });
+  const [rememberLayout, setRememberLayout] = useState(true);
+  const [pageAnalyses, setPageAnalyses] = useState<Record<number, PageAnalysis>>(
+    {},
+  );
+  const recordAnalysis = useCallback(
+    (index: number, analysis: PageAnalysis) => {
+      setPageAnalyses((previous) =>
+        previous[index] === analysis
+          ? previous
+          : { ...previous, [index]: analysis },
+      );
+    },
+    [],
+  );
+  const [chaptersOpen, setChaptersOpen] = useState(false);
+  const [chapterFilter, setChapterFilter] = useState("");
+  const [settings, setSettings] = useState(false),
     [commentsOpen, setCommentsOpen] = useState(false),
     [pullProgress, setPullProgress] = useState(0),
     [chrome, setChrome] = useState(true),
@@ -728,6 +867,32 @@ export function MangaReader({
       localStorage.setItem("mochi.manga.reader", JSON.stringify(prefs));
     } catch {}
   }, [prefs]);
+  useEffect(() => {
+    try {
+      if (rememberLayout) {
+        localStorage.setItem(
+          profileStorageKey,
+          JSON.stringify({
+            mode: prefs.mode,
+            autoLayout: prefs.autoLayout,
+            direction: prefs.direction,
+            fit: prefs.fit,
+            spread: !!prefs.spread,
+            spreadOffset: !!prefs.spreadOffset,
+            width: prefs.width,
+            tapZones: prefs.tapZones,
+            autoCrop: !!prefs.autoCrop,
+            guidedPanels: !!prefs.guidedPanels,
+          }),
+        );
+      } else {
+        localStorage.removeItem(profileStorageKey);
+      }
+    } catch {}
+  }, [prefs, rememberLayout, profileStorageKey]);
+  useEffect(() => {
+    setPageAnalyses({});
+  }, [chapter, source, id]);
   useEffect(() => {
     const c = new AbortController();
     mangaDetails(source, id, c.signal)
@@ -1663,6 +1828,20 @@ export function MangaReader({
           : undefined,
       )
     : "";
+  const chapterNeedle = chapterFilter.trim().toLowerCase();
+  const filteredChapters = chapterNeedle
+    ? chapters.filter((c) =>
+        [c.number, c.title || "", c.group || "", c.language || ""]
+          .join(" ")
+          .toLowerCase()
+          .includes(chapterNeedle),
+      )
+    : chapters;
+  const guidedActive =
+    prefs.mode === "paged" &&
+    !!prefs.guidedPanels &&
+    !spreads &&
+    !!urls[page];
   return (
     <main
       id="main-content"
@@ -1938,6 +2117,14 @@ export function MangaReader({
                     </select>
                   </label>
                 </div>
+                <label className="settings-toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={rememberLayout}
+                    onChange={(e) => setRememberLayout(e.target.checked)}
+                  />
+                  <span>Remember layout for this title</span>
+                </label>
                 {editions.length > 1 && (
                   <label className="settings-wide">
                     Translation group
@@ -2093,6 +2280,38 @@ export function MangaReader({
                     </select>
                   </label>
                 </div>
+                <label className="settings-toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={!!prefs.autoCrop}
+                    onChange={(e) =>
+                      setPrefs((v) => ({ ...v, autoCrop: e.target.checked }))
+                    }
+                  />
+                  <span>Auto-trim scan borders</span>
+                </label>
+                <label className="settings-toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={!!prefs.guidedPanels}
+                    onChange={(e) => {
+                      const enabled = e.target.checked;
+                      setPrefs((v) => ({
+                        ...v,
+                        guidedPanels: enabled,
+                        ...(enabled
+                          ? {
+                              autoLayout: false,
+                              mode: "paged" as const,
+                              fit: "height" as const,
+                            }
+                          : {}),
+                      }));
+                      if (enabled) setSettings(false);
+                    }}
+                  />
+                  <span>Guided panel view · camera moves panel to panel</span>
+                </label>
                 <label className="settings-range">
                   <span>
                     Brightness
@@ -2388,25 +2607,45 @@ export function MangaReader({
           }
         >
           {prefs.mode === "paged" ? (
-            <ZoomSurface
-              pageKey={chapter + ":" + page}
-              onZoom={setZoom}
-              controls={chrome}
-            >
-              <PagedSpread
-                chapter={chapter}
+            guidedActive ? (
+              <GuidedPanelStage
+                key={chapter + ":guided:" + page}
+                url={urls[page]}
                 page={page}
-                step={step}
-                urls={urls}
+                totalPages={urls.length}
                 direction={prefs.direction}
-                ratioFor={ratioFor}
-                onRatio={measuredRatio}
-                zoom={zoom}
-                tone={prefs.tone}
-                brightness={prefs.brightness}
-                previewFor={previewFor}
+                onPage={(next) => {
+                  pageRef.current = next;
+                  setPage(next);
+                }}
+                onExit={() =>
+                  setPrefs((value) => ({ ...value, guidedPanels: false }))
+                }
               />
-            </ZoomSurface>
+            ) : (
+              <ZoomSurface
+                pageKey={chapter + ":" + page}
+                onZoom={setZoom}
+                controls={chrome}
+              >
+                <PagedSpread
+                  chapter={chapter}
+                  page={page}
+                  step={step}
+                  urls={urls}
+                  direction={prefs.direction}
+                  ratioFor={ratioFor}
+                  onRatio={measuredRatio}
+                  zoom={zoom}
+                  tone={prefs.tone}
+                  brightness={prefs.brightness}
+                  previewFor={previewFor}
+                  autoCrop={prefs.autoCrop}
+                  guidedPanels={prefs.guidedPanels}
+                  onAnalysis={recordAnalysis}
+                />
+              </ZoomSurface>
+            )
           ) : (
             <div
               className="manga-virtual-strip"
@@ -2431,6 +2670,9 @@ export function MangaReader({
                     virtualTop={heightIndex.offsetOf(i)}
                     virtualHeight={Math.max(1, heightIndex.heightOf(i) - gap)}
                     previewUrl={previewFor(i)}
+                    autoCrop={prefs.autoCrop}
+                    guidedPanels={prefs.guidedPanels}
+                    onAnalysis={recordAnalysis}
                   />
                 );
               })}
@@ -2490,6 +2732,16 @@ export function MangaReader({
           "immersive-footer " + (!chrome ? "reader-chrome-hidden" : "")
         }
       >
+        <button
+          className="icon-button chapter-list-button"
+          aria-label="Chapter list"
+          onClick={() => {
+            setSettings(false);
+            setChaptersOpen(true);
+          }}
+        >
+          <List size={19} />
+        </button>
         {previousChapter && (
           <button
             className="button previous-chapter"
@@ -2679,6 +2931,71 @@ export function MangaReader({
             media={media}
             scope={chapterCommentScope}
           />
+        </ReaderDrawer>
+      )}
+      {chaptersOpen && (
+        <ReaderDrawer
+          title="Chapters"
+          label="Chapter list"
+          onClose={() => {
+            setChaptersOpen(false);
+            setChapterFilter("");
+          }}
+          className="chapters-drawer"
+        >
+          <input
+            className="chapter-search"
+            type="search"
+            aria-label="Search chapters"
+            placeholder="Search chapters, groups, languages…"
+            value={chapterFilter}
+            maxLength={100}
+            onChange={(e) => setChapterFilter(e.target.value)}
+          />
+          <div className="chapter-drawer-list">
+            {filteredChapters.map((c) => {
+              const isCurrent = c.id === chapter;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  className={
+                    "chapter-drawer-row" + (isCurrent ? " is-current" : "")
+                  }
+                  aria-current={isCurrent ? "page" : undefined}
+                  onClick={() => {
+                    setChaptersOpen(false);
+                    setChapterFilter("");
+                    if (!isCurrent) navigateChapter(c);
+                  }}
+                >
+                  <span>
+                    <strong>Chapter {c.number}</strong>
+                    <small>
+                      {[c.title, c.group, c.language]
+                        .filter(Boolean)
+                        .join(" · ") || "Untitled"}
+                    </small>
+                  </span>
+                  {isCurrent && <span className="pill">Now reading</span>}
+                </button>
+              );
+            })}
+            {!filteredChapters.length && (
+              <p className="quiet-note">No chapters match that search.</p>
+            )}
+          </div>
+          {previousChapter && (
+            <button
+              className="button"
+              onClick={() => {
+                setChaptersOpen(false);
+                navigateChapter(previousChapter);
+              }}
+            >
+              Previous chapter
+            </button>
+          )}
         </ReaderDrawer>
       )}
       {shortcutsOpen && (

@@ -75,6 +75,7 @@ import "./studio.css";
 import "./motion.css";
 import "./reader.css";
 import "./library.css";
+import "./community.css";
 const ProviderHub = lazy(() =>
   import("./features/ProviderHub").then((m) => ({ default: m.ProviderHub })),
 );

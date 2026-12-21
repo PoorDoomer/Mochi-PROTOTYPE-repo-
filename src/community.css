@@ -1,0 +1,285 @@
+/* Community: media-first thread cards, feed tabs, thread detail and EPUB popovers. */
+.community-feed-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.community-feed-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.community-feed-tabs button:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.community-feed-tabs button.active {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  border-color: var(--accent);
+  color: var(--accent-dark, var(--text));
+}
+.community-category-tabs {
+  margin-bottom: 9px;
+}
+.community-filter-bar {
+  margin: 0 0 14px !important;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.community-filter-bar .inline-search {
+  min-height: 36px;
+  border-radius: 10px;
+}
+.community-layout .thread-list {
+  display: grid;
+  gap: 10px;
+}
+.community-layout .thread-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 14px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 4px 14px rgba(40, 22, 40, 0.035);
+  transition:
+    border-color 0.16s ease,
+    transform 0.16s ease,
+    box-shadow 0.16s ease;
+}
+.community-layout .thread-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(40, 22, 40, 0.07);
+}
+.thread-cover {
+  width: 46px;
+  height: 64px;
+  flex: 0 0 auto;
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--tint);
+  box-shadow: 0 4px 10px rgba(40, 22, 40, 0.14);
+}
+.thread-cover .cover {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  border-radius: 0;
+  box-shadow: none;
+}
+.thread-cover-fallback {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--accent-dark, var(--text));
+  background: linear-gradient(145deg, var(--tint), var(--surface));
+}
+.community-layout .thread-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+.thread-badges {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.scope-pill {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+}
+.thread-title {
+  text-align: left;
+  font-size: 15px;
+  font-weight: 750;
+  line-height: 1.3;
+  color: var(--text);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.thread-title:hover {
+  color: var(--accent-dark, var(--accent));
+}
+.thread-media {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent-dark, var(--accent));
+}
+.thread-excerpt {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.community-layout .thread-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.thread-detail-media {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 80%, var(--bg));
+}
+.thread-detail-cover {
+  width: 52px;
+  height: 74px;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 5px 14px rgba(40, 22, 40, 0.18);
+}
+.thread-detail-cover .cover {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+.thread-detail-media > div:last-child {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.thread-detail-media strong {
+  font-size: 14px;
+}
+.thread-detail-media small {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.thread-detail-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.thread-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+.thread-detail-actions .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+.spoiler-shield-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 11px;
+  border-radius: 11px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  color: var(--muted);
+  font-size: 12px;
+}
+.reply-time {
+  display: inline-block;
+  margin-left: 7px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.spoiler-reveal {
+  margin: 6px 0;
+}
+
+/* EPUB inline passage popover */
+.epub-theme-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.epub-theme-picker select {
+  min-height: 34px;
+  padding: 4px 22px 4px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--reader-border, var(--border));
+  background: var(--reader-chip, var(--surface));
+  color: var(--text);
+  font-size: 12px;
+}
+.epub-selection-actions {
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.epub-selection-note {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.epub-selection-note textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--reader-border, var(--border));
+  background: var(--reader-chip, var(--surface));
+  color: var(--text);
+  font-size: 12px;
+}
+@media (max-width: 720px) {
+  .community-layout .thread-card {
+    padding: 11px 12px;
+    gap: 9px;
+  }
+  .thread-cover {
+    width: 38px;
+    height: 54px;
+  }
+  .community-feed-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 3px;
+  }
+  .community-feed-tabs button {
+    white-space: nowrap;
+  }
+}

@@ -1,6 +1,6 @@
 import { sharedForum } from "../core/community";
 import { CommunityConnection } from "../components/CommunityConnection";
-import { useState, useEffect, useRef } from "react";
+import { useMemo, useState, useEffect, useRef } from "react";
 import {
   Plus,
   MessageCircle,
@@ -12,23 +12,58 @@ import {
   Sparkles,
   BookOpen,
   Send,
+  Clock,
+  Flame,
+  Link2,
 } from "lucide-react";
 import { useUrlState } from "../core/navigation";
 import { useApp } from "../core/Store";
-import { sampleThreads } from "../core/catalog";
-import { Modal, SignIn, Empty } from "../components/ui";
+import { catalog, sampleThreads } from "../core/catalog";
+import { Modal, SignIn, Empty, Cover } from "../components/ui";
 import { api } from "../providers";
-import type { Thread } from "../core/types";
-function Spoiler({ children }: { children: React.ReactNode }) {
+import type { Media, Thread } from "../core/types";
+import { normalizedTitle } from "../../shared/media-identity";
+
+function relativeTime(date: string) {
+  const stamp = new Date(date).getTime();
+  if (!Number.isFinite(stamp)) return "";
+  const seconds = Math.max(0, Math.round((Date.now() - stamp) / 1000));
+  if (seconds < 60) return "just now";
+  if (seconds < 3600) return Math.floor(seconds / 60) + "m ago";
+  if (seconds < 86400) return Math.floor(seconds / 3600) + "h ago";
+  if (seconds < 604800) return Math.floor(seconds / 86400) + "d ago";
+  return new Date(date).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+function Spoiler({
+  children,
+  reason,
+}: {
+  children: React.ReactNode;
+  reason?: string;
+}) {
   const [show, setShow] = useState(false);
   return show ? (
     <div>{children}</div>
   ) : (
-    <button className="button" onClick={() => setShow(true)}>
-      Reveal spoiler
+    <button className="button spoiler-reveal" onClick={() => setShow(true)}>
+      {reason ? "Reveal spoiler · " + reason : "Reveal spoiler"}
     </button>
   );
 }
+
+function scopeNumber(scope: string) {
+  const episode = /^episode:s\d+:e(\d+(?:\.\d+)?)$/i.exec(scope);
+  if (episode) return { kind: "episode" as const, number: Number(episode[1]) };
+  const chapter = /^chapter:(?:v\d+:)?(\d+(?:\.\d+)?)$/i.exec(scope);
+  if (chapter) return { kind: "chapter" as const, number: Number(chapter[1]) };
+  return null;
+}
+
 export function Community() {
   const app = useApp();
   const [filters, setFilters] = useUrlState(app, {
@@ -39,14 +74,16 @@ export function Community() {
     title: "",
     scope: "",
     following: false as boolean,
+    feed: "all",
+    thread: "",
   });
   const {
     category,
     q: query,
     media: mediaFilter,
     title: mediaTitle,
-    following,
     scope: scopeFilter,
+    feed,
   } = filters;
   const setCategory = (category: string) =>
     setFilters((f) => ({ ...f, category }));
@@ -57,9 +94,8 @@ export function Community() {
       media,
       title: media ? f.title : "",
       scope: media ? f.scope : "",
+      thread: "",
     }));
-  const setFollowing = (following: boolean) =>
-    setFilters((f) => ({ ...f, following }));
   const [threadLoading, setThreadLoading] = useState(false);
   const [compose, setCompose] = useState(false),
     [active, setActive] = useState<Thread | null>(null),
@@ -78,6 +114,9 @@ export function Community() {
     [subscriptions, setSubscriptions] = useState<string[]>([]);
   const threadRequest = useRef<AbortController | null>(null);
   useEffect(() => {
+    setScope(scopeFilter);
+  }, [scopeFilter]);
+  useEffect(() => {
     const controller = new AbortController();
     setSubscriptions([]);
     if (app.communityUser)
@@ -90,7 +129,6 @@ export function Community() {
         .catch(() => {});
     else {
       setReply("");
-      setFollowing(false);
     }
     return () => controller.abort();
   }, [app.communityUser?.id]);
@@ -98,6 +136,9 @@ export function Community() {
   function closeThread() {
     threadRequest.current?.abort();
     setActive(null);
+    setThreadLoading(false);
+    if (filters.thread)
+      setFilters((f) => (f.thread ? { ...f, thread: "" } : f));
   }
 
   async function openThread(t: Thread) {
@@ -110,6 +151,9 @@ export function Community() {
     setError("");
     setReplies([]);
     setThreadLoading(!t.sample);
+    // Record the deep link before the dialog pushes its history entry so the
+    // browser state marker and ?thread= query stay in sync.
+    setFilters((f) => (f.thread === t.id ? f : { ...f, thread: t.id }));
     if (!t.sample)
       try {
         const d = await api<{ thread: Thread; replies: any[] }>(
@@ -125,6 +169,17 @@ export function Community() {
         if (!controller.signal.aborted) setThreadLoading(false);
       }
   }
+  // Deep links such as /community?thread=<id> open the same conversation once
+  // the thread list (or sample list) resolves.
+  useEffect(() => {
+    const id = filters.thread;
+    if (!id || active?.id === id) return;
+    const found =
+      app.threads.find((t) => t.id === id) ||
+      sampleThreads.find((t) => t.id === id);
+    if (found) void openThread(found);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters.thread, app.threads]);
   async function post() {
     setLoading(true);
     setError("");
@@ -159,7 +214,11 @@ export function Community() {
     try {
       await api("/forum/" + active.id + "/replies", {
         method: "POST",
-        body: JSON.stringify({ body: reply, spoiler: replySpoiler }),
+        body: JSON.stringify({
+          body: reply,
+          spoiler: replySpoiler,
+          scope: active.scope || scopeFilter || undefined,
+        }),
       });
       setReply("");
       await openThread(active);
@@ -182,18 +241,83 @@ export function Community() {
       app.toast((e as Error).message);
     }
   }
-  const needle = query.trim().toLowerCase();
-  const filtered = app.threads.filter(
-    (t) =>
-      (!following || subscriptions.includes(t.id)) &&
-      (category === "All discussions" || t.category === category) &&
-      (!mediaFilter || t.media_id === mediaFilter) &&
-      (!scopeFilter || t.scope === scopeFilter) &&
-      (t.title + " " + t.body).toLowerCase().includes(needle),
+  const mediaByTitle = useMemo(() => {
+    const map = new Map<string, Media>();
+    for (const m of catalog) map.set(normalizedTitle(m.title), m);
+    for (const e of app.entries) map.set(normalizedTitle(e.media.title), e.media);
+    return map;
+  }, [app.entries]);
+  const entryByTitle = useMemo(() => {
+    const map = new Map<string, (typeof app.entries)[number]>();
+    for (const e of app.entries) map.set(normalizedTitle(e.media.title), e);
+    return map;
+  }, [app.entries]);
+  function mediaForThread(t: Thread): Media | undefined {
+    if (!t.media_title) return undefined;
+    return mediaByTitle.get(normalizedTitle(t.media_title));
+  }
+  function aheadOfProgress(t: Thread) {
+    if (!t.spoiler || !t.scope || !t.media_title) return null;
+    const entry = entryByTitle.get(normalizedTitle(t.media_title));
+    if (!entry) return null;
+    const parsed = scopeNumber(t.scope);
+    if (!parsed) return null;
+    if (parsed.kind === "episode" && ["anime", "series"].includes(entry.media.kind))
+      return entry.progress < parsed.number
+        ? `You're on episode ${entry.progress}`
+        : null;
+    return null;
+  }
+  const shelfTitles = useMemo(
+    () =>
+      new Set(
+        app.entries.map((e) => normalizedTitle(e.media.title)),
+      ),
+    [app.entries],
   );
-  if (filters.sort === "votes") filtered.sort((a, b) => b.votes - a.votes);
-  if (filters.sort === "replies")
-    filtered.sort((a, b) => b.replies - a.replies);
+  const needle = query.trim().toLowerCase();
+  const filtered = app.threads
+    .filter((t) => {
+      const threadMediaTitle = t.media_title
+        ? normalizedTitle(t.media_title)
+        : "";
+      if (feed === "shelves" && !shelfTitles.has(threadMediaTitle)) return false;
+      if (feed === "following" && !subscriptions.includes(t.id)) return false;
+      if (
+        feed === "chapters" &&
+        !/^(chapter|episode):/i.test(t.scope || "")
+      )
+        return false;
+      if (feed === "trending" && (t.votes || 0) <= 0 && (t.replies || 0) < 2)
+        return false;
+      return (
+        (!filters.following || subscriptions.includes(t.id)) &&
+        (category === "All discussions" || t.category === category) &&
+        (!mediaFilter || t.media_id === mediaFilter) &&
+        (!scopeFilter || t.scope === scopeFilter) &&
+        (t.title + " " + t.body).toLowerCase().includes(needle)
+      );
+    })
+    .sort((a, b) => {
+      if (feed === "trending") return b.votes - a.votes || b.replies - a.replies;
+      if (filters.sort === "votes") return b.votes - a.votes;
+      if (filters.sort === "replies") return b.replies - a.replies;
+      return b.created_at.localeCompare(a.created_at);
+    });
+  const activeAhead = active ? aheadOfProgress(active) : null;
+  async function copyThreadLink(t: Thread) {
+    try {
+      const url = new URL(location.href);
+      url.searchParams.set("thread", t.id);
+      if (t.media_id) url.searchParams.set("media", t.media_id);
+      if (t.media_title) url.searchParams.set("title", t.media_title);
+      if (t.scope) url.searchParams.set("scope", t.scope);
+      await navigator.clipboard.writeText(url.href);
+      app.toast("Conversation link copied ♡");
+    } catch {
+      app.toast("Couldn't copy the conversation link.");
+    }
+  }
   return (
     <>
       {window.mochiDesktop || sharedForum() ? <CommunityConnection /> : null}
@@ -204,16 +328,6 @@ export function Community() {
             Retry forum
           </button>
         </div>
-      )}
-      {app.communityUser && (
-        <label className="row">
-          <input
-            type="checkbox"
-            checked={following}
-            onChange={(e) => setFollowing(e.target.checked)}
-          />{" "}
-          Following discussions
-        </label>
       )}
       <div className="intro-banner community-intro">
         {app.prefs.mascot && (
@@ -236,13 +350,12 @@ export function Community() {
           Start a discussion
         </button>
       </div>
-      {!app.communityUser && !sharedForum() && <SignIn />}
       {mediaFilter && (
         <div className="media-discussion-filter">
           <BookOpen size={18} />
           <span>
-            Discussing <strong>{mediaTitle || mediaFilter}</strong> · all
-            sources welcome {scopeFilter && " · " + scopeFilter}
+            Discussing <strong>{mediaTitle || mediaFilter}</strong>
+            {scopeFilter ? " · " + scopeFilter.replace(/^chapter:/, "Chapter ").replace(/^episode:s(\d+):e(\d+)/, "S$1 E$2") : ""}
           </span>
           <button className="text-link" onClick={() => setMediaFilter("")}>
             Show all discussions
@@ -251,7 +364,35 @@ export function Community() {
       )}
       <div className="community-layout">
         <section>
-          <div className="library-tabs">
+          <div className="community-feed-tabs" role="tablist" aria-label="Community feeds">
+            {[
+              ["all", "All discussions", MessageCircle],
+              ["shelves", "For your shelves", BookOpen],
+              ["trending", "Trending", Flame],
+              ["chapters", "Chapter clubs", Sparkles],
+              ...(app.communityUser
+                ? ([["following", "Following", ArrowRight]] as const)
+                : []),
+            ].map(([id, label, Icon]) => (
+              <button
+                key={id as string}
+                role="tab"
+                aria-selected={feed === id}
+                className={feed === id ? "active" : ""}
+                onClick={() =>
+                  setFilters((f) => ({
+                    ...f,
+                    feed: id as string,
+                    ...(id === "trending" ? { sort: "votes" } : {}),
+                  }))
+                }
+              >
+                <Icon size={15} />
+                {label as string}
+              </button>
+            ))}
+          </div>
+          <div className="library-tabs community-category-tabs">
             {[
               "All discussions",
               "Anime",
@@ -271,7 +412,7 @@ export function Community() {
               </button>
             ))}
           </div>
-          <div className="filter-bar">
+          <div className="filter-bar community-filter-bar">
             <div className="inline-search">
               <Search size={17} />
               <input
@@ -294,65 +435,96 @@ export function Community() {
             </select>
           </div>
           <div className="thread-list">
-            {filtered.map((t) => (
-              <article className="thread-card" key={t.id}>
-                <button
-                  className="vote-button"
-                  aria-label={"Vote for " + t.title}
-                  onClick={() => vote(t)}
-                >
-                  <ArrowUp size={17} />
-                  <span>{t.votes}</span>
-                </button>
-                <div className="thread-main">
-                  <div className="row">
-                    <span className="pill">{t.category}</span>
-                    {!!t.spoiler && (
-                      <span className="spoiler-pill">Spoilers</span>
-                    )}
-                    {!!t.locked && (
-                      <span className="pill">
-                        <Lock size={11} />
-                        Locked
+            {filtered.map((t) => {
+              const media = mediaForThread(t);
+              const blocked = aheadOfProgress(t);
+              return (
+                <article className="thread-card" key={t.id}>
+                  <button
+                    className="vote-button"
+                    aria-label={"Vote for " + t.title}
+                    onClick={() => vote(t)}
+                  >
+                    <ArrowUp size={17} />
+                    <span>{t.votes}</span>
+                  </button>
+                  <div className="thread-cover" aria-hidden="true">
+                    {media ? (
+                      <Cover media={media} />
+                    ) : (
+                      <span className="thread-cover-fallback">
+                        {(t.media_title || t.category || "M").slice(0, 1)}
                       </span>
                     )}
                   </div>
+                  <div className="thread-main">
+                    <div className="row thread-badges">
+                      <span className="pill">{t.category}</span>
+                      {t.scope && (
+                        <span className="pill scope-pill">
+                          {t.scope
+                            .replace(/^chapter:/, "Ch. ")
+                            .replace(/^episode:s(\d+):e(\d+)/, "S$1 E$2")}
+                        </span>
+                      )}
+                      {!!t.spoiler && (
+                        <span className="spoiler-pill">Spoilers</span>
+                      )}
+                      {!!t.locked && (
+                        <span className="pill">
+                          <Lock size={11} />
+                          Locked
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      className="text-button thread-title"
+                      onClick={() => openThread(t)}
+                    >
+                      {t.title}
+                    </button>
+                    {t.media_title && (
+                      <span className="thread-media">
+                        {media ? media.title : t.media_title}
+                      </span>
+                    )}
+                    <p className="thread-excerpt">
+                      {t.spoiler || blocked
+                        ? blocked
+                          ? "Spoiler hidden · " + blocked
+                          : "Spoiler hidden · open to reveal"
+                        : t.body.length > 180
+                          ? t.body.slice(0, 180) + "…"
+                          : t.body}
+                    </p>
+                    <div className="thread-meta">
+                      <span className="mini-avatar">
+                        {t.author.slice(0, 1).toUpperCase()}
+                      </span>
+                      <span>{t.author}</span>
+                      <span>·</span>
+                      <time dateTime={t.created_at} title={new Date(t.created_at).toLocaleString()}>
+                        {relativeTime(t.created_at)}
+                      </time>
+                      <button
+                        className="text-link"
+                        onClick={() => openThread(t)}
+                      >
+                        <MessageCircle size={13} />
+                        {t.replies} {t.replies === 1 ? "reply" : "replies"}
+                      </button>
+                    </div>
+                  </div>
                   <button
-                    className="text-button thread-title"
+                    className="icon-button"
+                    aria-label={"Open discussion " + t.title}
                     onClick={() => openThread(t)}
                   >
-                    {t.title}
+                    <ArrowRight size={17} />
                   </button>
-                  {t.media_title && (
-                    <span className="thread-media">{t.media_title}</span>
-                  )}
-                  <div className="thread-meta">
-                    <span className="mini-avatar">
-                      {t.author.slice(0, 1).toUpperCase()}
-                    </span>
-                    <span>{t.author}</span>
-                    <span>·</span>
-                    <span>
-                      {new Date(t.created_at).toLocaleDateString(undefined, {
-                        month: "short",
-                        day: "numeric",
-                      })}
-                    </span>
-                    <button className="text-link" onClick={() => openThread(t)}>
-                      <MessageCircle size={13} />
-                      {t.replies} replies
-                    </button>
-                  </div>
-                </div>
-                <button
-                  className="icon-button"
-                  aria-label={"Open discussion " + t.title}
-                  onClick={() => openThread(t)}
-                >
-                  <ArrowRight size={17} />
-                </button>
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
           {!filtered.length && !app.forumError && (
             <Empty
@@ -360,9 +532,15 @@ export function Community() {
               title={
                 mediaFilter
                   ? "A first conversation is a special thing"
-                  : "A little quiet before the conversation"
+                  : feed === "shelves"
+                    ? "Save a title to see its conversations"
+                    : "A little quiet before the conversation"
               }
-              body="Start a discussion, ask a question, or share something that stayed with you."
+              body={
+                feed === "shelves"
+                  ? "Titles in your library will surface their threads here."
+                  : "Start a discussion, ask a question, or share something that stayed with you."
+              }
             />
           )}
           {!app.forumError && !app.threads.length && !mediaFilter && !query && (
@@ -531,8 +709,38 @@ export function Community() {
         >
           <div className="modal-body thread-detail">
             {threadLoading && <p role="status">Loading this conversation…</p>}
+            {(() => {
+              const media = mediaForThread(active);
+              return media ? (
+                <div className="thread-detail-media">
+                  <div className="thread-detail-cover">
+                    <Cover media={media} />
+                  </div>
+                  <div>
+                    <strong>{media.title}</strong>
+                    <small>
+                      {[media.creator, media.year || "", media.source]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </small>
+                  </div>
+                </div>
+              ) : active.media_title ? (
+                <div className="quiet-note">
+                  One conversation for {active.media_title}, wherever you found
+                  it.
+                </div>
+              ) : null;
+            })()}
             <div className="row">
               <span className="pill">{active.category}</span>
+              {active.scope && (
+                <span className="pill">
+                  {active.scope
+                    .replace(/^chapter:/, "Chapter ")
+                    .replace(/^episode:s(\d+):e(\d+)/, "Season $1 · Episode $2")}
+                </span>
+              )}
               {!!active.spoiler && (
                 <span className="spoiler-pill">Spoilers ahead</span>
               )}
@@ -541,48 +749,64 @@ export function Community() {
               )}
             </div>
             {active.sample && <h2>{active.title}</h2>}
-            {active.scope && <span className="pill">{active.scope}</span>}
             {active.spoiler ? (
-              <Spoiler>
+              <Spoiler reason={activeAhead || undefined}>
                 <p className="thread-body">{active.body}</p>
               </Spoiler>
             ) : (
               <p className="thread-body">{active.body}</p>
             )}
-            {app.communityUser && !active.sample && (
-              <button
-                className="button"
-                onClick={async () => {
-                  try {
-                    const follow = !subscriptions.includes(active.id);
-                    await api("/forum/subscriptions", {
-                      method: "POST",
-                      body: JSON.stringify({ id: active.id, follow }),
-                    });
-                    setSubscriptions((s) =>
-                      follow
-                        ? [...s, active.id]
-                        : s.filter((id) => id !== active.id),
-                    );
-                  } catch (e) {
-                    app.toast((e as Error).message);
-                  }
-                }}
-              >
-                {subscriptions.includes(active.id)
-                  ? "Unfollow discussion"
-                  : "Follow discussion"}
-              </button>
-            )}
-            {!active.sample && (
-              <p className="muted">Shared by {active.author}</p>
-            )}
-            {active.media_title && (
-              <div className="quiet-note">
-                One conversation for {active.media_title}, wherever you found
-                it.
+            {activeAhead && (
+              <div className="spoiler-shield-note" role="note">
+                <Clock size={14} /> {activeAhead} — spoilers stay hidden until
+                you catch up.
               </div>
             )}
+            <div className="thread-detail-meta">
+              {!active.sample && (
+                <span className="muted">Shared by {active.author}</span>
+              )}
+              {!active.sample && (
+                <time dateTime={active.created_at} title={new Date(active.created_at).toLocaleString()}>
+                  {relativeTime(active.created_at)}
+                </time>
+              )}
+            </div>
+            <div className="thread-detail-actions">
+              {app.communityUser && !active.sample && (
+                <button
+                  className="button"
+                  onClick={async () => {
+                    try {
+                      const follow = !subscriptions.includes(active.id);
+                      await api("/forum/subscriptions", {
+                        method: "POST",
+                        body: JSON.stringify({ id: active.id, follow }),
+                      });
+                      setSubscriptions((s) =>
+                        follow
+                          ? [...s, active.id]
+                          : s.filter((id) => id !== active.id),
+                      );
+                    } catch (e) {
+                      app.toast((e as Error).message);
+                    }
+                  }}
+                >
+                  {subscriptions.includes(active.id)
+                    ? "Unfollow discussion"
+                    : "Follow discussion"}
+                </button>
+              )}
+              {!active.sample && (
+                <button
+                  className="button"
+                  onClick={() => void copyThreadLink(active)}
+                >
+                  <Link2 size={14} /> Copy link
+                </button>
+              )}
+            </div>
             {active.sample ? (
               <button
                 className="button primary"
@@ -590,6 +814,8 @@ export function Community() {
                   setTitle(active.title);
                   setBody("");
                   setActive(null);
+                  if (filters.thread)
+                    setFilters((f) => ({ ...f, thread: "" }));
                   setCompose(true);
                 }}
               >
@@ -610,6 +836,11 @@ export function Community() {
                       </span>
                       <div>
                         <strong>{r.author}</strong>
+                        {r.created_at && (
+                          <small className="reply-time">
+                            {relativeTime(r.created_at)}
+                          </small>
+                        )}
                         {r.spoiler ? (
                           <Spoiler>
                             <p>{r.body}</p>

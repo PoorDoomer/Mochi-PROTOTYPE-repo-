@@ -347,7 +347,21 @@ export function EpubBook({
   } | null>(null);
   const [speech, setSpeech] = useState<"idle" | "playing" | "paused">("idle");
   const [lookup, setLookup] = useState("");
+  const [selectionText, setSelectionText] = useState("");
+  const [selectionNote, setSelectionNote] = useState("");
+  const [epubTheme, setEpubTheme] = useState(() => {
+    try {
+      return localStorage.getItem("mochi.epub.theme") || "auto";
+    } catch {
+      return "auto";
+    }
+  });
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  useEffect(() => {
+    try {
+      localStorage.setItem("mochi.epub.theme", epubTheme);
+    } catch {}
+  }, [epubTheme]);
   const chapter = chapters[Math.min(page, chapters.length - 1)];
   const frameMarkup = useMemo(
     () => buildEpubDocument(chapter),
@@ -380,13 +394,83 @@ export function EpubBook({
     const set = (name: string, value: string) =>
       root.style.setProperty(name, value);
     const dark = app.prefs.theme === "midnight";
-    set("--epub-bg", dark ? "#1c1824" : read("--reader-paper", "#fffdf9"));
-    set("--epub-fg", dark ? "#f5eef3" : read("--text", "#33292d"));
-    set("--epub-strong", dark ? "#ffffff" : read("--text", "#2a2125"));
-    set("--epub-muted", dark ? "#b8adbf" : read("--muted", "#5a4e54"));
-    set("--epub-rule", dark ? "#d69cbb" : read("--accent", "#cf8fa9"));
-    set("--epub-accent", dark ? "#f0b8d5" : read("--accent-dark", "#8a4765"));
-    set("--epub-mark", dark ? "#66552e" : "#ffe6a1");
+    const presets: Record<
+      string,
+      {
+        bg: string;
+        fg: string;
+        strong: string;
+        muted: string;
+        rule: string;
+        accent: string;
+        mark: string;
+      }
+    > = {
+      paper: {
+        bg: "#fffdf9",
+        fg: "#33292d",
+        strong: "#2a2125",
+        muted: "#5a4e54",
+        rule: "#cf8fa9",
+        accent: "#8a4765",
+        mark: "#ffe6a1",
+      },
+      sepia: {
+        bg: "#f6ecd9",
+        fg: "#4a382b",
+        strong: "#34261d",
+        muted: "#775f4c",
+        rule: "#c79a72",
+        accent: "#8c5a33",
+        mark: "#f0c979",
+      },
+      matcha: {
+        bg: "#f2f5eb",
+        fg: "#32402f",
+        strong: "#22301f",
+        muted: "#64725d",
+        rule: "#9bb48f",
+        accent: "#4b6b43",
+        mark: "#e6dd97",
+      },
+      midnight: {
+        bg: "#1c1824",
+        fg: "#f5eef3",
+        strong: "#ffffff",
+        muted: "#b8adbf",
+        rule: "#d69cbb",
+        accent: "#f0b8d5",
+        mark: "#66552e",
+      },
+      oled: {
+        bg: "#000000",
+        fg: "#eae5ee",
+        strong: "#ffffff",
+        muted: "#aaa0b2",
+        rule: "#c084a8",
+        accent: "#f0b8d5",
+        mark: "#5c4a24",
+      },
+    };
+    const palette =
+      epubTheme !== "auto" && presets[epubTheme]
+        ? presets[epubTheme]
+        : {
+            bg: dark ? "#1c1824" : read("--reader-paper", "#fffdf9"),
+            fg: dark ? "#f5eef3" : read("--text", "#33292d"),
+            strong: dark ? "#ffffff" : read("--text", "#2a2125"),
+            muted: dark ? "#b8adbf" : read("--muted", "#5a4e54"),
+            rule: dark ? "#d69cbb" : read("--accent", "#cf8fa9"),
+            accent: dark ? "#f0b8d5" : read("--accent-dark", "#8a4765"),
+            mark: dark ? "#66552e" : "#ffe6a1",
+          };
+    set("--epub-bg", palette.bg);
+    set("--epub-fg", palette.fg);
+    set("--epub-strong", palette.strong);
+    set("--epub-muted", palette.muted);
+    set("--epub-rule", palette.rule);
+    set("--epub-accent", palette.accent);
+    set("--epub-mark", palette.mark);
     set("--epub-font-family", epubFontFamily(app.prefs.readingFont));
     set("--epub-font-size", font + "px");
     set("--epub-line-height", String(app.prefs.readingLineHeight));
@@ -728,25 +812,78 @@ export function EpubBook({
     doc.onclick = (event) => {
       const element = event.target as Element | null;
       const ref = element?.closest?.("[data-footnote-id]");
-      if (!ref) return;
-      event.preventDefault();
-      const id = ref.getAttribute("data-footnote-id") || "";
-      const html = chapter?.footnotes?.[id];
-      if (html)
-        setFootnote({
-          id,
-          html,
-          label: ref.textContent?.trim() || "Footnote",
-        });
+      if (ref) {
+        event.preventDefault();
+        const id = ref.getAttribute("data-footnote-id") || "";
+        const html = chapter?.footnotes?.[id];
+        if (html)
+          setFootnote({
+            id,
+            html,
+            label: ref.textContent?.trim() || "Footnote",
+          });
+        return;
+      }
+      // Paginated tap zones inside the sandboxed EPUB frame.
+      if (
+        doc.documentElement.classList.contains("epub-pages") &&
+        !element?.closest?.(
+          "a,button,input,textarea,select,label,[data-footnote-id]",
+        ) &&
+        !win.getSelection()?.toString().trim()
+      ) {
+        const x = event.clientX / Math.max(1, win.innerWidth);
+        if (x < 0.22) {
+          event.preventDefault();
+          turnColumn(win, -1);
+        } else if (x > 0.78) {
+          event.preventDefault();
+          turnColumn(win, 1);
+        }
+      }
+    };
+    let touchStart: { x: number; y: number } | null = null;
+    win.ontouchstart = (event) => {
+      if (
+        !doc.documentElement.classList.contains("epub-pages") ||
+        event.touches.length !== 1
+      ) {
+        touchStart = null;
+        return;
+      }
+      const point = event.touches[0];
+      touchStart = { x: point.clientX, y: point.clientY };
+    };
+    win.ontouchend = (event) => {
+      if (!touchStart) return;
+      const point = event.changedTouches[0];
+      const dx = point.clientX - touchStart.x;
+      const dy = point.clientY - touchStart.y;
+      touchStart = null;
+      if (
+        Math.abs(dx) > 56 &&
+        Math.abs(dx) > Math.abs(dy) * 1.4 &&
+        doc.documentElement.classList.contains("epub-pages")
+      ) {
+        event.preventDefault();
+        turnColumn(win, dx < 0 ? 1 : -1);
+      }
     };
     win.onmouseup = () => {
       const selection = win.getSelection()?.toString().trim() || "";
-      if (selection.length > 1 && selection.length <= 60) setLookup(selection);
+      if (selection.length > 1) {
+        setSelectionText(selection.slice(0, 4000));
+        setSelectionNote("");
+        setLookup(selection.length <= 60 ? selection : "");
+      } else {
+        setSelectionText("");
+      }
     };
     win.onkeydown = (event) => {
       if (event.key === "Escape") {
         setFootnote(null);
         setLookup("");
+        setSelectionText("");
         return;
       }
       if (layout !== "pages") return;
@@ -803,11 +940,46 @@ export function EpubBook({
     };
   }
 
+  function saveSelectionAnnotation(kind: "highlight" | "note", note: string) {
+    const quote = selectionText.trim();
+    if (!quote) return;
+    const pageText = plain[page] || "";
+    const found = pageText.indexOf(quote);
+    const date = new Date().toISOString();
+    app.setWorkspace((w) => ({
+      ...w,
+      annotations: [
+        ...w.annotations,
+        {
+          id: crypto.randomUUID(),
+          mediaId,
+          page,
+          ...(found >= 0 ? { textOffset: found } : {}),
+          quote,
+          note,
+          kind,
+          color: "#ffe6a1",
+          createdAt: date,
+          updatedAt: date,
+        },
+      ],
+    }));
+    setSelectionText("");
+    setSelectionNote("");
+    setLookup("");
+    try {
+      frame.current?.contentWindow?.getSelection()?.removeAllRanges();
+    } catch {}
+    app.toast(kind === "highlight" ? "Highlight saved ♡" : "Note saved ♡");
+  }
+
   useEffect(() => {
     resolved.current = false;
     setPending(null);
     setFootnote(null);
     setLookup("");
+    setSelectionText("");
+    setSelectionNote("");
     setSpeech("idle");
     utteranceRef.current = null;
     try {
@@ -968,6 +1140,21 @@ export function EpubBook({
           </div>
         )}
         <div className="epub-tools">
+          <label className="epub-theme-picker">
+            <span>Theme</span>
+            <select
+              aria-label="EPUB theme"
+              value={epubTheme}
+              onChange={(e) => setEpubTheme(e.target.value)}
+            >
+              <option value="auto">Match app</option>
+              <option value="paper">Paper</option>
+              <option value="sepia">Sepia</option>
+              <option value="matcha">Matcha</option>
+              <option value="midnight">Midnight</option>
+              <option value="oled">OLED black</option>
+            </select>
+          </label>
           <form
             className="epub-search"
             role="search"
@@ -1159,46 +1346,106 @@ export function EpubBook({
               />
             </aside>
           )}
-          {lookup && !footnote && (
+          {(selectionText || lookup) && !footnote && (
             <aside
               className="epub-footnote-popover epub-lookup-popover"
               role="dialog"
               aria-label="Word lookup"
             >
               <header>
-                <strong>{lookup}</strong>
+                <strong>
+                  {lookup || selectionText.slice(0, 72)}
+                  {!lookup && selectionText.length > 72 ? "…" : ""}
+                </strong>
                 <button
                   className="icon-button"
                   aria-label="Close lookup"
-                  onClick={() => setLookup("")}
+                  onClick={() => {
+                    setLookup("");
+                    setSelectionText("");
+                    setSelectionNote("");
+                  }}
                 >
                   <X size={15} />
                 </button>
               </header>
-              <div className="row">
-                <button
-                  className="button"
-                  onClick={() => {
-                    void navigator.clipboard
-                      ?.writeText(lookup)
-                      .then(() => setLookup(""))
-                      .catch(() => {});
-                  }}
-                >
-                  <Copy size={14} /> Copy word
-                </button>
-                <a
-                  className="button"
-                  href={
-                    "https://en.wiktionary.org/wiki/Special:Search?search=" +
-                    encodeURIComponent(lookup)
-                  }
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Dictionary
-                </a>
-              </div>
+              {selectionText && (
+                <>
+                  <div className="row epub-selection-actions">
+                    <button
+                      className="button"
+                      onClick={() => {
+                        void navigator.clipboard
+                          ?.writeText(selectionText)
+                          .then(() => {
+                            setSelectionText("");
+                            setLookup("");
+                            app.toast("Selection copied to your clipboard.");
+                          })
+                          .catch(() =>
+                            app.toast("Could not copy the selection."),
+                          );
+                      }}
+                    >
+                      <Copy size={14} /> Copy passage
+                    </button>
+                    <button
+                      className="button primary"
+                      onClick={() =>
+                        saveSelectionAnnotation("highlight", "")
+                      }
+                    >
+                      Highlight
+                    </button>
+                  </div>
+                  <label className="epub-selection-note">
+                    <span>Note on this passage</span>
+                    <textarea
+                      aria-label="Passage note"
+                      rows={2}
+                      maxLength={4000}
+                      value={selectionNote}
+                      onChange={(e) => setSelectionNote(e.target.value)}
+                      placeholder="What stayed with you?"
+                    />
+                  </label>
+                  <button
+                    className="button"
+                    disabled={!selectionNote.trim()}
+                    onClick={() =>
+                      saveSelectionAnnotation("note", selectionNote.trim())
+                    }
+                  >
+                    Save note
+                  </button>
+                </>
+              )}
+              {lookup && (
+                <div className="row">
+                  <button
+                    className="button"
+                    onClick={() => {
+                      void navigator.clipboard
+                        ?.writeText(lookup)
+                        .then(() => setLookup(""))
+                        .catch(() => {});
+                    }}
+                  >
+                    <Copy size={14} /> Copy word
+                  </button>
+                  <a
+                    className="button"
+                    href={
+                      "https://en.wiktionary.org/wiki/Special:Search?search=" +
+                      encodeURIComponent(lookup)
+                    }
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Dictionary
+                  </a>
+                </div>
+              )}
             </aside>
           )}
         </div>
