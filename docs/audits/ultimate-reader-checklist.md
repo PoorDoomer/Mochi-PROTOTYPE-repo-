@@ -21,12 +21,15 @@ commit/push.
 
 ## Wave B — Reading craft & layout intelligence
 
-- [ ] Smart spreads: landscape pages render solo; optional cover-page offset.
-- [ ] Seamless chapter transitions: paged auto-advance and vertical/webtoon
-  edge continuation.
-- [ ] Focal-point pinch/double-tap zoom, bounded momentum pan, Ctrl+wheel zoom.
-- [ ] Tap-zone presets, scrubbable page bar, auto-scroll, night/contrast/trim
-  filters, expanded keyboard map.
+- [x] Smart spreads: landscape pages render solo; optional cover-page offset
+  (`spreadOffset`); spread-aware prefetch and half-width requests.
+- [x] Seamless chapter transitions: paged next-at-end auto-advance and
+  vertical/webtoon edge wheel/swipe continuation with prefetched manifests.
+- [x] Focal-point pinch/double-tap zoom, bounded momentum pan, Ctrl+wheel zoom,
+  touch double-tap zoom.
+- [x] Tap-zone presets (standard/swapped/off), scrubbable page bar with preview
+  pill, auto-scroll speed control, brightness + warm/gray/contrast/invert filters,
+  expanded keyboard map (`F/S/M/N/P/B/?`) with shortcut sheet.
 
 ## Wave C — Network, image pipeline & offline mastery
 
@@ -47,3 +50,6 @@ commit/push.
 
 - Wave A: `npm run typecheck`, `npm test`, `npm run build`; targeted Playwright
   reader suites (6 passed, desktop).
+- Wave B: `npm run typecheck`, `npm test`, `npm run build`; targeted Playwright
+  reader suite across desktop + mobile (18 passed); live smoke confirmed smart
+  spread grouping, Ctrl+wheel focal zoom, shortcut sheet, and auto-scroll.

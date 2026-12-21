@@ -68,12 +68,17 @@ import {
 type ReaderPrefs = {
   autoLayout?: boolean;
   spread?: boolean;
+  spreadOffset?: boolean;
   mode: "paged" | "vertical" | "webtoon";
   direction: "rtl" | "ltr";
   fit: "height" | "width";
   quality: "saver" | "original";
   background: "ink" | "paper";
   width: number;
+  tapZones: "edges" | "reverse" | "off";
+  brightness: number;
+  tone: "none" | "warm" | "gray" | "contrast" | "invert";
+  autoScroll: number;
 };
 const defaultPrefs: ReaderPrefs = {
   mode: "paged",
@@ -82,12 +87,17 @@ const defaultPrefs: ReaderPrefs = {
   quality: "saver",
   background: "ink",
   width: 900,
+  tapZones: "edges",
+  brightness: 1,
+  tone: "none",
+  autoScroll: 0,
 };
 function loadPrefs(): ReaderPrefs {
   try {
     const p = JSON.parse(localStorage.getItem("mochi.manga.reader") || "{}");
     return {
       spread: p.spread === true,
+      spreadOffset: p.spreadOffset === true,
       autoLayout: p.autoLayout === true || !p.mode,
       mode:
         p.mode === "webtoon"
@@ -102,6 +112,18 @@ function loadPrefs(): ReaderPrefs {
       width: Number.isFinite(p.width)
         ? Math.max(400, Math.min(1400, p.width))
         : 900,
+      tapZones: ["edges", "reverse", "off"].includes(p.tapZones)
+        ? p.tapZones
+        : "edges",
+      brightness: Number.isFinite(p.brightness)
+        ? Math.max(0.5, Math.min(1.25, p.brightness))
+        : 1,
+      tone: ["none", "warm", "gray", "contrast", "invert"].includes(p.tone)
+        ? p.tone
+        : "none",
+      autoScroll: Number.isFinite(p.autoScroll)
+        ? Math.max(0, Math.min(180, p.autoScroll))
+        : 0,
     };
   } catch {
     return defaultPrefs;
@@ -348,12 +370,62 @@ export function MangaReader({
   const [nextSaved, setNextSaved] = useState(false);
   const [zoom, setZoom] = useState(1),
     [wide, setWide] = useState(() => matchMedia("(min-width:700px)").matches);
-  const step = prefs.spread && wide && prefs.mode === "paged" ? 2 : 1;
-  const page = pageAnchor(position, pages.length, step);
+  const [scrubPreview, setScrubPreview] = useState<number | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const ratioCache = useRef(new Map<number, number>());
+  const ratioFor = (index: number) => {
+    const measured = ratioCache.current.get(index);
+    if (measured) return measured;
+    const p = pages[index];
+    if (p?.width && p?.height) return p.width / p.height;
+    if (p?.url && !p.url.startsWith("blob:"))
+      return cachedImageRatio(p.url)?.ratio;
+    return undefined;
+  };
+  const spreadMode = prefs.mode === "paged" && !!prefs.spread && wide;
+  const spreads: number[][] | null =
+    spreadMode && pages.length
+      ? (() => {
+          const groups: number[][] = [];
+          let index = 0;
+          if (prefs.spreadOffset) {
+            groups.push([0]);
+            index = 1;
+          }
+          while (index < pages.length) {
+            const ratio = ratioFor(index);
+            const portrait = !ratio || ratio <= 1.05;
+            const nextRatio = ratioFor(index + 1);
+            const nextPortrait = !nextRatio || nextRatio <= 1.05;
+            if (portrait && nextPortrait && index + 1 < pages.length) {
+              groups.push([index, index + 1]);
+              index += 2;
+            } else {
+              groups.push([index]);
+              index += 1;
+            }
+          }
+          return groups;
+        })()
+      : null;
+  const spreadIndex = spreads
+    ? spreads.findIndex((group) => group.includes(position))
+    : -1;
+  const baseStep = prefs.spread && wide && prefs.mode === "paged" ? 2 : 1;
+  const page = spreads
+    ? spreads[Math.max(0, spreadIndex)]?.[0] ?? 0
+    : pageAnchor(position, pages.length, baseStep);
+  const renderedPages = spreads
+    ? spreads[Math.max(0, spreadIndex)] || [page]
+    : Array.from({ length: baseStep }, (_, offset) => page + offset).filter(
+        (index) => index < pages.length,
+      );
+  const step = spreads
+    ? Math.max(1, renderedPages.length)
+    : Math.max(1, renderedPages.length || baseStep);
   const end = page + step >= pages.length;
   const lastVisible = useRef(0);
   if (pages.length) lastVisible.current = page + step;
-  const ratioCache = useRef(new Map<number, number>());
   const metaRequested = useRef(new Set<number>());
   const metaCollect = useRef<(() => void) | null>(null);
   const scrollDirection = useRef<1 | -1>(1);
@@ -366,6 +438,7 @@ export function MangaReader({
     top: number;
     scrollY: number;
   } | null>(null);
+  const autoPauseUntil = useRef(0);
   const adaptive = useMemo(
     () =>
       readerAdaptiveProfile(signals, {
@@ -396,17 +469,9 @@ export function MangaReader({
     ratioCache.current.set(index, ratio);
     const raw = pagesRef.current[index]?.url;
     if (raw && !raw.startsWith("blob:")) rememberImageRatio(raw, ratio);
+    setRatioVersion((version) => version + 1);
     requestAnimationFrame(() => restoreScrollAnchor());
   }, []);
-  const ratioFor = (index: number) => {
-    const measured = ratioCache.current.get(index);
-    if (measured) return measured;
-    const p = pages[index];
-    if (p?.width && p?.height) return p.width / p.height;
-    if (p?.url && !p.url.startsWith("blob:"))
-      return cachedImageRatio(p.url)?.ratio;
-    return undefined;
-  };
   const virtualStrip = prefs.mode !== "paged" && urls.length > 0;
   const strip = virtualStrip
     ? stripWindow(page, urls.length, adaptive.windowRadius)
@@ -911,6 +976,32 @@ export function MangaReader({
       if (frame) cancelAnimationFrame(frame);
     };
   }, [prefs.mode, loading, urls.length]);
+  const { current, nextChapter, previousChapter, editions } = useMemo(() => {
+    const index = chapters.findIndex((c) => c.id === chapter);
+    const current = chapters[index];
+    if (!current) return { editions: [] };
+    const editions = chapters.filter((c) => !differentChapter(current, c));
+    const nextChapter = chapters.find(
+      (c, i) => i > index && differentChapter(current, c),
+    );
+    let previousChapter;
+    for (let i = index - 1; i >= 0; i--)
+      if (differentChapter(current, chapters[i])) {
+        previousChapter = chapters[i];
+        break;
+      }
+    return { current, nextChapter, previousChapter, editions };
+  }, [chapter, chapters]);
+  const canContinue = Boolean(
+    nextChapter && (app.online || nextSaved || source === "mochi"),
+  );
+  const navigateChapter = useCallback(
+    (target?: Chapter) => {
+      if (!target) return;
+      app.navigate(chapterPath(source, id, target.id));
+    },
+    [app, source, id],
+  );
   const scrollPage = useCallback((target: number) => {
     jumpTarget.current = target;
     requestAnimationFrame(() => {
@@ -923,6 +1014,43 @@ export function MangaReader({
   const move = useCallback(
     (delta: number) => {
       if (loading || !pages.length) return;
+      if (spreads) {
+        const index = Math.max(
+          0,
+          spreads.findIndex((group) => group.includes(pageRef.current)),
+        );
+        if (delta > 0 && index >= spreads.length - 1) {
+          if (canContinue) navigateChapter(nextChapter);
+          return;
+        }
+        const nextIndex = Math.max(
+          0,
+          Math.min(spreads.length - 1, index + delta),
+        );
+        const target = spreads[nextIndex][0];
+        pageRef.current = target;
+        setPage(target);
+        if (prefs.mode !== "paged") scrollPage(target);
+        return;
+      }
+      if (
+        prefs.mode === "paged" &&
+        delta > 0 &&
+        pageRef.current + step >= pages.length
+      ) {
+        if (canContinue) navigateChapter(nextChapter);
+        return;
+      }
+      if (
+        prefs.mode === "paged" &&
+        delta < 0 &&
+        pageRef.current <= 0 &&
+        previousChapter &&
+        app.online
+      ) {
+        navigateChapter(previousChapter);
+        return;
+      }
       const target = pageAnchor(
         pageRef.current + delta * step,
         pages.length,
@@ -932,11 +1060,45 @@ export function MangaReader({
       setPage(target);
       if (prefs.mode !== "paged") scrollPage(target);
     },
-    [pages.length, prefs.mode, step, app.prefs.reducedMotion, loading],
+    [
+      pages.length,
+      prefs.mode,
+      step,
+      spreads,
+      app.prefs.reducedMotion,
+      loading,
+      canContinue,
+      navigateChapter,
+      nextChapter,
+      previousChapter,
+      app.online,
+      scrollPage,
+    ],
   );
+  function toggleFullscreen() {
+    setSettings(false);
+    setChrome(false);
+    setCleanMode(true);
+    reader.current?.focus();
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else if (reader.current?.requestFullscreen)
+      void reader.current
+        ?.requestFullscreen()
+        .catch(() =>
+          app.toast(
+            "Immersive mode is on. Tap the center or press Escape to show controls.",
+          ),
+        );
+  }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (e.key === "?") {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+        return;
+      }
       if (e.key === "Escape") {
+        setShortcutsOpen(false);
         setSettings(false);
         setChrome(true);
         setCleanMode(false);
@@ -953,6 +1115,57 @@ export function MangaReader({
           e.target.closest("input,select,textarea,button"))
       )
         return;
+      const lower = e.key.toLowerCase();
+      if (lower === "f") {
+        e.preventDefault();
+        toggleFullscreen();
+        return;
+      }
+      if (lower === "s") {
+        e.preventDefault();
+        setPrefs((v) => ({ ...v, autoLayout: false, spread: !v.spread }));
+        return;
+      }
+      if (lower === "m") {
+        e.preventDefault();
+        setPrefs((v) => {
+          const mode =
+            v.mode === "paged"
+              ? "vertical"
+              : v.mode === "vertical"
+                ? "webtoon"
+                : "paged";
+          return {
+            ...v,
+            autoLayout: false,
+            mode,
+            ...(mode === "webtoon" ? { fit: "width", direction: "ltr" } : {}),
+          };
+        });
+        return;
+      }
+      if (lower === "b") {
+        e.preventDefault();
+        setPrefs((v) => ({
+          ...v,
+          background: v.background === "ink" ? "paper" : "ink",
+        }));
+        return;
+      }
+      if (lower === "n") {
+        if (canContinue) {
+          e.preventDefault();
+          navigateChapter(nextChapter);
+        }
+        return;
+      }
+      if (lower === "p") {
+        if (previousChapter && app.online) {
+          e.preventDefault();
+          navigateChapter(previousChapter);
+        }
+        return;
+      }
       let d = 0;
       if (e.key === "ArrowLeft") d = prefs.direction === "rtl" ? 1 : -1;
       if (e.key === "ArrowRight") d = prefs.direction === "rtl" ? -1 : 1;
@@ -965,7 +1178,15 @@ export function MangaReader({
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [move, prefs.direction]);
+  }, [
+    move,
+    prefs.direction,
+    canContinue,
+    navigateChapter,
+    nextChapter,
+    previousChapter,
+    app.online,
+  ]);
   useEffect(() => {
     if (prefs.mode === "paged") {
       resume.current = false;
@@ -1010,12 +1231,26 @@ export function MangaReader({
     if (loading || !urls.length || adaptive.prefetchDistance <= 0) return;
     const targets =
       prefs.mode === "paged"
-        ? pagedPrefetchTargets(
-            page,
-            step,
-            urls.length,
-            adaptive.prefetchDistance,
-          )
+        ? spreads
+          ? (() => {
+              const index = Math.max(
+                0,
+                spreads.findIndex((group) => group.includes(page)),
+              );
+              const list: number[] = [];
+              const next = spreads[index + 1];
+              const previous = spreads[index - 1];
+              if (next) list.push(...next);
+              if (adaptive.prefetchDistance >= 2 && previous)
+                list.push(...previous);
+              return list.slice(0, adaptive.prefetchDistance >= 2 ? 4 : 1);
+            })()
+          : pagedPrefetchTargets(
+              page,
+              step,
+              urls.length,
+              adaptive.prefetchDistance,
+            )
         : verticalPrefetchTargets(
             stripStart,
             stripEnd,
@@ -1034,23 +1269,8 @@ export function MangaReader({
     stripStart,
     stripEnd,
     prefetchImage,
+    spreads,
   ]);
-  const { current, nextChapter, previousChapter, editions } = useMemo(() => {
-    const index = chapters.findIndex((c) => c.id === chapter);
-    const current = chapters[index];
-    if (!current) return { editions: [] };
-    const editions = chapters.filter((c) => !differentChapter(current, c));
-    const nextChapter = chapters.find(
-      (c, i) => i > index && differentChapter(current, c),
-    );
-    let previousChapter;
-    for (let i = index - 1; i >= 0; i--)
-      if (differentChapter(current, chapters[i])) {
-        previousChapter = chapters[i];
-        break;
-      }
-    return { current, nextChapter, previousChapter, editions };
-  }, [chapter, chapters]);
   // Binge-reading warmup: near a chapter edge, prefetch the adjacent chapter's
   // manifest and first page so continuing feels immediate.
   useEffect(() => {
@@ -1147,9 +1367,47 @@ export function MangaReader({
       setDownloading(false);
     }
   }
+  useEffect(() => {
+    if (
+      !prefs.autoScroll ||
+      prefs.mode === "paged" ||
+      loading ||
+      !pages.length ||
+      settings
+    )
+      return;
+    let frame = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(64, now - last);
+      last = now;
+      if (now >= autoPauseUntil.current && !document.hidden)
+        window.scrollBy(0, (prefs.autoScroll * dt) / 1000);
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [prefs.autoScroll, prefs.mode, loading, pages.length, settings]);
+  const toneFilter =
+    {
+      none: "none",
+      warm: "sepia(0.22) saturate(1.08)",
+      gray: "grayscale(1)",
+      contrast: "contrast(1.18) brightness(1.03)",
+      invert: "invert(1) hue-rotate(180deg)",
+    }[prefs.tone] || "none";
   const touch = useRef<{ x: number; y: number } | null>(null);
+  const sliderMax = spreads
+    ? spreads.length
+    : pageAnchor(pages.length - 1, pages.length, step) + 1;
+  const sliderValue = spreads
+    ? Math.max(1, spreadIndex + 1)
+    : Math.min(page + 1, pages.length || 1);
   const progress = pages.length
-    ? Math.min(100, Math.round((Math.min(pages.length, page + step) / pages.length) * 100))
+    ? Math.min(
+        100,
+        Math.round((Math.min(pages.length, page + step) / pages.length) * 100),
+      )
     : 0;
   return (
     <main
@@ -1165,13 +1423,33 @@ export function MangaReader({
         prefs.fit
       }
       ref={reader}
-      onWheel={() => {
+      onWheel={(event) => {
         jumpTarget.current = null;
+        autoPauseUntil.current = performance.now() + 2500;
+        if (
+          prefs.mode !== "paged" &&
+          event.deltaY > 4 &&
+          end &&
+          canContinue &&
+          window.scrollY + innerHeight >=
+            document.documentElement.scrollHeight - 4
+        )
+          navigateChapter(nextChapter);
+      }}
+      onPointerDown={() => {
+        autoPauseUntil.current = performance.now() + 2500;
       }}
       onTouchStart={() => {
         jumpTarget.current = null;
+        autoPauseUntil.current = performance.now() + 2500;
       }}
-      style={{ "--manga-width": prefs.width + "px" } as React.CSSProperties}
+      style={
+        {
+          "--manga-width": prefs.width + "px",
+          "--reader-brightness": prefs.brightness,
+          "--reader-tone": toneFilter,
+        } as React.CSSProperties
+      }
     >
       <header
         className={
@@ -1256,21 +1534,7 @@ export function MangaReader({
         <button
           className="icon-button fullscreen-button"
           aria-label="Fullscreen reader"
-          onClick={() => {
-            setSettings(false);
-            setChrome(false);
-            setCleanMode(true);
-            reader.current?.focus();
-            if (document.fullscreenElement) void document.exitFullscreen();
-            else if (reader.current?.requestFullscreen)
-              void reader.current
-                ?.requestFullscreen()
-                .catch(() =>
-                  app.toast(
-                    "Immersive mode is on. Tap the center or press Escape to show controls.",
-                  ),
-                );
-          }}
+          onClick={toggleFullscreen}
         >
           <Maximize size={20} />
         </button>
@@ -1417,6 +1681,20 @@ export function MangaReader({
                   />
                   <span>Double-page spreads on wide screens</span>
                 </label>
+                <label className="settings-toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={!!prefs.spreadOffset}
+                    disabled={!prefs.spread}
+                    onChange={(e) =>
+                      setPrefs((p) => ({
+                        ...p,
+                        spreadOffset: e.target.checked,
+                      }))
+                    }
+                  />
+                  <span>Keep first page solo as cover</span>
+                </label>
                 <label className="settings-range">
                   <span>
                     Maximum page width
@@ -1454,6 +1732,85 @@ export function MangaReader({
                   </select>
                 </label>
               </section>
+              <section className="settings-group">
+                <h3>Reading aids</h3>
+                <div className="settings-grid">
+                  <label>
+                    Tap zones
+                    <select
+                      aria-label="Tap zones"
+                      value={prefs.tapZones}
+                      onChange={(e) =>
+                        setPrefs((v) => ({
+                          ...v,
+                          tapZones: e.target.value as ReaderPrefs["tapZones"],
+                        }))
+                      }
+                    >
+                      <option value="edges">Standard edges turn pages</option>
+                      <option value="reverse">Swapped edges</option>
+                      <option value="off">Off - tap toggles controls</option>
+                    </select>
+                  </label>
+                  <label>
+                    Page tone
+                    <select
+                      aria-label="Page tone"
+                      value={prefs.tone}
+                      onChange={(e) =>
+                        setPrefs((v) => ({
+                          ...v,
+                          tone: e.target.value as ReaderPrefs["tone"],
+                        }))
+                      }
+                    >
+                      <option value="none">Original</option>
+                      <option value="warm">Warm paper</option>
+                      <option value="gray">Grayscale</option>
+                      <option value="contrast">High contrast</option>
+                      <option value="invert">Smart invert</option>
+                    </select>
+                  </label>
+                  <label>
+                    Auto-scroll
+                    <select
+                      aria-label="Auto-scroll speed"
+                      value={prefs.autoScroll}
+                      onChange={(e) =>
+                        setPrefs((v) => ({
+                          ...v,
+                          autoScroll: Number(e.target.value),
+                        }))
+                      }
+                    >
+                      <option value={0}>Off</option>
+                      <option value={30}>Slow</option>
+                      <option value={60}>Medium</option>
+                      <option value={120}>Fast</option>
+                    </select>
+                  </label>
+                </div>
+                <label className="settings-range">
+                  <span>
+                    Brightness
+                    <output>{Math.round(prefs.brightness * 100)}%</output>
+                  </span>
+                  <input
+                    type="range"
+                    aria-label="Page brightness"
+                    min="0.5"
+                    max="1.25"
+                    step="0.05"
+                    value={prefs.brightness}
+                    onChange={(e) =>
+                      setPrefs((v) => ({
+                        ...v,
+                        brightness: Number(e.target.value),
+                      }))
+                    }
+                  />
+                </label>
+              </section>
               {urls.length > 1 && (
                 <section className="settings-group">
                   <details className="page-map">
@@ -1467,7 +1824,9 @@ export function MangaReader({
                           aria-label={"Jump to page " + (i + 1)}
                           aria-current={i === page ? "page" : undefined}
                           onClick={() => {
-                            const n = pageAnchor(i, pages.length, step);
+                            const n = spreads
+                              ? spreads.find((group) => group.includes(i))?.[0] ?? i
+                              : pageAnchor(i, pages.length, step);
                             pageRef.current = n;
                             setPage(n);
                             setSettings(false);
@@ -1545,9 +1904,10 @@ export function MangaReader({
                 </div>
               </section>
               <p className="settings-hint">
-                Pinch or double-tap to zoom. Drag a zoomed page to pan. Swipe or
-                use the arrow keys to turn pages — ← / → change page, Space goes
-                forward, tap the page to tuck controls away.
+                Pinch, double-tap or Ctrl+wheel to zoom around the pointer. Drag
+                a zoomed page to pan. Shortcuts: arrows/Space turn pages, F
+                fullscreen, S spreads, M mode, N/P chapters, B background, ?
+                shortcuts.
               </p>
             </div>
           </aside>
@@ -1596,9 +1956,18 @@ export function MangaReader({
             if (zoom > 1 || (e.target as HTMLElement).closest("button")) return;
             const rect = e.currentTarget.getBoundingClientRect(),
               x = (e.clientX - rect.left) / rect.width;
-            if (prefs.mode === "paged" && (x < 0.25 || x > 0.75))
-              move((x < 0.25 ? 1 : -1) * (prefs.direction === "rtl" ? 1 : -1));
-            else {
+            if (
+              prefs.mode === "paged" &&
+              prefs.tapZones !== "off" &&
+              (x < 0.25 || x > 0.75)
+            ) {
+              const left = x < 0.25;
+              const forwardOnLeft =
+                prefs.tapZones === "reverse"
+                  ? prefs.direction !== "rtl"
+                  : prefs.direction === "rtl";
+              move(forwardOnLeft === left ? 1 : -1);
+            } else {
               setChrome((v) => !v);
               setCleanMode(false);
             }
@@ -1614,9 +1983,21 @@ export function MangaReader({
             };
           }}
           onTouchEnd={(e) => {
-            if (!touch.current || prefs.mode !== "paged" || zoom > 1) return;
+            if (!touch.current || zoom > 1) return;
             const dx = e.changedTouches[0].clientX - touch.current.x,
               dy = e.changedTouches[0].clientY - touch.current.y;
+            if (prefs.mode !== "paged") {
+              if (
+                dy < -80 &&
+                end &&
+                canContinue &&
+                window.scrollY + innerHeight >=
+                  document.documentElement.scrollHeight - 24
+              )
+                navigateChapter(nextChapter);
+              touch.current = null;
+              return;
+            }
             if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5)
               move((dx > 0 ? 1 : -1) * (prefs.direction === "rtl" ? 1 : -1));
             touch.current = null;
@@ -1673,9 +2054,7 @@ export function MangaReader({
             <button
               className="button primary"
               disabled={!app.online && !nextSaved}
-              onClick={() =>
-                app.navigate(chapterPath(source, id, nextChapter.id))
-              }
+              onClick={() => navigateChapter(nextChapter)}
             >
               Continue to chapter {nextChapter.number}
             </button>
@@ -1711,9 +2090,7 @@ export function MangaReader({
         {previousChapter && (
           <button
             className="button previous-chapter"
-            onClick={() =>
-              app.navigate(chapterPath(source, id, previousChapter.id))
-            }
+            onClick={() => navigateChapter(previousChapter)}
           >
             Previous chapter
           </button>
@@ -1731,7 +2108,7 @@ export function MangaReader({
               <ChevronLeft size={22} />
             )}
           </button>
-          <label className="reader-page-slider">
+                    <label className="reader-page-slider">
             <span>
               Page {page + 1}
               {step === 2 && page + 1 < pages.length
@@ -1739,13 +2116,19 @@ export function MangaReader({
                 : ""}{" "}
               <small>/ {pages.length || "…"}</small>
             </span>
+            {scrubPreview !== null && urls[scrubPreview] && (
+              <span className="reader-scrub-preview" aria-hidden="true">
+                <img src={urls[scrubPreview]} alt="" decoding="async" />
+                <b>Page {scrubPreview + 1}</b>
+              </span>
+            )}
             <input
               aria-label="Go to manga page"
               type="range"
               min="1"
-              step={step}
-              max={pageAnchor(pages.length - 1, pages.length, step) + 1}
-              value={Math.min(page + 1, pages.length || 1)}
+              step={spreads ? 1 : step}
+              max={sliderMax}
+              value={sliderValue}
               style={
                 {
                   "--reader-progress":
@@ -1756,22 +2139,28 @@ export function MangaReader({
                 } as React.CSSProperties
               }
               disabled={loading || !pages.length}
+              onPointerDown={() => setScrubPreview(page)}
+              onPointerUp={() => setScrubPreview(null)}
+              onPointerCancel={() => setScrubPreview(null)}
               onChange={(e) => {
-                const n = pageAnchor(
-                  Number(e.target.value) - 1,
-                  pages.length,
-                  step,
-                );
+                const value = Number(e.target.value);
+                const n = spreads
+                  ? spreads[
+                      Math.max(0, Math.min(spreads.length - 1, value - 1))
+                    ][0]
+                  : pageAnchor(value - 1, pages.length, step);
+                setScrubPreview(n);
                 pageRef.current = n;
                 setPage(n);
                 if (prefs.mode !== "paged") scrollPage(n);
               }}
+              onBlur={() => setScrubPreview(null)}
             />
           </label>
           <button
             className="icon-button"
             aria-label="Next page"
-            disabled={loading || !pages.length || end}
+            disabled={loading || !pages.length || (end && !canContinue)}
             onClick={() => move(1)}
           >
             {prefs.direction === "rtl" ? (
@@ -1791,9 +2180,7 @@ export function MangaReader({
                 ? "Download this chapter while online to read it offline."
                 : undefined
             }
-            onClick={() =>
-              app.navigate(chapterPath(source, id, nextChapter.id))
-            }
+            onClick={() => navigateChapter(nextChapter)}
           >
             <span>Next chapter</span>
             {prefs.direction === "rtl" ? (
@@ -1804,6 +2191,49 @@ export function MangaReader({
           </button>
         )}
       </footer>
+      {shortcutsOpen && (
+        <div
+          className="reader-shortcuts-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Reader keyboard shortcuts"
+          onClick={() => setShortcutsOpen(false)}
+        >
+          <div
+            className="reader-shortcuts-card"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header>
+              <h2>Keyboard shortcuts</h2>
+              <button
+                className="icon-button"
+                aria-label="Close keyboard shortcuts"
+                onClick={() => setShortcutsOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </header>
+            <dl>
+              <dt>← / → / Space / PageUp / PageDown</dt>
+              <dd>Turn pages or scroll</dd>
+              <dt>F</dt>
+              <dd>Fullscreen / immersive mode</dd>
+              <dt>S</dt>
+              <dd>Toggle double-page spreads</dd>
+              <dt>M</dt>
+              <dd>Cycle paged / vertical / webtoon</dd>
+              <dt>N / P</dt>
+              <dd>Next / previous chapter</dd>
+              <dt>B</dt>
+              <dd>Switch ink / paper background</dd>
+              <dt>Ctrl + wheel / pinch / double-tap</dt>
+              <dd>Zoom around pointer</dd>
+              <dt>?</dt>
+              <dd>Toggle this shortcut sheet</dd>
+            </dl>
+          </div>
+        </div>
+      )}
       {!chrome && (
         <button
           className={
