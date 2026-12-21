@@ -219,6 +219,18 @@ export const pageProxy = (
   if (endpoint) params.set("endpoint", endpoint);
   return apiOrigin() + "/api/manga/image?" + params;
 };
+export async function mangaImageHash(
+  url: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const data = await api<{ sha256?: string }>(
+    "/image-hash?url=" + encodeURIComponent(url),
+    { signal },
+  );
+  if (!/^[a-f0-9]{64}$/i.test(data?.sha256 || ""))
+    throw new Error("The source did not return a page fingerprint.");
+  return data.sha256!.toLowerCase();
+}
 export interface MangaImageMeta {
   width: number;
   height: number;

@@ -1,0 +1,49 @@
+# Ultimate Reader Optimization Checklist
+
+Status tracker for the A→D optimization waves. Each wave is verified with
+typecheck, unit tests, production build, targeted Playwright reader checks and a
+commit/push.
+
+## Wave A — Pure speed, zero flash, huge-page safety
+
+- [x] **Zero-download fingerprint hash**: `/api/image-hash` computes SHA-256 while
+  raw page bytes are already in memory/cache; reader anchors use it without a
+  second upstream download. (`server/manga.mjs`, `providers/manga.ts`)
+- [x] **Zero-flash paged turns**: double-buffered `PagedSpread` keeps the
+  previous spread visible until all incoming pages have settled; bounded decoded
+  frame pool keeps 4 recent prefetched images alive.
+- [x] **Ultra-tall webtoon safety**: persisted ratio validation accepts strips down
+  to `0.01`; server skips AVIF above the 8192 px mobile GPU limit and encodes
+  WebP instead, with `sharp` sequential read + pixel limit.
+- [x] **Scroll anchor compensation**: vertical/webtoon layout changes capture the
+  current page offset and restore it in `useLayoutEffect`/next frame; CSS enables
+  native `overflow-anchor`.
+
+## Wave B — Reading craft & layout intelligence
+
+- [ ] Smart spreads: landscape pages render solo; optional cover-page offset.
+- [ ] Seamless chapter transitions: paged auto-advance and vertical/webtoon
+  edge continuation.
+- [ ] Focal-point pinch/double-tap zoom, bounded momentum pan, Ctrl+wheel zoom.
+- [ ] Tap-zone presets, scrubbable page bar, auto-scroll, night/contrast/trim
+  filters, expanded keyboard map.
+
+## Wave C — Network, image pipeline & offline mastery
+
+- [ ] Smart sharp output: never bloat vs raw, content-aware quality for line-art.
+- [ ] ETag/304 conditional image cache + bounded service-worker page image cache.
+- [ ] Fast-scrub request protection and transform cancellation/deprioritization.
+
+## Wave D — PDF, EPUB, CBZ parity & permanent gates
+
+- [ ] PDF: offscreen page pre-render cache, deferred text extraction, fit modes,
+  continuous scroll, text layer/search.
+- [ ] EPUB: live CSS variable theme/font updates, idle next-chapter prep,
+  optional paginated columns mode, in-book search/footnote popovers.
+- [ ] Local CBZ uses the virtualized manga engine with lazy object-URL eviction.
+- [ ] Permanent performance/soak release gates and updated benchmarks.
+
+## Verification log
+
+- Wave A: `npm run typecheck`, `npm test`, `npm run build`; targeted Playwright
+  reader suites (6 passed, desktop).

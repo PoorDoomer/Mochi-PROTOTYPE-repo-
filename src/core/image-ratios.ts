@@ -3,7 +3,7 @@
 // original (never signed-in) source page URLs.
 const RATIO_KEY = "mochi.image-ratios.v1";
 const RATIO_LIMIT = 1200;
-const RATIO_MIN = 0.05;
+const RATIO_MIN = 0.01;
 const RATIO_MAX = 20;
 
 export interface StoredImageRatio {

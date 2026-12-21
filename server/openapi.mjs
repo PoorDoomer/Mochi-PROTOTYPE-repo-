@@ -295,6 +295,33 @@ export const openapi = {
         },
       },
     },
+    "/api/image-hash": {
+      get: {
+        summary: "Return the SHA-256 of the original source page bytes",
+        parameters: [
+          {
+            name: "url",
+            in: "query",
+            required: true,
+            schema: { type: "string", format: "uri" },
+          },
+        ],
+        responses: {
+          200: {
+            description: "Original page SHA-256",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: { sha256: { type: "string" } },
+                },
+              },
+            },
+          },
+          400: response("Unavailable page or rejected source host"),
+        },
+      },
+    },
     "/api/image-meta": {
       get: {
         summary:

@@ -1818,3 +1818,28 @@
 [data-motion="reduced"] .immersive-reader .reader-progress span {
   transition: none;
 }
+
+/* Paged double-buffer stage and layout anchoring */
+.paged-stage {
+  position: relative;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+.paged-stage .manga-spread {
+  width: 100%;
+}
+.paged-stage .paged-incoming {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.manga-canvas {
+  overflow-anchor: auto;
+}
+.manga-page,
+.manga-spacer {
+  overflow-anchor: auto;
+}

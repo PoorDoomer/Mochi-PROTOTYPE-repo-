@@ -1,4 +1,12 @@
-import { memo, useCallback, useEffect, useRef, useState, useMemo } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useMemo,
+} from "react";
 import {
   ArrowLeft,
   ChevronLeft,
@@ -28,6 +36,7 @@ import {
   mangaPath,
   chapterPath,
   pageProxy,
+  mangaImageHash,
   mangaImageMetaBatch,
   chapterKey,
   cachedJson,
@@ -106,6 +115,7 @@ const PageImage = memo(function PageImage({
   priority,
   aspect,
   onRatio,
+  onSettled,
 }: {
   url: string;
   index: number;
@@ -113,6 +123,7 @@ const PageImage = memo(function PageImage({
   priority?: boolean;
   aspect?: number;
   onRatio?: (index: number, ratio: number) => void;
+  onSettled?: (index: number) => void;
 }) {
   // Callers key this state by resource URL. A passive reset could overwrite
   // a cached image's load event; retries reset before replacing the image.
@@ -156,8 +167,12 @@ const PageImage = memo(function PageImage({
               if (image.naturalWidth > 0 && typeof image.decode === "function")
                 void image.decode().catch(() => {});
               setState(image.naturalWidth > 0 ? "ready" : "error");
+              onSettled?.(index);
             }}
-            onError={() => setState("error")}
+            onError={() => {
+              setState("error");
+              onSettled?.(index);
+            }}
           />
           {state === "loading" && (
             <div className="page-placeholder" role="status">
@@ -208,6 +223,97 @@ const PageSpacer = memo(function PageSpacer({
   );
 });
 
+// Double-buffered paged stage: the previous spread stays visible until every
+// incoming page has loaded/decoded, so page turns never flash a skeleton.
+function PagedSpread({
+  chapter,
+  page,
+  step,
+  urls,
+  direction,
+  ratioFor,
+  onRatio,
+}: {
+  chapter: string;
+  page: number;
+  step: number;
+  urls: string[];
+  direction: "rtl" | "ltr";
+  ratioFor: (index: number) => number | undefined;
+  onRatio: (index: number, ratio: number) => void;
+}) {
+  const [shown, setShown] = useState({ page, step });
+  const incomingKey = page + ":" + step;
+  const [settled, setSettled] = useState({ key: "", indexes: [] as number[] });
+  const incoming = shown.page !== page || shown.step !== step;
+  const indexesFor = useCallback(
+    (start: number, count: number) => {
+      const indexes: number[] = [];
+      for (let offset = 0; offset < count; offset++) {
+        const index = start + offset;
+        if (urls[index]) indexes.push(index);
+      }
+      return indexes;
+    },
+    [urls],
+  );
+  const incomingIndexes = useMemo(
+    () => indexesFor(page, step),
+    [indexesFor, page, step],
+  );
+  const settledIndexes =
+    settled.key === incomingKey ? settled.indexes : [];
+  useEffect(() => {
+    if (!incoming || incomingIndexes.length === 0) return;
+    if (incomingIndexes.every((index) => settledIndexes.includes(index)))
+      setShown({ page, step });
+  }, [incoming, incomingIndexes, settledIndexes, page, step]);
+  const onSettled = useCallback(
+    (index: number) => {
+      setSettled((previous) => {
+        const indexes =
+          previous.key === incomingKey ? previous.indexes : [];
+        if (indexes.includes(index)) return previous;
+        return { key: incomingKey, indexes: [...indexes, index] };
+      });
+    },
+    [incomingKey],
+  );
+  const layer = (start: number, count: number, hidden: boolean) => {
+    const indexes = indexesFor(start, count);
+    return (
+      <div
+        key={start + ":" + count}
+        className={
+          "manga-spread " +
+          (direction === "rtl" ? "rtl " : "") +
+          (hidden ? "paged-incoming" : "")
+        }
+        aria-hidden={hidden || undefined}
+      >
+        {indexes.map((index, position) => (
+          <PageImage
+            key={chapter + ":" + index + ":" + urls[index]}
+            url={urls[index]}
+            index={index}
+            active
+            priority={!hidden && position === 0}
+            aspect={ratioFor(index)}
+            onRatio={onRatio}
+            onSettled={hidden ? onSettled : undefined}
+          />
+        ))}
+      </div>
+    );
+  };
+  return (
+    <div className="paged-stage">
+      {incoming && layer(shown.page, shown.step, false)}
+      {layer(page, step, incoming)}
+    </div>
+  );
+}
+
 export function MangaReader({
   source,
   id,
@@ -233,7 +339,7 @@ export function MangaReader({
     [saved, setSaved] = useState(false),
     [downloaded, setDownloaded] = useState(0),
     [downloading, setDownloading] = useState(false),
-    [, setRatioVersion] = useState(0),
+    [ratioVersion, setRatioVersion] = useState(0),
     [signals, setSignals] = useState(detectReaderSignals);
   const automaticLayout = useRef(prefs.autoLayout);
   automaticLayout.current = prefs.autoLayout;
@@ -253,7 +359,13 @@ export function MangaReader({
   const scrollDirection = useRef<1 | -1>(1);
   const lastScrollY = useRef(0);
   const prefetchedImages = useRef(new Set<string>());
+  const prefetchedFrames = useRef(new Map<string, HTMLImageElement>());
   const prefetchedChapters = useRef(new Set<string>());
+  const scrollAnchor = useRef<{
+    index: number;
+    top: number;
+    scrollY: number;
+  } | null>(null);
   const adaptive = useMemo(
     () =>
       readerAdaptiveProfile(signals, {
@@ -280,9 +392,11 @@ export function MangaReader({
     );
   }, [pages, blobUrls, source, imageWidth]);
   const measuredRatio = useCallback((index: number, ratio: number) => {
+    captureScrollAnchor();
     ratioCache.current.set(index, ratio);
     const raw = pagesRef.current[index]?.url;
     if (raw && !raw.startsWith("blob:")) rememberImageRatio(raw, ratio);
+    requestAnimationFrame(() => restoreScrollAnchor());
   }, []);
   const ratioFor = (index: number) => {
     const measured = ratioCache.current.get(index);
@@ -356,6 +470,37 @@ export function MangaReader({
     reader = useRef<HTMLElement>(null);
   if (pages.length) pageRef.current = page;
   mediaRef.current = media;
+  function captureScrollAnchor() {
+    if (!resume.current || jumpTarget.current !== null) return;
+    const index = pageRef.current;
+    const target = reader.current?.querySelector<HTMLElement>(
+      '.manga-page[data-page="' +
+        index +
+        '"], .manga-spacer[data-page="' +
+        index +
+        '"]',
+    );
+    if (!target) return;
+    const rect = target.getBoundingClientRect();
+    if (rect.bottom < 0 || rect.top > innerHeight) return;
+    scrollAnchor.current = { index, top: rect.top, scrollY: window.scrollY };
+  }
+  function restoreScrollAnchor() {
+    const snapshot = scrollAnchor.current;
+    scrollAnchor.current = null;
+    if (!snapshot || !resume.current || jumpTarget.current !== null) return;
+    const target = reader.current?.querySelector<HTMLElement>(
+      '.manga-page[data-page="' +
+        snapshot.index +
+        '"], .manga-spacer[data-page="' +
+        snapshot.index +
+        '"]',
+    );
+    if (!target) return;
+    const delta = target.getBoundingClientRect().top - snapshot.top;
+    if (Math.abs(delta) > 0.5 && Math.abs(delta) < innerHeight * 2)
+      window.scrollBy(0, delta);
+  }
   useEffect(() => {
     try {
       localStorage.setItem("mochi.manga.reader", JSON.stringify(prefs));
@@ -503,6 +648,7 @@ export function MangaReader({
           const results = await mangaImageMetaBatch(urls, controller.signal);
           if (stopped || controller.signal.aborted) return;
           let updated = false;
+          let anchorCaptured = false;
           results.forEach((meta, offset) => {
             const index = batch[offset];
             const p = pages[index];
@@ -513,6 +659,10 @@ export function MangaReader({
               meta.width! > 0 &&
               meta.height! > 0
             ) {
+              if (!anchorCaptured) {
+                captureScrollAnchor();
+                anchorCaptured = true;
+              }
               rememberImageDimensions(p.url, meta.width!, meta.height!);
               ratioCache.current.set(index, meta.width! / meta.height!);
               updated = true;
@@ -592,6 +742,9 @@ export function MangaReader({
   useEffect(() => {
     metaCollect.current?.();
   }, [page]);
+  useLayoutEffect(() => {
+    restoreScrollAnchor();
+  }, [ratioVersion]);
   const openedChapter = useRef("");
   // Record once after a playable chapter loads, including a direct link.
   useEffect(() => {
@@ -633,7 +786,7 @@ export function MangaReader({
       ? urls[page]
       : pageProxy(pageRaw, source);
   useEffect(() => {
-    if (!media || !pageUrl) return;
+    if (!media || (!pageUrl && !pageRaw)) return;
     let cancelled = false;
     const targetPage = page;
     const abort = new AbortController();
@@ -650,13 +803,20 @@ export function MangaReader({
       idleId = undefined;
       timer = undefined;
       if (cancelled) return;
-      void fingerprintUrl(pageUrl, abort.signal).then((fingerprint) => {
-        if (cancelled || !fingerprint) return;
+      const fingerprint = pageRaw && !pageRaw.startsWith("blob:") && source !== "mochi"
+        ? mangaImageHash(pageRaw, abort.signal).catch(() =>
+            pageUrl ? fingerprintUrl(pageUrl, abort.signal) : undefined,
+          )
+        : pageUrl
+          ? fingerprintUrl(pageUrl, abort.signal)
+          : Promise.resolve(undefined);
+      void fingerprint.then((hash) => {
+        if (cancelled || !hash) return;
         const ref = saveAnchor(
           createComicAnchor({
             mediaId: media.id,
             page: targetPage,
-            fingerprint,
+            fingerprint: hash,
           }),
         );
         app.update(media.id, (latest) =>
@@ -673,7 +833,7 @@ export function MangaReader({
       if (idleId !== undefined) idle.cancelIdleCallback?.(idleId);
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [pageUrl, media?.id]);
+  }, [pageUrl, pageRaw, media?.id, source]);
   useEffect(() => {
     if (prefs.mode === "paged" || loading || !reader.current) return;
     // One observer owns the reading anchor. Independent page callbacks can
@@ -731,6 +891,7 @@ export function MangaReader({
         if (Math.abs(y - lastScrollY.current) > 2) {
           scrollDirection.current = y > lastScrollY.current ? 1 : -1;
           lastScrollY.current = y;
+          scrollAnchor.current = null;
         }
         if (!resume.current) return;
         const element = document
@@ -832,6 +993,14 @@ export function MangaReader({
     // The immediate next page should win bandwidth over distant look-ahead.
     image.fetchPriority = urgent ? "high" : "low";
     image.src = url;
+    const frames = prefetchedFrames.current;
+    frames.delete(url);
+    frames.set(url, image);
+    while (frames.size > 4) {
+      const oldest = frames.keys().next().value;
+      if (oldest === undefined) break;
+      frames.delete(oldest);
+    }
     if (typeof image.decode === "function")
       void image.decode().catch(() => {});
   }, []);
@@ -1459,31 +1628,15 @@ export function MangaReader({
               onZoom={setZoom}
               controls={chrome}
             >
-              <div
-                className={
-                  "manga-spread " + (prefs.direction === "rtl" ? "rtl" : "")
-                }
-              >
-                <PageImage
-                  key={chapter + ":" + page + ":" + urls[page]}
-                  url={urls[page]}
-                  index={page}
-                  active
-                  priority
-                  aspect={ratioFor(page)}
-                  onRatio={measuredRatio}
-                />
-                {prefs.spread && wide && urls[page + 1] && (
-                  <PageImage
-                    key={chapter + ":" + (page + 1) + ":" + urls[page + 1]}
-                    url={urls[page + 1]}
-                    index={page + 1}
-                    active
-                    aspect={ratioFor(page + 1)}
-                    onRatio={measuredRatio}
-                  />
-                )}
-              </div>
+              <PagedSpread
+                chapter={chapter}
+                page={page}
+                step={step}
+                urls={urls}
+                direction={prefs.direction}
+                ratioFor={ratioFor}
+                onRatio={measuredRatio}
+              />
             </ZoomSurface>
           ) : (
             Array.from({ length: urls.length }, (_, i) => {

@@ -543,8 +543,12 @@ const MANGA_CACHE_TTL = {
 const imageCache = new Map();
 let imageCacheBytes = 0;
 const imageInFlight = new Map();
+const IMAGE_HASH_CACHE_LIMIT = 1024;
+const IMAGE_HASH_TTL = 30 * 60 * 1000;
 const imageMetaCache = new Map();
 const imageMetaInFlight = new Map();
+const imageHashCache = new Map();
+const imageHashInFlight = new Map();
 const transformCache = new Map();
 let transformCacheBytes = 0;
 const transformInFlight = new Map();
@@ -703,6 +707,20 @@ export function negotiateImageFormat(explicit, accept) {
   )
     return "webp";
   return "";
+}
+
+async function sha256Hex(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (value) =>
+    value.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+function rememberImageHash(key, sha256) {
+  imageHashCache.delete(key);
+  imageHashCache.set(key, { sha256, expires: Date.now() + IMAGE_HASH_TTL });
+  while (imageHashCache.size > IMAGE_HASH_CACHE_LIMIT)
+    imageHashCache.delete(imageHashCache.keys().next().value);
 }
 
 function rememberImageMeta(key, meta) {
@@ -896,6 +914,11 @@ function finishShared(shared) {
   if (!bytes) return;
   const dims = imageDimensions(bytes);
   if (dims) rememberImageMeta(key, { ...dims, type });
+  // Hash while the raw bytes are already in hand so deferred comic anchors
+  // never trigger a second upstream download of the page.
+  void sha256Hex(bytes)
+    .then((sha256) => rememberImageHash(key, sha256))
+    .catch(() => {});
   if (bytes.byteLength > IMAGE_CACHE_MAX_BYTES) return;
   const previous = imageCache.get(key);
   if (previous) {
@@ -1094,16 +1117,35 @@ function transformHeaders(variant, autoFormat) {
   });
 }
 
+/** AVIF decoders commonly fail or fall back above 8192 px on mobile GPUs. */
+export function imageTransformFormatForHeight(
+  requested,
+  outputHeight,
+  maxAvifHeight = 8192,
+) {
+  if (requested !== "avif") return requested;
+  return outputHeight > maxAvifHeight ? "webp" : "avif";
+}
+
 async function transformImage(key, value, width, format) {
   const raw = await ensureSharedDone(key, value);
   const dims = imageDimensions(raw.bytes);
   if (dims) rememberImageMeta(key, { ...dims, type: raw.type });
   if (!format) return { fallback: raw };
+  const outputHeight =
+    dims?.height && width && dims.width
+      ? Math.round(dims.height * Math.min(1, width / dims.width))
+      : dims?.height || 0;
+  const encodeFormat = imageTransformFormatForHeight(format, outputHeight);
   const sharp = await loadImageEncoder();
   if (!sharp) return { fallback: raw };
   try {
     const encoded = await transformLimiter.run(async () => {
-      let pipeline = sharp(raw.bytes, { failOn: "none" }).rotate();
+      let pipeline = sharp(raw.bytes, {
+        failOn: "none",
+        sequentialRead: true,
+        limitInputPixels: 180_000_000,
+      }).rotate();
       if (width)
         pipeline = pipeline.resize({
           width,
@@ -1112,12 +1154,12 @@ async function transformImage(key, value, width, format) {
         });
       // Low encoder effort keeps first-read latency low on large noisy pages;
       // the size difference against slow presets is small for reader widths.
-      return format === "avif"
+      return encodeFormat === "avif"
         ? pipeline
             .avif({ quality: 50, effort: 1 })
             .toBuffer({ resolveWithObject: true })
         : pipeline
-            .webp({ quality: 78, effort: 2 })
+            .webp({ quality: 80, effort: 2 })
             .toBuffer({ resolveWithObject: true });
     });
     const bytes = new Uint8Array(encoded.data);
@@ -1125,7 +1167,7 @@ async function transformImage(key, value, width, format) {
     return {
       variant: {
         bytes,
-        type: format === "avif" ? "image/avif" : "image/webp",
+        type: encodeFormat === "avif" ? "image/avif" : "image/webp",
         width: encoded.info.width || width || dims?.width || 0,
         height: encoded.info.height || dims?.height || 0,
       },
@@ -1387,12 +1429,48 @@ export async function cachedMangaResource(source, action, p = {}) {
   }
 }
 
+/** Return the SHA-256 of the original page bytes, reusing the raw image cache. */
+export async function cachedMangaImageHash(value) {
+  const key = mangaImageUrl(value);
+  const hit = imageHashCache.get(key);
+  if (hit) {
+    if (hit.expires > Date.now()) {
+      imageHashCache.delete(key);
+      imageHashCache.set(key, hit);
+      return { sha256: hit.sha256 };
+    }
+    imageHashCache.delete(key);
+  }
+  const cached = imageCache.get(key);
+  if (cached) {
+    const sha256 = await sha256Hex(cached.bytes);
+    rememberImageHash(key, sha256);
+    return { sha256 };
+  }
+  const pending = imageHashInFlight.get(key);
+  if (pending) return pending;
+  const task = (async () => {
+    const raw = await ensureSharedDone(key, value);
+    const sha256 = await sha256Hex(raw.bytes);
+    rememberImageHash(key, sha256);
+    return { sha256 };
+  })();
+  imageHashInFlight.set(key, task);
+  try {
+    return await task;
+  } finally {
+    if (imageHashInFlight.get(key) === task) imageHashInFlight.delete(key);
+  }
+}
+
 export function resetMangaCachesForTests() {
   imageCache.clear();
   imageCacheBytes = 0;
   imageInFlight.clear();
   imageMetaCache.clear();
   imageMetaInFlight.clear();
+  imageHashCache.clear();
+  imageHashInFlight.clear();
   transformCache.clear();
   transformCacheBytes = 0;
   transformInFlight.clear();

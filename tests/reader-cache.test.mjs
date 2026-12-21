@@ -6,12 +6,15 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
+import { createHash } from "node:crypto";
 import {
   cachedMangaImage,
+  cachedMangaImageHash,
   cachedMangaImageMeta,
   cachedMangaImageMetaBatch,
   cachedMangaResource,
   imageDimensions,
+  imageTransformFormatForHeight,
   resetMangaCachesForTests,
 } from "../server/manga.mjs";
 import {
@@ -336,6 +339,51 @@ test("transform concurrency limiter bounds active work and rejects queue overflo
   assert.equal(limiter.stats().active, 0);
   assert.equal(limiter.stats().queued, 0);
   assert.equal(limiter.stats().completed, 3);
+});
+
+test("page fingerprints reuse cached raw bytes without another upstream fetch", async () => {
+  resetMangaCachesForTests();
+  const original = globalThis.fetch;
+  const png = await readFile("tests/fixtures/page.png");
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return new Response(png, {
+      headers: {
+        "Content-Type": "image/png",
+        "Content-Length": String(png.length),
+      },
+    });
+  };
+  try {
+    const url = IMAGE_HOST + "hash-test.png";
+    const transformed = await cachedMangaImage(url, {
+      width: 800,
+      format: "webp",
+    });
+    await transformed.arrayBuffer();
+    const expected = createHash("sha256").update(png).digest("hex");
+    const first = await cachedMangaImageHash(url);
+    assert.equal(first.sha256, expected);
+    const second = await cachedMangaImageHash(url);
+    assert.equal(second.sha256, expected);
+    assert.equal(calls, 1);
+    assert.equal(
+      imageTransformFormatForHeight("avif", 8192),
+      "avif",
+    );
+    assert.equal(
+      imageTransformFormatForHeight("avif", 8193),
+      "webp",
+    );
+    assert.equal(
+      imageTransformFormatForHeight("webp", 16000),
+      "webp",
+    );
+  } finally {
+    globalThis.fetch = original;
+    resetMangaCachesForTests();
+  }
 });
 
 test("chapter metadata cache de-duplicates concurrent calls, normalizes keys and skips errors", async () => {

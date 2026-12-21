@@ -185,6 +185,10 @@ test("image ratio persistence strips invalid entries and bounds storage", () => 
     });
     rememberImageDimensions("cached-page", 800, 1200);
     assert.equal(cachedImageRatio("cached-page").ratio.toFixed(3), "0.667");
+    rememberImageDimensions("tall-strip", 900, 16000);
+    assert.equal(cachedImageRatio("tall-strip").ratio, 0.05625);
+    rememberImageDimensions("ultra-tall-strip", 720, 32000);
+    assert.equal(cachedImageRatio("ultra-tall-strip").ratio, 0.0225);
     rememberImageRatio("broken", Number.NaN);
     assert.equal(cachedImageRatio("broken"), undefined);
     flushImageRatios();

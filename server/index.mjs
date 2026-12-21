@@ -25,6 +25,7 @@ import {
   cachedMangaImage,
   cachedMangaImageMeta,
   cachedMangaImageMetaBatch,
+  cachedMangaImageHash,
   IMAGE_META_BATCH_LIMIT,
 } from "./manga.mjs";
 import { customMangaApi, customMangaImage } from "./manga-addons.mjs";
@@ -59,6 +60,7 @@ const publicRoutes = new Set([
   "/api/manga",
   "/api/manga/image",
   "/api/image-meta",
+  "/api/image-hash",
 ]);
 // A Capacitor origin identifies the transport, never a signed-in account.
 // Only guest resources belong here. Pairing has a separate bearer-token policy.
@@ -168,6 +170,8 @@ async function api(request, env) {
     }
     return json(await cachedMangaImageMeta(urls[0] || ""));
   }
+  if (path === "/api/image-hash" && request.method === "GET")
+    return json(await cachedMangaImageHash(u.searchParams.get("url")));
   if (request.method !== "GET") {
     const origin = request.headers.get("origin");
     if (
