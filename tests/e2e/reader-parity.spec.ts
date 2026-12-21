@@ -50,6 +50,22 @@ test("PDF reader offers fit modes, deferred text layer, continuous scroll and se
     .poll(async () => (await layer.textContent()) || "")
     .toContain("little");
   await expect(page.locator(".pdf-text-layer span").first()).toBeVisible();
+  await page.getByRole("button", { name: "Crop PDF margins" }).click();
+  await expect(page.getByRole("button", { name: "Crop PDF margins" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.locator("[data-pdf-page]").first()).toHaveAttribute(
+    "data-cropped",
+    "1",
+  );
+  await page.getByRole("button", { name: "PDF night mode" }).click();
+  await expect(page.locator("[data-pdf-page]").first()).toHaveAttribute(
+    "data-night",
+    "1",
+  );
+  await page.getByRole("button", { name: "Crop PDF margins" }).click();
+  await page.getByRole("button", { name: "PDF night mode" }).click();
 
   await page.getByLabel("PDF fit", { exact: true }).selectOption("width");
   await page.getByLabel("PDF fit", { exact: true }).selectOption("actual");
@@ -190,6 +206,81 @@ test("EPUB reader updates CSS variables live, preps next chapter, searches, show
         ),
     )
     .toBeGreaterThan(0);
+});
+
+test("EPUB fixed-layout pages and vertical CJK chapters keep their reading model", async ({
+  page,
+}) => {
+  const zip = zipSync({
+    mimetype: strToU8("application/epub+zip"),
+    "META-INF/container.xml": strToU8(
+      '<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>',
+    ),
+    "OEBPS/content.opf": strToU8(
+      '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">fxl-vertical</dc:identifier><dc:title>FXL and vertical</dc:title><dc:language>en</dc:language></metadata><manifest><item id="fixed" href="fixed.xhtml" media-type="application/xhtml+xml"/><item id="jp" href="jp.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="fixed"/><itemref idref="jp"/></spine></package>',
+    ),
+    "OEBPS/fixed.xhtml": strToU8(
+      '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Fixed page</title><meta name="viewport" content="width=600,height=800"/></head><body><h1>Fixed canvas page</h1><p>This page has a fixed viewport.</p></body></html>',
+    ),
+    "OEBPS/jp.xhtml": strToU8(
+      '<html xmlns="http://www.w3.org/1999/xhtml" lang="ja"><head><title>縦書き</title></head><body><h1>縦書きの章</h1><p>こんにちは<ruby>世界<rt>せかい</rt></ruby>を読む。</p></body></html>',
+    ),
+  });
+  await page.goto("/library");
+  await page.getByLabel("Import media files").setInputFiles({
+    name: "fxl-vertical.epub",
+    mimeType: "application/epub+zip",
+    buffer: Buffer.from(zip),
+  });
+  await expect(page.getByRole("status")).toContainText("Ready for offline");
+  await page
+    .getByRole("button", { name: "Read now fxl-vertical", exact: true })
+    .click();
+  const iframe = page.locator(".epub-reader iframe");
+  const frame = page.frameLocator(".epub-reader iframe");
+  await expect(frame.getByRole("heading", { name: "Fixed canvas page" })).toBeVisible();
+  await expect(iframe.contentFrame().locator("html")).toHaveClass(/epub-fixed/);
+  await expect(iframe.contentFrame().locator("html")).toHaveCSS("width", "600px");
+  await page.getByLabel("Choose book chapter").selectOption("1");
+  await expect(frame.getByRole("heading", { name: "縦書きの章" })).toBeVisible();
+  await expect(iframe.contentFrame().locator("html")).toHaveClass(/epub-vertical/);
+  await expect(iframe.contentFrame().locator("body")).toHaveCSS(
+    "writing-mode",
+    "vertical-rl",
+  );
+  await expect(frame.locator("ruby rt")).toHaveText("せかい");
+});
+
+test("PDF citation portals preview the referenced page without leaving the current page", async ({
+  page,
+}) => {
+  const pdf = (await readFile("tests/fixtures/little.pdf")).toString("latin1");
+  const cited = pdf
+    .replace("(A little research paper)", "(See [1] in this paper )")
+    .replace("(Another paper page)", "([1] A cited paper!)");
+  await page.goto("/library");
+  await page.getByLabel("Import media files").setInputFiles({
+    name: "cited-paper.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(cited, "latin1"),
+  });
+  await expect(page.getByRole("status")).toContainText("Ready for offline");
+  await page
+    .getByRole("button", { name: "Read now cited-paper", exact: true })
+    .click();
+  await expect(page.getByLabel("PDF page", { exact: true })).toBeVisible();
+  const refButton = page.getByRole("button", {
+    name: "Open reference [1]",
+  });
+  await expect(refButton).toBeVisible();
+  await refButton.click();
+  const portal = page.getByRole("dialog", { name: "Reference portal [1]" });
+  await expect(portal).toBeVisible();
+  await expect(portal).toContainText("page 2");
+  await expect(portal.locator("canvas")).toBeVisible();
+  await expect(page.getByLabel("PDF page", { exact: true })).toHaveValue("1");
+  await page.getByRole("button", { name: "Close reference portal" }).click();
+  await expect(portal).toHaveCount(0);
 });
 
 test("OPFS primary offline store deduplicates identical imports by content digest", async ({

@@ -1,6 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Minus, Plus, Search } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Minus, Plus, Search, X } from "lucide-react";
 import { useApp } from "../core/Store";
+import { analyzePageLuma, rgbaToLuma, type PageAnalysis } from "../core/reader/panel-detection";
+import {
+  extractPdfReferences,
+  findPdfReferenceTarget,
+  type PdfReference,
+} from "../core/reader/pdf-references";
+import { drawPageToCanvas } from "../core/reader/shader-pipeline";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import {
   pdfFitScale,
@@ -23,8 +30,32 @@ type PdfTextContent = Awaited<
   ReturnType<import("pdfjs-dist").PDFPageProxy["getTextContent"]>
 >;
 type PdfLib = typeof import("pdfjs-dist");
-type RenderEntry = { canvas: HTMLCanvasElement; width: number; height: number };
+type RenderEntry = {
+  canvas: HTMLCanvasElement;
+  width: number;
+  height: number;
+  analysis?: PageAnalysis;
+};
 type RenderHandle = { promise: Promise<RenderEntry>; cancel: () => void };
+type PdfOutlineNode = {
+  title: string;
+  dest?: unknown;
+  items?: PdfOutlineNode[];
+};
+
+function flattenOutline(
+  nodes: PdfOutlineNode[],
+  depth = 0,
+  out: { title: string; dest?: unknown; depth: number }[] = [],
+) {
+  for (const node of nodes || []) {
+    if (!node || typeof node.title !== "string") continue;
+    out.push({ title: node.title, dest: node.dest, depth });
+    if (Array.isArray(node.items) && depth < 3)
+      flattenOutline(node.items, depth + 1, out);
+  }
+  return out;
+}
 
 const DEFAULT_DIMS = { width: 612, height: 792 };
 const RENDER_CACHE_LIMIT = 8;
@@ -45,8 +76,11 @@ function PdfCanvasPage({
   render,
   content,
   searchTerm,
+  crop = false,
+  night = false,
   onReady,
   onError,
+  onInternalLink,
 }: {
   doc: PdfDocument;
   pdfjs: PdfLib | null;
@@ -61,12 +95,28 @@ function PdfCanvasPage({
   ) => RenderHandle;
   content: (doc: PdfDocument, pageIndex: number) => Promise<PdfTextContent>;
   searchTerm: string;
+  crop?: boolean;
+  night?: boolean;
   onReady: (pageIndex: number) => void;
   onError: (message: string) => void;
+  onInternalLink?: (dest: unknown) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
+  const [croppedPage, setCroppedPage] = useState(false);
+  const [links, setLinks] = useState<
+    {
+      id: string;
+      left: number;
+      top: number;
+      width: number;
+      height: number;
+      url?: string;
+      dest?: unknown;
+      title: string;
+    }[]
+  >([]);
 
   useEffect(() => {
     let active = true;
@@ -76,13 +126,63 @@ function PdfCanvasPage({
       .then((entry) => {
         if (!active || !canvasRef.current) return;
         const target = canvasRef.current;
-        target.width = entry.width;
-        target.height = entry.height;
-        target.style.width = entry.canvas.width / density + "px";
-        target.style.height = entry.canvas.height / density + "px";
-        const context = target.getContext("2d");
-        context?.clearRect(0, 0, target.width, target.height);
-        context?.drawImage(entry.canvas, 0, 0);
+        const bounds =
+          crop && entry.analysis?.cropped
+            ? entry.analysis.contentBounds
+            : { x: 0, y: 0, width: 1, height: 1 };
+        setCroppedPage(bounds.width < 0.999 || bounds.height < 0.999);
+        if (night) {
+          target.width = Math.max(
+            1,
+            Math.floor(entry.width * bounds.width),
+          );
+          target.height = Math.max(
+            1,
+            Math.floor(entry.height * bounds.height),
+          );
+          target.style.width = target.width / density + "px";
+          target.style.height = target.height / density + "px";
+          if (bounds.width < 0.999 || bounds.height < 0.999) {
+            const source = document.createElement("canvas");
+            source.width = target.width;
+            source.height = target.height;
+            const sourceContext = source.getContext("2d");
+            sourceContext?.drawImage(
+              entry.canvas,
+              bounds.x * entry.width,
+              bounds.y * entry.height,
+              bounds.width * entry.width,
+              bounds.height * entry.height,
+              0,
+              0,
+              target.width,
+              target.height,
+            );
+            drawPageToCanvas(target, source, "invert", 1, true);
+          } else {
+            drawPageToCanvas(target, entry.canvas, "invert", 1, true);
+          }
+        } else {
+          const dstWidth = Math.max(1, Math.floor(entry.width * bounds.width));
+          const dstHeight = Math.max(1, Math.floor(entry.height * bounds.height));
+          target.width = dstWidth;
+          target.height = dstHeight;
+          target.style.width = dstWidth / density + "px";
+          target.style.height = dstHeight / density + "px";
+          const context = target.getContext("2d");
+          context?.clearRect(0, 0, target.width, target.height);
+          context?.drawImage(
+            entry.canvas,
+            bounds.x * entry.width,
+            bounds.y * entry.height,
+            bounds.width * entry.width,
+            bounds.height * entry.height,
+            0,
+            0,
+            target.width,
+            target.height,
+          );
+        }
         setReady(true);
         onReady(pageIndex);
       })
@@ -99,11 +199,74 @@ function PdfCanvasPage({
       active = false;
       handle.cancel();
     };
-  }, [doc, pageIndex, scale, density, render, onReady, onError]);
+  }, [doc, pageIndex, scale, density, render, onReady, onError, crop, night]);
+
+  // Clickable PDF link annotations (internal destinations + external URLs).
+  useEffect(() => {
+    if (!ready || crop || night) {
+      setLinks([]);
+      return;
+    }
+    let active = true;
+    void doc
+      .getPage(pageIndex + 1)
+      .then(async (page) => {
+        const viewport = page.getViewport({ scale });
+        const annotations = await page.getAnnotations();
+        if (!active) return;
+        const next: typeof links = [];
+        for (let index = 0; index < annotations.length; index++) {
+          const annotation = annotations[index] as {
+            subtype?: string;
+            url?: string;
+            unsafeUrl?: string;
+            dest?: unknown;
+            rect?: number[];
+            title?: string;
+          };
+          if (annotation.subtype !== "Link" || !annotation.rect) continue;
+          const url = annotation.url || annotation.unsafeUrl;
+          if (!url && annotation.dest === undefined) continue;
+          const [rx1, ry1, rx2, ry2] = annotation.rect as [
+            number,
+            number,
+            number,
+            number,
+          ];
+          const p1 = viewport.convertToViewportPoint(rx1, ry1) as number[];
+          const p2 = viewport.convertToViewportPoint(rx2, ry2) as number[];
+          const left = Math.max(0, Math.min(p1[0], p2[0]));
+          const top = Math.max(0, Math.min(p1[1], p2[1]));
+          const width = Math.abs(p2[0] - p1[0]);
+          const height = Math.abs(p2[1] - p1[1]);
+          if (width <= 0 || height <= 0) continue;
+          next.push({
+            id: "link-" + index,
+            left: left / Math.max(1, viewport.width),
+            top: top / Math.max(1, viewport.height),
+            width: width / Math.max(1, viewport.width),
+            height: height / Math.max(1, viewport.height),
+            ...(url ? { url } : {}),
+            ...(annotation.dest !== undefined ? { dest: annotation.dest } : {}),
+            title: annotation.title || url || "PDF link",
+          });
+        }
+        setLinks(next);
+      })
+      .catch(() => {
+        if (active) setLinks([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [ready, doc, pageIndex, scale, crop, night]);
 
   // Selectable text layer, deferred until the page bitmap is on screen.
   useEffect(() => {
-    if (!ready || !pdfjs || !textRef.current) return;
+    if (!ready || !pdfjs || !textRef.current || croppedPage) {
+      textRef.current?.replaceChildren();
+      return;
+    }
     let active = true;
     const container = textRef.current;
     void (async () => {
@@ -154,21 +317,130 @@ function PdfCanvasPage({
       active = false;
       container.replaceChildren();
     };
-  }, [ready, pdfjs, doc, pageIndex, scale, content, searchTerm]);
+  }, [ready, pdfjs, doc, pageIndex, scale, content, searchTerm, croppedPage]);
 
   return (
     <div
       className={"pdf-page-slot" + (ready ? " is-ready" : "")}
       data-pdf-page={pageIndex}
+      data-cropped={croppedPage ? "1" : "0"}
+      data-night={night ? "1" : "0"}
     >
       <canvas ref={canvasRef} aria-label={"PDF page " + (pageIndex + 1)} />
       <div className="pdf-text-layer" ref={textRef} aria-hidden="true" />
+      {links.map((link) =>
+        link.url && /^https?:\/\//i.test(link.url) ? (
+          <a
+            key={link.id}
+            className="pdf-link-annotation"
+            href={link.url}
+            title={link.title}
+            target="_blank"
+            rel="noreferrer"
+            style={{
+              left: link.left * 100 + "%",
+              top: link.top * 100 + "%",
+              width: link.width * 100 + "%",
+              height: link.height * 100 + "%",
+            }}
+          />
+        ) : (
+          <button
+            key={link.id}
+            type="button"
+            className="pdf-link-annotation"
+            aria-label={link.title}
+            title={link.title}
+            onClick={() => onInternalLink?.(link.dest)}
+            style={{
+              left: link.left * 100 + "%",
+              top: link.top * 100 + "%",
+              width: link.width * 100 + "%",
+              height: link.height * 100 + "%",
+            }}
+          />
+        ),
+      )}
       {!ready && (
         <div className="pdf-page-placeholder" role="status">
           <span className="page-skeleton" aria-hidden="true" />
         </div>
       )}
     </div>
+  );
+}
+
+function PdfPortalPreview({
+  doc,
+  pageIndex,
+  reference,
+  render,
+  onClose,
+}: {
+  doc: PdfDocument;
+  pageIndex: number;
+  reference: PdfReference;
+  render: (
+    doc: PdfDocument,
+    pageIndex: number,
+    scale: number,
+    density: number,
+  ) => RenderHandle;
+  onClose: () => void;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  useEffect(() => {
+    let active = true;
+    const handle = render(doc, pageIndex, 0.5, 1);
+    handle.promise
+      .then((entry) => {
+        if (!active || !canvasRef.current) return;
+        const canvas = canvasRef.current;
+        const width = Math.min(360, Math.max(120, entry.width));
+        const height = Math.max(
+          1,
+          Math.round(entry.height * (width / Math.max(1, entry.width))),
+        );
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext("2d");
+        context?.drawImage(entry.canvas, 0, 0, width, height);
+        setState("ready");
+      })
+      .catch(() => {
+        if (active) setState("error");
+      });
+    return () => {
+      active = false;
+      handle.cancel();
+    };
+  }, [doc, pageIndex, render]);
+  return (
+    <aside
+      className="pdf-reference-portal"
+      role="dialog"
+      aria-label={"Reference portal " + reference.label}
+    >
+      <header>
+        <strong>
+          {reference.label} · page {pageIndex + 1}
+        </strong>
+        <button
+          className="icon-button"
+          aria-label="Close reference portal"
+          onClick={onClose}
+        >
+          <X size={15} />
+        </button>
+      </header>
+      {state === "loading" && <p role="status">Loading preview…</p>}
+      {state === "error" && <p role="alert">Preview unavailable.</p>}
+      <canvas
+        ref={canvasRef}
+        aria-label={"Preview for " + reference.label}
+      />
+    </aside>
   );
 }
 
@@ -205,7 +477,17 @@ export function PdfBook({
       { page: number; count: number }[] | null
     >(null),
     [searchIndex, setSearchIndex] = useState(0),
-    [searching, setSearching] = useState(false);
+    [searching, setSearching] = useState(false),
+    [autoCrop, setAutoCrop] = useState(false),
+    [night, setNight] = useState(false),
+    [outline, setOutline] = useState<PdfOutlineNode[]>([]),
+    [outlineOpen, setOutlineOpen] = useState(false);
+  const [portal, setPortal] = useState<{
+    reference: PdfReference;
+    loading: boolean;
+    target?: { page: number; index: number };
+    error?: string;
+  } | null>(null);
   const [pending, setPending] = useState<{
     candidates: AnchorCandidate[];
     reason: string;
@@ -263,6 +545,8 @@ export function PdfBook({
         }
         setPdfjs(pdf);
         setDoc(d);
+        setPortal(null);
+        setOutlineOpen(false);
         onTotal(d.numPages);
       })
       .catch((e) => {
@@ -360,7 +644,40 @@ export function PdfBook({
         });
         await task.promise;
         if (cancelled) throw new DOMException("Cancelled", "AbortError");
-        const entry = { canvas: off, width: off.width, height: off.height };
+        let analysis: PageAnalysis | undefined;
+        try {
+          const small = document.createElement("canvas");
+          const sampleScale = Math.min(
+            1,
+            72 / Math.max(1, off.width),
+            96 / Math.max(1, off.height),
+          );
+          small.width = Math.max(1, Math.round(off.width * sampleScale));
+          small.height = Math.max(1, Math.round(off.height * sampleScale));
+          const sampleContext = small.getContext("2d", {
+            willReadFrequently: true,
+          });
+          if (sampleContext) {
+            sampleContext.drawImage(off, 0, 0, small.width, small.height);
+            const pixels = sampleContext.getImageData(
+              0,
+              0,
+              small.width,
+              small.height,
+            ).data;
+            analysis = analyzePageLuma(
+              rgbaToLuma(pixels, small.width, small.height),
+              small.width,
+              small.height,
+            );
+          }
+        } catch {}
+        const entry = {
+          canvas: off,
+          width: off.width,
+          height: off.height,
+          analysis,
+        };
         cacheRef.current.set(key, entry);
         while (cacheRef.current.size > RENDER_CACHE_LIMIT)
           cacheRef.current.delete(cacheRef.current.keys().next().value!);
@@ -450,6 +767,83 @@ export function PdfBook({
     if (!doc) return;
     void loadDims(doc, safePage).catch(() => {});
   }, [doc, safePage, loadDims]);
+
+  useEffect(() => {
+    if (!doc) {
+      setOutline([]);
+      return;
+    }
+    let active = true;
+    void doc
+      .getOutline?.()
+      .then((items) => {
+        if (active) setOutline(Array.isArray(items) ? (items as PdfOutlineNode[]) : []);
+      })
+      .catch(() => {
+        if (active) setOutline([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [doc]);
+
+  const outlineEntries = useMemo(() => flattenOutline(outline), [outline]);
+  const references = useMemo(() => extractPdfReferences(text), [text]);
+
+  const jumpToDest = useCallback(
+    async (dest: unknown) => {
+      if (!doc || dest === undefined || dest === null) return;
+      try {
+        let explicit: unknown = dest;
+        if (typeof explicit === "string")
+          explicit = await doc.getDestination(explicit);
+        if (!Array.isArray(explicit) || !explicit.length) return;
+        const ref = explicit[0];
+        const index =
+          typeof ref === "number"
+            ? ref
+            : await doc.getPageIndex(ref as Parameters<PdfDocument["getPageIndex"]>[0]);
+        if (index >= 0 && index < doc.numPages) onPage(index);
+      } catch {}
+    },
+    [doc, onPage],
+  );
+
+  const handleInternalLink = useCallback(
+    (dest: unknown) => {
+      void jumpToDest(dest);
+    },
+    [jumpToDest],
+  );
+
+  const openReference = useCallback(
+    async (reference: PdfReference) => {
+      const d = doc;
+      if (!d) return;
+      setPortal({ reference, loading: true });
+      try {
+        const pages: string[] = [];
+        for (let index = 0; index < d.numPages; index++)
+          pages.push(await pageText(d, index));
+        const target = findPdfReferenceTarget(pages, reference, {
+          excludePage: safePage,
+        });
+        setPortal({
+          reference,
+          loading: false,
+          target: target || undefined,
+          error: target ? undefined : "No target page was found in this PDF.",
+        });
+      } catch {
+        setPortal({
+          reference,
+          loading: false,
+          error: "This reference could not be resolved.",
+        });
+      }
+    },
+    [doc, pageText, safePage],
+  );
 
   useEffect(() => {
     if (!doc) return;
@@ -872,7 +1266,106 @@ export function PdfBook({
               : "No PDF matches"}
           </span>
         )}
+        <div className="pdf-toolbar-toggles">
+          <button
+            className="button"
+            aria-pressed={autoCrop}
+            aria-label="Crop PDF margins"
+            onClick={() => setAutoCrop((value) => !value)}
+          >
+            {autoCrop ? "Margins cropped" : "Crop margins"}
+          </button>
+          <button
+            className="button"
+            aria-pressed={night}
+            aria-label="PDF night mode"
+            onClick={() => setNight((value) => !value)}
+          >
+            {night ? "Night on" : "Night"}
+          </button>
+          {outlineEntries.length > 0 && (
+            <button
+              className="button"
+              aria-expanded={outlineOpen}
+              aria-label="PDF outline"
+              onClick={() => setOutlineOpen((value) => !value)}
+            >
+              Outline
+            </button>
+          )}
+        </div>
       </div>
+      {references.length > 0 && (
+        <div className="pdf-reference-bar" aria-label="Page references">
+          {references.map((reference) => (
+            <button
+              key={reference.key}
+              className="button"
+              aria-label={"Open reference " + reference.label}
+              onClick={() => void openReference(reference)}
+            >
+              {reference.kind === "citation"
+                ? reference.label
+                : reference.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {outlineOpen && outlineEntries.length > 0 && (
+        <aside className="pdf-outline-panel" aria-label="PDF outline">
+          <header>
+            <strong>Outline</strong>
+            <button
+              className="icon-button"
+              aria-label="Close PDF outline"
+              onClick={() => setOutlineOpen(false)}
+            >
+              <X size={15} />
+            </button>
+          </header>
+          {outlineEntries.map((entry, index) => (
+            <button
+              key={index}
+              className="pdf-outline-item"
+              style={{ paddingLeft: 10 + entry.depth * 14 + "px" }}
+              onClick={() => {
+                void jumpToDest(entry.dest);
+                setOutlineOpen(false);
+              }}
+            >
+              {entry.title}
+            </button>
+          ))}
+        </aside>
+      )}
+      {portal && (
+        <div className="pdf-portal-layer">
+          {portal.loading && (
+            <p className="pdf-search-status" role="status">
+              Finding {portal.reference.label}…
+            </p>
+          )}
+          {portal.error && (
+            <p className="pdf-error" role="alert">
+              {portal.error}
+            </p>
+          )}
+          {portal.target && doc && (
+            <PdfPortalPreview
+              doc={doc}
+              pageIndex={portal.target.page}
+              reference={portal.reference}
+              render={renderPage}
+              onClose={() => setPortal(null)}
+            />
+          )}
+          {portal.error && (
+            <button className="button" onClick={() => setPortal(null)}>
+              Close
+            </button>
+          )}
+        </div>
+      )}
       {loading && !error && (
         <p className="pdf-loading" role="status">
           Preparing paper…
@@ -926,8 +1419,11 @@ export function PdfBook({
                     render={renderPage}
                     content={loadContent}
                     searchTerm={searchTerm}
+                    crop={autoCrop}
+                    night={night}
                     onReady={handleReady}
                     onError={handleError}
+                    onInternalLink={handleInternalLink}
                   />
                 );
               })}
@@ -943,8 +1439,11 @@ export function PdfBook({
               render={renderPage}
               content={loadContent}
               searchTerm={searchTerm}
+              crop={autoCrop}
+              night={night}
               onReady={handleReady}
               onError={handleError}
+              onInternalLink={handleInternalLink}
             />
           ))}
       </div>

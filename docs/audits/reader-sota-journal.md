@@ -61,3 +61,15 @@ Verification:
 - `npm test` ✅ 196 passed / 7 skipped (streaming ZIP on-demand, traversal/corrupt/64 MB limits, Node OPFS fallback)
 - `npm run build` ✅
 - Targeted Playwright desktop+mobile (offline downloads, local text offline, EPUB/CBZ import, comic reader, OPFS dedup test) ✅ 14 passed
+
+## Phase 4 — EPUB reading-model upgrades and academic PDF portals
+
+- EPUB: FXL (pre-paginated) detection from package/chapter viewport metadata with fixed canvas sizing + fit-scaling; vertical CJK (`writing-mode: vertical-rl`) detection for vertical/Japanese/Chinese/Korean content with ruby preservation; canonical EPUB CFI generation attached to durable anchors; read-aloud TTS with word-level highlight on `onboundary` and pause/resume/stop controls; selection word-lookup popover with copy/online dictionary actions.
+- PDF: Sioyek-style citation/figure/table/equation reference extraction and live floating page-preview portal (no page jump); offscreen luma analysis + auto-margin crop toggle; figure-preserving smart-invert night mode using the WebGL shader pipeline; PDF outline TOC panel (`doc.getOutline()` + destination resolution); clickable internal/external link annotation overlay.
+- Added `epub-cfi.ts`, `pdf-references.ts`, unit tests and E2E coverage for FXL/vertical EPUB and PDF citation portals + crop/night toggles.
+
+Verification:
+- `npm run typecheck` ✅
+- `npm test` ✅ 198 passed / 7 skipped
+- `npm run build` ✅
+- Targeted desktop+mobile Playwright (EPUB FXL/vertical, PDF portals/crop/night, EPUB/PDF regressions, security/immersive) ✅ 18 passed

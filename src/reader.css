@@ -2306,3 +2306,130 @@
 .manga-reader .manga-page-gpu.is-ready {
   opacity: 1;
 }
+
+/* Phase 4: EPUB FXL/vertical/lookup + PDF portals, crop, outline, links */
+.file-reader .epub-lookup-popover .row {
+  align-items: center;
+  gap: 8px;
+}
+.file-reader .epub-lookup-popover .button {
+  min-height: 34px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.file-reader .pdf-toolbar-toggles,
+.file-reader .pdf-reference-bar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.file-reader .pdf-toolbar-toggles .button,
+.file-reader .pdf-reference-bar .button {
+  min-height: 36px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+.file-reader .pdf-toolbar-toggles .button[aria-pressed="true"] {
+  background: var(--reader-active-bg);
+  color: var(--reader-active-fg);
+  border-color: transparent;
+}
+.file-reader .pdf-link-annotation {
+  position: absolute;
+  z-index: 3;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.file-reader .pdf-link-annotation:hover {
+  background: rgba(255, 214, 102, 0.28);
+  outline: 1px solid rgba(255, 190, 40, 0.5);
+}
+.file-reader .pdf-outline-panel {
+  position: relative;
+  z-index: 5;
+  width: min(100%, 380px);
+  max-height: 280px;
+  margin: 0 auto;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--reader-border);
+  border-radius: 14px;
+  background: var(--reader-paper);
+  color: var(--text);
+  box-shadow: 0 12px 34px rgba(30, 20, 24, 0.16);
+}
+.file-reader .pdf-outline-panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.file-reader .pdf-outline-item {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.file-reader .pdf-outline-item:hover {
+  background: var(--reader-chip);
+}
+.file-reader .pdf-portal-layer {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: max(84px, calc(72px + env(safe-area-inset-bottom, 0px)));
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: min(380px, calc(100vw - 24px));
+}
+.file-reader .pdf-reference-portal {
+  width: min(380px, calc(100vw - 24px));
+  max-height: min(62vh, 520px);
+  overflow: auto;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--reader-border);
+  border-radius: 16px;
+  background: var(--reader-paper);
+  color: var(--text);
+  box-shadow: 0 20px 55px rgba(20, 12, 18, 0.35);
+}
+.file-reader .pdf-reference-portal header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.file-reader .pdf-reference-portal canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 46vh;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #fff;
+}
+.file-reader.chrome-hidden .pdf-reference-bar,
+.file-reader.chrome-hidden .pdf-toolbar-toggles,
+.file-reader.chrome-hidden .pdf-reference-portal {
+  display: none;
+}

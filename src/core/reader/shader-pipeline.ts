@@ -79,7 +79,7 @@ function compile(
 
 function drawWebGl2(
   canvas: HTMLCanvasElement,
-  source: ImageBitmap,
+  source: ImageBitmap | HTMLCanvasElement,
   tone: string,
   brightness: number,
   sharpen: boolean,
@@ -193,7 +193,7 @@ function cssFilter(tone: string, brightness: number, sharpen: boolean) {
  */
 export function drawPageToCanvas(
   canvas: HTMLCanvasElement,
-  source: ImageBitmap,
+  source: ImageBitmap | HTMLCanvasElement,
   tone: string,
   brightness: number,
   sharpen = false,

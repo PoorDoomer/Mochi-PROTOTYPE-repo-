@@ -37,6 +37,8 @@ export interface EpubAnchor extends AnchorBase {
   spineId: string;
   chapterIndex: number;
   textOffset: number;
+  /** Canonical EPUB CFI path for interoperability with CFI-aware tools. */
+  cfi?: string;
   context: AnchorContext;
 }
 export interface PdfAnchor extends AnchorBase {
@@ -96,6 +98,7 @@ export function createEpubAnchor(input: {
   chapterIndex: number;
   textOffset: number;
   text: string;
+  cfi?: string;
 }): EpubAnchor {
   return {
     v: ANCHOR_VERSION,
@@ -105,6 +108,7 @@ export function createEpubAnchor(input: {
     spineId: input.spineId,
     chapterIndex: input.chapterIndex,
     textOffset: Math.max(0, Math.floor(input.textOffset)),
+    ...(input.cfi ? { cfi: input.cfi } : {}),
     page: input.chapterIndex,
     context: contextAround(input.text, input.textOffset),
     createdAt: new Date().toISOString(),

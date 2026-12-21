@@ -1,8 +1,18 @@
 import { useEffect, useMemo, useState, useRef } from "react";
 import DOMPurify from "dompurify";
-import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Pause,
+  Play,
+  Search,
+  Square,
+  X,
+} from "lucide-react";
 import { unpackAsync } from "../core/archive";
 import { useApp } from "../core/Store";
+import { buildEpubCfi } from "../core/reader/epub-cfi";
 import {
   epubColumnPageCount,
   epubFontFamily,
@@ -27,6 +37,11 @@ export interface EpubChapter {
   language: string;
   /** Sanitized internal footnote markup keyed by a safe data id. */
   footnotes?: Record<string, string>;
+  /** EPUB Fixed-Layout (pre-paginated) chapter metadata. */
+  fixedLayout?: boolean;
+  vertical?: boolean;
+  viewportWidth?: number;
+  viewportHeight?: number;
 }
 
 function escapeHtml(value: string) {
@@ -46,8 +61,14 @@ function escapeHtml(value: string) {
 function buildEpubDocument(chapter?: EpubChapter) {
   const title = escapeHtml(chapter?.title || "EPUB chapter");
   const language = escapeHtml(chapter?.language || "en");
-  return `<!doctype html><html lang="${language}"><head><title>${title}</title><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob:; style-src 'unsafe-inline'"><style>
-:root{--epub-bg:#fffdf9;--epub-fg:#33292d;--epub-strong:#2a2125;--epub-muted:#5a4e54;--epub-rule:#cf8fa9;--epub-accent:#8a4765;--epub-mark:#ffe6a1;--epub-font-family:Georgia,serif;--epub-font-size:19px;--epub-line-height:1.9;--epub-width:780px;--epub-letter-spacing:normal;--epub-columns:1;--epub-pad-x:clamp(20px,5vw,56px);--epub-pad-y:32px}
+  const classes = [
+    chapter?.fixedLayout ? "epub-fixed" : "",
+    chapter?.vertical ? "epub-vertical" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return `<!doctype html><html lang="${language}"${classes ? ` class="${classes}"` : ""}><head><title>${title}</title><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob:; style-src 'unsafe-inline'"><style>
+:root{--epub-bg:#fffdf9;--epub-fg:#33292d;--epub-strong:#2a2125;--epub-muted:#5a4e54;--epub-rule:#cf8fa9;--epub-accent:#8a4765;--epub-mark:#ffe6a1;--epub-font-family:Georgia,serif;--epub-font-size:19px;--epub-line-height:1.9;--epub-width:780px;--epub-letter-spacing:normal;--epub-columns:1;--epub-pad-x:clamp(20px,5vw,56px);--epub-pad-y:32px;--epub-fixed-width:600px;--epub-fixed-height:800px;--epub-fixed-scale:1}
 *{box-sizing:border-box}
 html{background:var(--epub-bg);color:var(--epub-fg)}
 body{font-family:var(--epub-font-family);font-size:var(--epub-font-size);line-height:var(--epub-line-height);max-width:var(--epub-width);margin:0 auto;padding:var(--epub-pad-y) var(--epub-pad-x) 72px;color:var(--epub-fg);background:var(--epub-bg);overflow-wrap:anywhere;letter-spacing:var(--epub-letter-spacing);-webkit-font-smoothing:antialiased}
@@ -57,6 +78,15 @@ html.epub-pages body{height:100%;max-width:none;margin:0;padding:0;overflow:visi
 html.epub-pages main{height:100%;max-width:none;margin:0;padding:var(--epub-pad-y) var(--epub-pad-x) 48px;column-count:var(--epub-columns);column-gap:48px;column-fill:auto;overflow-wrap:anywhere}
 html.epub-pages img,html.epub-pages h1,html.epub-pages h2,html.epub-pages h3{break-inside:avoid}
 html.epub-pages h1,html.epub-pages h2,html.epub-pages h3{break-after:avoid}
+html.epub-fixed,html.epub-fixed body{width:var(--epub-fixed-width);height:var(--epub-fixed-height);max-width:none;margin:0 auto;padding:0;overflow:hidden;background:#fff}
+html.epub-fixed body{transform:scale(var(--epub-fixed-scale));transform-origin:top center}
+html.epub-fixed main{width:100%;height:100%;margin:0;padding:0;max-width:none}
+html.epub-fixed img{width:100%;height:100%;max-height:100%;object-fit:contain;border-radius:0}
+html.epub-vertical{background:var(--epub-bg)}
+html.epub-vertical body{writing-mode:vertical-rl;text-orientation:mixed;max-width:none;max-height:var(--epub-width);margin:0 auto;padding:48px var(--epub-pad-x)}
+html.epub-vertical main{writing-mode:vertical-rl}
+html.epub-vertical ruby rt{font-size:.55em}
+html.epub-fixed.epub-vertical body{writing-mode:horizontal-tb;transform:scale(var(--epub-fixed-scale))}
 @media (max-width:520px){body{padding:24px 20px 64px}html.epub-pages main{padding:24px 20px 40px}}
 </style></head><body><main>${chapter?.html || ""}</main></body></html>`;
 }
@@ -85,9 +115,20 @@ export async function openEpub(
   const items = new Map(
     Array.from(pkg.querySelectorAll("manifest item")).map((i) => [
       i.getAttribute("id"),
-      i.getAttribute("href"),
+      {
+        href: i.getAttribute("href"),
+        properties: i.getAttribute("properties") || "",
+      },
     ]),
   );
+  const fixedPackage =
+    /pre-paginated/i.test(
+      pkg.querySelector('meta[property="rendition:layout"]')?.textContent || "",
+    ) ||
+    /true/i.test(
+      pkg.querySelector('meta[name="fixed-layout"]')?.getAttribute("content") ||
+        "",
+    );
   const urls: string[] = [];
   const resolve = (name: string, base: string) =>
     decodeURIComponent(
@@ -111,10 +152,28 @@ export async function openEpub(
   };
   const chapters = Array.from(pkg.querySelectorAll("spine itemref")).map(
     (ref, index) => {
-      const href = items.get(ref.getAttribute("idref"));
+      const manifestItem = items.get(ref.getAttribute("idref"));
+      const href = manifestItem?.href;
       if (!href) throw new Error("Missing EPUB spine entry.");
       const name = resolve(href, root + "_");
-      const doc = new DOMParser().parseFromString(decode(name), "text/html");
+      const sourceHtml = decode(name);
+      const doc = new DOMParser().parseFromString(sourceHtml, "text/html");
+      const viewportMeta =
+        doc.querySelector('meta[name="viewport"]')?.getAttribute("content") ||
+        "";
+      const viewportWidth = Number(
+        /(?:^|[,\s])width\s*=\s*(\d+(?:\.\d+)?)/i.exec(viewportMeta)?.[1] || 0,
+      );
+      const viewportHeight = Number(
+        /(?:^|[,\s])height\s*=\s*(\d+(?:\.\d+)?)/i.exec(viewportMeta)?.[1] || 0,
+      );
+      const fixedLayout =
+        fixedPackage ||
+        /pre-paginated/i.test(manifestItem?.properties || "") ||
+        /pre-paginated/i.test(ref.getAttribute("properties") || "") ||
+        (viewportWidth > 0 &&
+          viewportHeight > 0 &&
+          /width\s*=\s*\d/i.test(viewportMeta));
       doc.querySelectorAll("img, image").forEach((img) => {
         const src =
           img.getAttribute("src") ||
@@ -211,20 +270,32 @@ export async function openEpub(
         anchor.setAttribute("role", "doc-noteref");
       });
       const html = DOMPurify.sanitize(doc.body.innerHTML, bodySanitize);
+      const language =
+        [
+          doc.documentElement.getAttribute("lang"),
+          doc.documentElement.getAttribute("xml:lang"),
+          pkg.getElementsByTagNameNS("*", "language")[0]?.textContent,
+        ].find((v) => v && /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/i.test(v)) ||
+        "en";
+      const vertical =
+        /writing-mode\s*:\s*vertical|vertical-rl|tategaki/i.test(sourceHtml) ||
+        /^(?:ja|zh|ko)(?:-|$)/i.test(language);
       return {
         spineId: ref.getAttribute("idref") || "spine-" + index,
         title:
           doc.querySelector("h1,h2,title")?.textContent?.slice(0, 160) ||
           "Chapter " + (index + 1),
         html,
-        language:
-          [
-            doc.documentElement.getAttribute("lang"),
-            doc.documentElement.getAttribute("xml:lang"),
-            pkg.getElementsByTagNameNS("*", "language")[0]?.textContent,
-          ].find((v) => v && /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/i.test(v)) ||
-          "en",
+        language,
         footnotes,
+        ...(fixedLayout
+          ? {
+              fixedLayout: true,
+              ...(viewportWidth > 0 ? { viewportWidth } : {}),
+              ...(viewportHeight > 0 ? { viewportHeight } : {}),
+            }
+          : {}),
+        ...(vertical ? { vertical: true } : {}),
       };
     },
   );
@@ -274,6 +345,9 @@ export function EpubBook({
     index: number;
     doc: string;
   } | null>(null);
+  const [speech, setSpeech] = useState<"idle" | "playing" | "paused">("idle");
+  const [lookup, setLookup] = useState("");
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const chapter = chapters[Math.min(page, chapters.length - 1)];
   const frameMarkup = useMemo(
     () => buildEpubDocument(chapter),
@@ -282,6 +356,10 @@ export function EpubBook({
       chapter?.html,
       chapter?.title,
       chapter?.language,
+      chapter?.fixedLayout,
+      chapter?.vertical,
+      chapter?.viewportWidth,
+      chapter?.viewportHeight,
     ],
   );
   const plain = useMemo(() => chapters.map((c) => chapterText(c.html)), [chapters]);
@@ -318,22 +396,49 @@ export function EpubBook({
       app.prefs.readingFont === "dyslexic" ? ".06em" : "normal",
     );
     root.classList.toggle("epub-pages", layout === "pages");
+    root.classList.toggle("epub-fixed", !!chapter?.fixedLayout);
+    root.classList.toggle("epub-vertical", !!chapter?.vertical);
+    const fixedWidth = chapter?.viewportWidth || 600;
+    const fixedHeight = chapter?.viewportHeight || 800;
+    set("--epub-fixed-width", fixedWidth + "px");
+    set("--epub-fixed-height", fixedHeight + "px");
+    set(
+      "--epub-fixed-scale",
+      String(
+        chapter?.fixedLayout
+          ? Math.max(
+              0.1,
+              Math.min(
+                Math.max(1, win.innerWidth - 24) / fixedWidth,
+                Math.max(1, win.innerHeight - 24) / fixedHeight,
+              ),
+            )
+          : 1,
+      ),
+    );
     set("--epub-columns", String(Math.max(1, Math.min(2, columns))));
   }
 
   function writeAnchor(scroll: number, span: number) {
     const text = plain[page] || "";
     const spineId = chapters[page]?.spineId || "spine-" + page;
+    const textOffset = text
+      ? Math.round(
+          (span > 0 ? Math.min(1, Math.max(0, scroll / span)) : 0) * text.length,
+        )
+      : 0;
+    const cfi = buildEpubCfi({
+      spineIndex: page,
+      charOffset: textOffset,
+    });
     const anchor = text
       ? createEpubAnchor({
           mediaId,
           spineId,
           chapterIndex: page,
-          textOffset: Math.round(
-            (span > 0 ? Math.min(1, Math.max(0, scroll / span)) : 0) *
-              text.length,
-          ),
+          textOffset,
           text,
+          cfi,
         })
       : // A chapter with no text still records where the reader is.
         createEpubAnchor({
@@ -342,6 +447,7 @@ export function EpubBook({
           chapterIndex: page,
           textOffset: 0,
           text: (chapter?.title || "") + " " + spineId,
+          cfi,
         });
     const ref: AnchorRef = saveAnchor(anchor);
     app.update(mediaId, {
@@ -403,7 +509,7 @@ export function EpubBook({
     const doc = frame.current?.contentDocument;
     if (!doc?.body) return;
     doc
-      .querySelectorAll("mark[data-mochi], mark[data-search-hit]")
+      .querySelectorAll("mark[data-mochi], mark[data-search-hit], mark[data-speech]")
       .forEach((m) => m.replaceWith(...m.childNodes));
     doc.body.normalize();
     for (const a of app.workspace.annotations.filter(
@@ -448,6 +554,112 @@ export function EpubBook({
     );
     return Math.min(index * win.innerWidth, maxScroll);
   }
+
+  function clearSpeechMark() {
+    const doc = frame.current?.contentDocument;
+    if (!doc?.body) return;
+    doc
+      .querySelectorAll("mark[data-speech]")
+      .forEach((mark) => mark.replaceWith(...mark.childNodes));
+    doc.body.normalize();
+  }
+
+  function highlightSpeech(charIndex: number) {
+    const doc = frame.current?.contentDocument;
+    if (!doc?.body) return;
+    doc
+      .querySelectorAll("mark[data-speech]")
+      .forEach((mark) => mark.replaceWith(...mark.childNodes));
+    doc.body.normalize();
+    const text = doc.body.textContent || "";
+    if (!text) return;
+    const start = Math.max(0, Math.min(text.length - 1, Math.floor(charIndex)));
+    let end = start;
+    while (end < text.length && end - start < 28 && !/\s/.test(text[end])) end++;
+    if (end === start) end = Math.min(text.length, start + 1);
+    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+    const nodes: { node: Text; start: number; end: number }[] = [];
+    let cursor = 0;
+    let current: Node | null;
+    while ((current = walker.nextNode())) {
+      const node = current as Text;
+      const length = node.textContent?.length || 0;
+      if (cursor + length > start && cursor < end)
+        nodes.push({
+          node,
+          start: Math.max(0, start - cursor),
+          end: Math.min(length, end - cursor),
+        });
+      cursor += length;
+    }
+    try {
+      for (const item of [...nodes].reverse()) {
+        const range = doc.createRange();
+        range.setStart(item.node, item.start);
+        range.setEnd(item.node, item.end);
+        const mark = doc.createElement("mark");
+        mark.setAttribute("data-speech", "1");
+        range.surroundContents(mark);
+      }
+    } catch {}
+  }
+
+  function stopSpeech() {
+    utteranceRef.current = null;
+    try {
+      window.speechSynthesis?.cancel();
+    } catch {}
+    setSpeech("idle");
+    clearSpeechMark();
+  }
+
+  function toggleSpeech() {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const text = plain[page] || "";
+    if (!text.trim()) return;
+    if (speech === "playing") {
+      window.speechSynthesis.pause();
+      setSpeech("paused");
+      return;
+    }
+    if (speech === "paused") {
+      window.speechSynthesis.resume();
+      setSpeech("playing");
+      return;
+    }
+    if (typeof SpeechSynthesisUtterance === "undefined") return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = chapters[page]?.language || "en";
+    utterance.onboundary = (event) => {
+      if (utteranceRef.current !== utterance) return;
+      highlightSpeech(event.charIndex || 0);
+    };
+    utterance.onend = () => {
+      if (utteranceRef.current !== utterance) return;
+      utteranceRef.current = null;
+      setSpeech("idle");
+      clearSpeechMark();
+    };
+    utterance.onerror = () => {
+      if (utteranceRef.current !== utterance) return;
+      utteranceRef.current = null;
+      setSpeech("idle");
+      clearSpeechMark();
+    };
+    utteranceRef.current = utterance;
+    setSpeech("playing");
+    window.speechSynthesis.speak(utterance);
+  }
+
+  useEffect(() => {
+    return () => {
+      utteranceRef.current = null;
+      try {
+        window.speechSynthesis?.cancel();
+      } catch {}
+    };
+  }, [page, mediaId]);
 
   function measureColumns(win: Window, anchorToStored: boolean) {
     const doc = win.document;
@@ -527,9 +739,14 @@ export function EpubBook({
           label: ref.textContent?.trim() || "Footnote",
         });
     };
+    win.onmouseup = () => {
+      const selection = win.getSelection()?.toString().trim() || "";
+      if (selection.length > 1 && selection.length <= 60) setLookup(selection);
+    };
     win.onkeydown = (event) => {
       if (event.key === "Escape") {
         setFootnote(null);
+        setLookup("");
         return;
       }
       if (layout !== "pages") return;
@@ -590,6 +807,12 @@ export function EpubBook({
     resolved.current = false;
     setPending(null);
     setFootnote(null);
+    setLookup("");
+    setSpeech("idle");
+    utteranceRef.current = null;
+    try {
+      window.speechSynthesis?.cancel();
+    } catch {}
     colPageRef.current = 0;
     colPagesRef.current = 1;
     setColPage(0);
@@ -798,6 +1021,43 @@ export function EpubBook({
               </button>
             </div>
           )}
+          {typeof window !== "undefined" &&
+            "speechSynthesis" in window &&
+            typeof SpeechSynthesisUtterance !== "undefined" && (
+              <>
+                <button
+                  className="button epub-speak"
+                  aria-label={
+                    speech === "playing"
+                      ? "Pause reading aloud"
+                      : speech === "paused"
+                        ? "Resume reading aloud"
+                        : "Read chapter aloud"
+                  }
+                  onClick={toggleSpeech}
+                >
+                  {speech === "playing" ? (
+                    <>
+                      <Pause size={14} /> Pause
+                    </>
+                  ) : (
+                    <>
+                      <Play size={14} />{" "}
+                      {speech === "paused" ? "Resume" : "Read aloud"}
+                    </>
+                  )}
+                </button>
+                {speech !== "idle" && (
+                  <button
+                    className="button"
+                    aria-label="Stop reading aloud"
+                    onClick={stopSpeech}
+                  >
+                    <Square size={14} /> Stop
+                  </button>
+                )}
+              </>
+            )}
           {layout === "pages" && (
             <div
               className="epub-page-bar"
@@ -897,6 +1157,48 @@ export function EpubBook({
                   __html: DOMPurify.sanitize(footnote.html),
                 }}
               />
+            </aside>
+          )}
+          {lookup && !footnote && (
+            <aside
+              className="epub-footnote-popover epub-lookup-popover"
+              role="dialog"
+              aria-label="Word lookup"
+            >
+              <header>
+                <strong>{lookup}</strong>
+                <button
+                  className="icon-button"
+                  aria-label="Close lookup"
+                  onClick={() => setLookup("")}
+                >
+                  <X size={15} />
+                </button>
+              </header>
+              <div className="row">
+                <button
+                  className="button"
+                  onClick={() => {
+                    void navigator.clipboard
+                      ?.writeText(lookup)
+                      .then(() => setLookup(""))
+                      .catch(() => {});
+                  }}
+                >
+                  <Copy size={14} /> Copy word
+                </button>
+                <a
+                  className="button"
+                  href={
+                    "https://en.wiktionary.org/wiki/Special:Search?search=" +
+                    encodeURIComponent(lookup)
+                  }
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Dictionary
+                </a>
+              </div>
             </aside>
           )}
         </div>
