@@ -8,6 +8,47 @@ Android 4.0.2 is a debug-signed build for testing on Android 7+ (ARM64 or x86-64
 
 ![The Last Delivery, the illustrated home feature in Mochi](public/assets/mochi-journey.webp)
 
+## The reader
+
+> ### No single open-source reader does all of this together.
+
+Mochi's reader is one unified engine for **manga, webtoons, EPUB, PDF and local comics** — not five disconnected viewers. It combines capabilities normally split across separate projects (Mihon-style virtual manga reading, Foliate-style EPUB, Sioyek-style PDF reference portals, Mokuro-compatible text overlays) in one MIT-licensed, forkable codebase.
+
+| Layer | What ships in Mochi |
+| --- | --- |
+| **Manga & webtoon** | Zero-flash double-buffered page turns; a delayed **progress loader** on slow cold pages; Fenwick **O(log N) virtual timeline** (zero O(N) spacers); smart spreads with landscape-solo + cover-offset rules; seamless chapter-edge continuation; 1:1 spring-physics swipe; focal pinch/double-tap/`Ctrl`+wheel zoom; tap zones, auto-scroll, tone/brightness filters, keyboard shortcuts |
+| **Images & speed** | Zero-download SHA-256 page fingerprints; adaptive content-aware WebP/AVIF with **no-bloat raw fallback**; **ETag/304** conditional caching; bounded 120-entry Service Worker image cache; predictive dwell/velocity prefetch brain; 28-byte inline preview tokens; fast-scrub debounce + cancellable, priority-aware transforms; Worker decode pool + bounded `ImageBitmap` LRU; WebGL2 tone/sharpen pipeline with 2D fallback and crisp high-DPI zoom overlay |
+| **EPUB** | Live CSS-variable font/theme updates without iframe reload; Fixed-Layout (FXL) scaling; vertical CJK (`writing-mode: vertical-rl`) + ruby; canonical EPUB CFI anchors; idle next-chapter pre-render; paginated columns; cross-chapter search highlights; footnote and word-lookup popovers; word-highlighted read-aloud TTS |
+| **PDF** | Bounded offscreen page pre-render cache; deferred text extraction + anchors; fit modes; virtualized continuous scroll; selectable text layer and full-document search; **Sioyek-style live citation/figure/table/equation reference portals**; auto-margin crop; clickable internal/external link annotations; outline TOC panel; figure-preserving smart-invert night shader |
+| **Local CBZ** | **Streaming ZIP reader** (central directory + Blob slices + native `DecompressionStream`) opens multi-hundred-MB comics without unpacking the archive; lazy per-window object URLs with eviction; paged + vertical strip modes; bounded URL cache (max 6 live) |
+| **Offline** | **OPFS primary content-addressed store** with SHA-256 deduplication by default, serialized index writes, zero-copy File slices, IndexedDB/vault fallback; offline chapter answers and backups stay compatible |
+| **Forkable core** | [`@mochi/reader-core`](packages/reader-core/README.md): zero-framework TypeScript engine with `HeightIndex`, `ReaderSession`, smart spread/navigation planners, spring gesture physics and a uniform `DocumentSource` contract |
+
+### Measured proof
+
+Controlled realistic 240-page mobile benchmark (390×844 @2×, 4× CPU slowdown, 4 MB/s / 50 ms LTE, real proxy/cache/transcoder, stubbed upstream):
+
+| Metric | Before | Mochi reader |
+| --- | ---: | ---: |
+| Paged cold turn p95 | 1,364.7 ms | **178.9 ms** |
+| Paged cold first page | 2,144.4 ms | **1,126.7 ms** |
+| Paged `clsAfterTurns` | 0.34 | **0.00** |
+| Paged cold image transfer | 27.09 MB | **3.60 MB (−86.7%)** |
+| Vertical cold image transfer | 41.28 MB | **6.35 MB (−84.6%)** |
+| Vertical scroll | 18.5 fps / 235 spacer DOM nodes | **51 fps / 0 spacers** |
+
+Head-to-head engine gate (`npm run benchmark:sota`): Fenwick page lookup is **~90× faster** than an O(N) linear offset scan on 25,000 pages; opening a 16.8 MB / 64-page CBZ takes **1.88 ms** vs **10.33 ms** full unpack while reading only **4.7% of bytes** for the first three pages; the interactive 25,000-page demo renders with **9 DOM nodes**.
+
+```sh
+npm run reader:core:demo    # 25,000-page live virtual-timeline playground
+npm run benchmark:sota      # head-to-head engine measurements
+npm run gate:reader         # virtual soak + reading/playback soaks + benchmark gates
+```
+
+Read the receipts: [before/after report](docs/audits/mochi-before-after.md) · [SOTA build journal](docs/audits/reader-sota-journal.md) · [head-to-head benchmark](docs/audits/sota-benchmark.md) · [realistic browser benchmark](docs/audits/reader-benchmark.json) · [reader checklist](docs/audits/ultimate-reader-checklist.md) · [embed `@mochi/reader-core`](packages/reader-core/README.md).
+
+Verified by **200 passing unit tests**, **34 targeted desktop + mobile Playwright reader/format/offline/security tests**, a clean production build, and `gate:reader` **PASS** (5,000-page virtual soak, reading/playback soaks, head-to-head and realistic browser gates).
+
 ## Try Mochi 4
 
 [Read The Last Delivery](https://mochi-media-garden.poordoomer.chatgpt.site/read/manga/mochi/delivery/letter) · [Explore direct-play films](https://mochi-media-garden.poordoomer.chatgpt.site/explore?kind=movie&source=org.mochi.open-cinema) · [Release checks and measurements](docs/verification-v4.md)
@@ -103,7 +144,7 @@ MOCHI_QA_OFFLINE=1 npm run test:e2e:experience
 npm run benchmark:compare
 ```
 
-Deterministic browser tests use explicit provider fixtures and a real local Worker/D1 API. Separate live checks fetch actual catalogs and manga images. [Testing](docs/testing.md), [product audit](docs/audits/product-2026-10-12.md) and [security](SECURITY.md) explain conditions and limits. Measurements do not establish the world's fastest reader/player.
+Deterministic browser tests use explicit provider fixtures and a real local Worker/D1 API. Separate live checks fetch actual catalogs and manga images. [Testing](docs/testing.md), [product audit](docs/audits/product-2026-10-12.md) and [security](SECURITY.md) explain conditions and limits. Benchmark figures describe controlled local conditions on one machine, not a universal real-device certification.
 
 ## Capability boundaries
 
