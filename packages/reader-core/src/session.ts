@@ -1,4 +1,4 @@
-import { pageAnchor } from "../core/journeys.ts";
+﻿import { pageAnchor } from "../../../src/core/journeys.ts";
 import type {
   DocumentSource,
   ReaderMode,
@@ -187,3 +187,4 @@ export class ReaderSession {
     return "moved";
   }
 }
+

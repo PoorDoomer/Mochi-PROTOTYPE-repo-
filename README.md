@@ -112,3 +112,8 @@ Provider domains, challenges, access rules and formats can change. Asura tiled p
 Offline mode covers cached/imported/downloaded content. Forums, catalogs and sign-in need a network. Metadata sync does not upload media files. Export backups before clearing browser storage. Custom manga addons and configured manifest URLs stay on this device. Keep your provider details separately.
 
 Keep `DEV_AUTH` off in production and integration keys private. Source archives exclude runtime credentials and local libraries. See [deployment requirements](docs/deployment.md), [security](SECURITY.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
+
+
+## Embeddable reader core
+
+The framework-free reader engine lives in [`packages/reader-core`](packages/reader-core/README.md) as `@mochi/reader-core` (Fenwick virtual timeline, smart spreads, spring gestures, DocumentSource contracts). Run `npm run reader:core:demo` for the 25,000-page interactive demo and `npm run benchmark:sota` for the head-to-head benchmark.

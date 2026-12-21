@@ -1,0 +1,22 @@
+﻿{
+  "name": "@mochi/reader-core",
+  "version": "0.1.0",
+  "description": "Framework-free headless reader engine: O(log N) virtual timeline, smart spread navigation, spring swipe physics and document-source contracts extracted from Mochi.",
+  "type": "module",
+  "license": "MIT",
+  "main": "./src/index.ts",
+  "module": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./height-index": "./src/height-index.ts",
+    "./session": "./src/session.ts",
+    "./gesture-physics": "./src/gesture-physics.ts",
+    "./types": "./src/types.ts"
+  },
+  "files": ["src", "README.md"],
+  "scripts": {
+    "test": "node --test ../../tests/reader-core.test.mjs ../../tests/reader-panels.test.mjs ../../tests/reader-gate.test.mjs"
+  },
+  "keywords": ["reader", "manga", "epub", "pdf", "virtualization", "fenwick", "web-reader"]
+}

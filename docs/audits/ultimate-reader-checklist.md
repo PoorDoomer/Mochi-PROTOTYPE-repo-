@@ -85,3 +85,15 @@ commit/push.
   Playwright format/parity suites across desktop + mobile (20 passed): PDF,
   EPUB, CBZ, security, immersive and new parity stories
   (`tests/e2e/reader-parity.spec.ts`).
+
+## SOTA reader program (Phases 0–6)
+
+- [x] Phase 0: headless `@mochi/reader-core`, O(log N) Fenwick virtual timeline, zero-CLS paged stage.
+- [x] Phase 1: Worker decode pool + bounded ImageBitmap LRU, WebGL2 tone/sharpen pipeline, crisp zoom overlay.
+- [x] Phase 2: spring-physics swipe, panel/auto-crop analysis, Mokuro overlay protocol, edge continuation.
+- [x] Phase 3: streaming ZIP/CBZ engine and OPFS content-addressed offline tier.
+- [x] Phase 4: EPUB FXL/vertical-CJK/CFI/TTS/lookup and PDF citation portals/outline/crop/night/links.
+- [x] Phase 5: predictive prefetch brain, inline preview tokens, pooled upstream transport.
+- [x] Phase 6: standalone `packages/reader-core` package + demo, head-to-head SOTA benchmark, final gates.
+
+Detailed phase log, measured outcomes and verification: [reader-sota-journal.md](reader-sota-journal.md), [sota-benchmark.md](sota-benchmark.md), [reader-release-gate.md](reader-release-gate.md), [reader-benchmark.json](reader-benchmark.json).

@@ -87,3 +87,21 @@ Verification:
 - `npm run build` ✅
 - Targeted desktop+mobile Playwright (manga/offline, GPU zoom, streaming CBZ) ✅ 6 passed
 - Realistic benchmark spot-check with samples=1 ✅ gate PASS (paged turn p95 202.6 ms, 17 requests)
+
+## Phase 6 — Standalone @mochi/reader-core package, live demo, head-to-head benchmark and final release evidence
+
+- Moved the framework-free engine implementation into `packages/reader-core/` as the publishable `@mochi/reader-core` package (`package.json` exports, README, 15-line embed example); `src/reader-core/index.ts` remains the app-facing re-export shim so Mochi bundles it unchanged.
+- Added an interactive 25,000-page virtual-timeline playground (`packages/reader-core/demo`) using the real `HeightIndex`/spring helpers: constant ~5–9 DOM nodes, O(log N) lookup readout, analytical height-update scroll anchoring, runnable with `npm run reader:core:demo` (browser-smoke verified: jumped to page 12,501 with 9 DOM nodes).
+- Added `scripts/benchmark-sota.mjs` head-to-head engine gate (`npm run benchmark:sota`), writing `docs/audits/sota-benchmark.{json,md}` and wired into `gate:reader`:
+  - Fenwick height lookup: **83.1× faster** than O(N) linear offset scan on 25,000 pages / 4,000 probes.
+  - Streaming ZIP open: **0.85 ms** vs **6.02 ms** full unpack on a 16.8 MB / 64-page CBZ, reading only **786 KB (4.7% of unpacked bytes)** for the first three pages.
+  - PrefetchBrain: 100,000 planning iterations in **3.6 ms**.
+- Refreshed final realistic 240-page browser benchmark (2 samples, gate PASS): paged cold first page p50 1,126.7 ms, paged cold turn p95 178.9 ms, paged `clsAfterTurns = 0`, vertical scroll 51 fps, mounted pages 5, paged cold image requests 17; vertical image bytes ~6.35 MB.
+- Updated `docs/testing.md` with `benchmark:sota`, `reader:core:demo` and reader-core test commands; all seven phases P0–P6 complete.
+
+Final verification:
+- `npm run typecheck` ✅
+- `npm test` ✅ 200 passed / 7 skipped
+- `npm run build` ✅
+- `npm run gate:reader` ✅ PASS (virtual soak + reading/playback soaks + SOTA benchmark + realistic browser benchmark gate)
+- Full targeted reader/format/security/OFFLINE Playwright suite desktop + mobile ✅ 34 passed

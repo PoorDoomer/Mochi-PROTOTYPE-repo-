@@ -77,6 +77,35 @@ try {
   violations.push("playback soak evidence is unreadable: " + error.message);
 }
 
+// Head-to-head engine microbenchmarks (Fenwick index vs O(N) scan, streaming
+// ZIP vs full unpack, PrefetchBrain throughput).
+const sotaRun = runNode("scripts/benchmark-sota.mjs");
+let sota = null;
+if (sotaRun.status !== 0) {
+  violations.push(
+    "SOTA head-to-head benchmark failed: " +
+      String(sotaRun.stderr || sotaRun.stdout || "")
+        .trim()
+        .split("\n")
+        .slice(-4)
+        .join(" | "),
+  );
+}
+try {
+  const data = JSON.parse(
+    readFileSync(path.join(root, "docs/audits/sota-benchmark.json"), "utf8"),
+  );
+  sota = {
+    status: data.status,
+    results: data.results,
+    violations: data.violations,
+  };
+  if (data.status !== "PASS")
+    violations.push(...(data.violations || ["SOTA benchmark status not PASS"]));
+} catch (error) {
+  violations.push("SOTA benchmark evidence unreadable: " + error.message);
+}
+
 // Deterministic virtual reader/gate soak.
 const simulation = runReaderGateSimulation();
 if (simulation.status !== "PASS")
@@ -144,6 +173,7 @@ const report = {
   scope:
     "Deterministic Node gate: virtual reader window/prefetch/spread/comic URL soak over real pure helpers, accelerated reading/playback soaks, and committed realistic browser benchmark gate evidence. Use --benchmark to re-run the 240-page browser benchmark with gates enabled.",
   soaks,
+  sota,
   simulation,
   benchmark,
   violations: [...new Set(violations)].slice(0, 40),
@@ -169,6 +199,7 @@ Generated ${report.generatedAt} on ${report.platform} (${report.node}, ${report.
 | Reading soak evidence | ${soaks.reading.status} · ${soaks.reading.turns} turns · drift ${soaks.reading.drift} |
 | Playback soak evidence | leaked listeners ${soaks.playback.leakedListeners} · pending timers ${soaks.playback.pendingTimers} · final checkpoint ${soaks.playback.finalPositionMatches} |
 | Browser benchmark evidence | ${benchmark ? `${benchmark.profile} · ${benchmark.samples} sample(s) · gate ${benchmark.gate?.passed ? "PASS" : "FAIL"}` : "not present"} |
+| Head-to-head engine benchmark | ${sota ? `${sota.status} · Fenwick lookup ${sota.results?.heightIndexLookupSpeedup}× faster · streaming ZIP open ${sota.results?.streamingOpenMs} ms vs ${sota.results?.fullUnzipMs} ms full unpack · ${(sota.results?.streamingMemoryRatio * 100).toFixed(1)}% bytes read` : "not present"} |
 
 ${report.violations.length ? "## Violations\n\n" + report.violations.map((v) => "- " + v).join("\n") : "No violations."}
 `;
@@ -182,6 +213,7 @@ console.log(
       status: report.status,
       simulation: simulation.stats,
       soaks,
+      sota,
       benchmark,
       violations: report.violations,
     },

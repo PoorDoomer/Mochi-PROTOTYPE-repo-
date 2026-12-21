@@ -56,7 +56,9 @@
     "test:library": "node --test tests/library-delete.test.mjs tests/history-visits.test.mjs tests/rating-personal.test.mjs",
     "browser:library": "node tests/library-browser-check.mjs",
     "probe:streaming": "node scripts/probe-streaming-live.mjs",
-    "probe:reader:live": "node scripts/probe-reader-live.mjs"
+    "probe:reader:live": "node scripts/probe-reader-live.mjs",
+    "benchmark:sota": "node scripts/benchmark-sota.mjs",
+    "reader:core:demo": "vite --open /packages/reader-core/demo/index.html"
   },
   "dependencies": {
     "@citation-js/core": "^0.9.0",

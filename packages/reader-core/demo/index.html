@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@mochi/reader-core — 25,000-page virtual timeline demo</title>
+    <style>
+      :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+      body { margin: 0; background: #121018; color: #f5eef3; }
+      header { position: fixed; inset: 0 0 auto 0; z-index: 2; padding: 14px 18px; background: #1c1824dd; backdrop-filter: blur(12px); border-bottom: 1px solid #ffffff1c; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+      h1 { font-size: 15px; margin: 0 auto 0 0; }
+      button { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid #ffffff22; background: #2b2435; color: inherit; cursor: pointer; }
+      button:hover { background: #3b3149; }
+      #stats { position: fixed; right: 14px; bottom: 14px; z-index: 3; padding: 10px 14px; border-radius: 14px; background: #1c1824ee; border: 1px solid #ffffff1c; font: 12px/1.6 ui-monospace, monospace; white-space: pre; }
+      #scroller { padding-top: 72px; padding-bottom: 80px; width: min(100vw, 720px); margin: 0 auto; position: relative; }
+      #track { position: relative; width: 100%; }
+      .page { position: absolute; left: 0; width: 100%; border-radius: 10px; background: linear-gradient(135deg, #2e2639, #201a2a); border: 1px solid #ffffff18; display: grid; place-items: center; color: #b9aebf; font-size: 13px; contain: layout paint; box-sizing: border-box; }
+      .page:nth-child(odd) { background: linear-gradient(135deg, #33283f, #241c2f); }
+      .page strong { font-size: 18px; color: #f4a9cc; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>@mochi/reader-core — 25,000 virtual pages, constant DOM</h1>
+      <button data-jump="0">First</button>
+      <button data-jump="12500">Middle</button>
+      <button data-jump="24999">Last</button>
+      <button id="shuffle">Shuffle measured heights</button>
+    </header>
+    <div id="scroller"><div id="track"></div></div>
+    <div id="stats">loading…</div>
+    <script type="module" src="./demo.mjs"></script>
+  </body>
+</html>
