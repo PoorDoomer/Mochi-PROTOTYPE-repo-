@@ -716,6 +716,42 @@ async function sha256Hex(bytes) {
   ).join("");
 }
 
+function abortError(signal) {
+  if (signal?.reason !== undefined) return signal.reason;
+  if (typeof DOMException === "function")
+    return new DOMException("The operation was aborted.", "AbortError");
+  const error = new Error("The operation was aborted.");
+  error.name = "AbortError";
+  return error;
+}
+
+function throwIfAborted(signal) {
+  if (signal?.aborted) throw abortError(signal);
+}
+
+function waitForSignal(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(abortError(signal));
+  return new Promise((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener("abort", onAbort);
+    const onAbort = () => {
+      cleanup();
+      reject(abortError(signal));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        cleanup();
+        resolve(value);
+      },
+      (error) => {
+        cleanup();
+        reject(error);
+      },
+    );
+  });
+}
+
 function rememberImageHash(key, sha256) {
   imageHashCache.delete(key);
   imageHashCache.set(key, { sha256, expires: Date.now() + IMAGE_HASH_TTL });
@@ -841,7 +877,7 @@ async function openMangaImage(value) {
 function imageHeaders(type, length, extra = {}) {
   return {
     "Content-Type": type,
-    "Cache-Control": "public, max-age=86400",
+    "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
     "X-Content-Type-Options": "nosniff",
     ...(length === undefined ? {} : { "Content-Length": String(length) }),
     ...extra,
@@ -1109,12 +1145,81 @@ function rememberVariant(key, variant) {
   transformCacheBytes += variant.bytes.byteLength;
 }
 
-function transformHeaders(variant, autoFormat) {
-  return imageHeaders(variant.type, variant.bytes.byteLength, {
-    ...(autoFormat ? { Vary: "Accept" } : {}),
-    "X-Image-Width": String(variant.width),
-    "X-Image-Height": String(variant.height),
+function transformHeaders(variant, autoFormat, includeLength = true) {
+  return imageHeaders(
+    variant.type,
+    includeLength ? variant.bytes.byteLength : undefined,
+    {
+      ...(autoFormat ? { Vary: "Accept" } : {}),
+      ...(variant.etag ? { ETag: variant.etag } : {}),
+      ...(variant.width > 0
+        ? { "X-Image-Width": String(variant.width) }
+        : {}),
+      ...(variant.height > 0
+        ? { "X-Image-Height": String(variant.height) }
+        : {}),
+    },
+  );
+}
+
+function etagMatches(ifNoneMatch, etag) {
+  if (!ifNoneMatch || !etag) return false;
+  return String(ifNoneMatch)
+    .split(",")
+    .map((value) => value.trim().replace(/^W\//, ""))
+    .some((value) => value === "*" || value === etag);
+}
+
+function variantResponse(variant, autoFormat, ifNoneMatch) {
+  const matched = etagMatches(ifNoneMatch, variant.etag);
+  const headers = transformHeaders(variant, autoFormat, !matched);
+  if (matched) return new Response(null, { status: 304, headers });
+  return new Response(variant.bytes, { headers });
+}
+
+const TRANSFORM_PASSTHROUGH_LIMIT = 512;
+const transformPassthrough = new Set();
+
+function rememberTransformPassthrough(variantKey) {
+  transformPassthrough.delete(variantKey);
+  transformPassthrough.add(variantKey);
+  while (transformPassthrough.size > TRANSFORM_PASSTHROUGH_LIMIT)
+    transformPassthrough.delete(transformPassthrough.values().next().value);
+}
+
+async function rawImageEtag(key, raw) {
+  const cached = imageHashCache.get(key);
+  if (cached && cached.expires > Date.now()) return '"' + cached.sha256 + '"';
+  const sha256 = await sha256Hex(raw.bytes);
+  rememberImageHash(key, sha256);
+  return '"' + sha256 + '"';
+}
+
+async function rawImageResponse(key, raw, extra, ifNoneMatch) {
+  const headers = { ...(extra || {}) };
+  const etag = await rawImageEtag(key, raw).catch(() => "");
+  if (etag) headers.ETag = etag;
+  if (etag && etagMatches(ifNoneMatch, etag))
+    return new Response(null, {
+      status: 304,
+      headers: imageHeaders(raw.type, undefined, headers),
+    });
+  return new Response(raw.bytes, {
+    headers: imageHeaders(raw.type, raw.bytes.byteLength, headers),
   });
+}
+
+/** Grayscale/line-art pages get higher fidelity; noisy color pages stay lean. */
+export function transformQualityForContent(format, grayscale) {
+  if (format === "avif")
+    return { quality: grayscale ? 62 : 50, effort: 1 };
+  return { quality: grayscale ? 90 : 80, effort: 2 };
+}
+
+function transformPriority(value) {
+  if (value === "low" || value === -1) return -1;
+  if (value === "high" || value === 1) return 1;
+  return 0;
 }
 
 /** AVIF decoders commonly fail or fall back above 8192 px on mobile GPUs. */
@@ -1127,8 +1232,9 @@ export function imageTransformFormatForHeight(
   return outputHeight > maxAvifHeight ? "webp" : "avif";
 }
 
-async function transformImage(key, value, width, format) {
-  const raw = await ensureSharedDone(key, value);
+async function transformImage(key, value, width, format, signal, priority = 0) {
+  const raw = await waitForSignal(ensureSharedDone(key, value), signal);
+  throwIfAborted(signal);
   const dims = imageDimensions(raw.bytes);
   if (dims) rememberImageMeta(key, { ...dims, type: raw.type });
   if (!format) return { fallback: raw };
@@ -1138,43 +1244,63 @@ async function transformImage(key, value, width, format) {
       : dims?.height || 0;
   const encodeFormat = imageTransformFormatForHeight(format, outputHeight);
   const sharp = await loadImageEncoder();
-  if (!sharp) return { fallback: raw };
+  if (!sharp) return { fallback: raw, cachePassthrough: true };
   try {
-    const encoded = await transformLimiter.run(async () => {
-      let pipeline = sharp(raw.bytes, {
+    let grayscale = false;
+    try {
+      const meta = await sharp(raw.bytes, {
         failOn: "none",
         sequentialRead: true,
         limitInputPixels: 180_000_000,
-      }).rotate();
-      if (width)
-        pipeline = pipeline.resize({
-          width,
-          withoutEnlargement: true,
-          fit: "inside",
-        });
-      // Low encoder effort keeps first-read latency low on large noisy pages;
-      // the size difference against slow presets is small for reader widths.
-      return encodeFormat === "avif"
-        ? pipeline
-            .avif({ quality: 50, effort: 1 })
-            .toBuffer({ resolveWithObject: true })
-        : pipeline
-            .webp({ quality: 80, effort: 2 })
-            .toBuffer({ resolveWithObject: true });
-    });
+      }).metadata();
+      grayscale = meta.space === "b-w" || meta.channels === 1;
+    } catch {}
+    const quality = transformQualityForContent(encodeFormat, grayscale);
+    const encoded = await transformLimiter.run(
+      async () => {
+        throwIfAborted(signal);
+        let pipeline = sharp(raw.bytes, {
+          failOn: "none",
+          sequentialRead: true,
+          limitInputPixels: 180_000_000,
+        }).rotate();
+        if (width)
+          pipeline = pipeline.resize({
+            width,
+            withoutEnlargement: true,
+            fit: "inside",
+          });
+        return encodeFormat === "avif"
+          ? pipeline
+              .avif(quality)
+              .toBuffer({ resolveWithObject: true })
+          : pipeline
+              .webp(quality)
+              .toBuffer({ resolveWithObject: true });
+      },
+      signal,
+      { priority },
+    );
+    throwIfAborted(signal);
     const bytes = new Uint8Array(encoded.data);
-    if (!bytes.byteLength) return { fallback: raw };
+    // Never return a transcode larger than the original page; keep the raw
+    // bytes and remember that decision for this variant.
+    if (!bytes.byteLength || bytes.byteLength >= raw.bytes.byteLength)
+      return { fallback: raw, cachePassthrough: true };
     return {
       variant: {
         bytes,
+        etag: '"' + (await sha256Hex(bytes)) + '"',
         type: encodeFormat === "avif" ? "image/avif" : "image/webp",
         width: encoded.info.width || width || dims?.width || 0,
         height: encoded.info.height || dims?.height || 0,
       },
     };
-  } catch {
-    // Queue saturation or an encoder failure falls back to raw bytes.
-    return { fallback: raw };
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    // Queue saturation or a transient encoder failure falls back to raw
+    // bytes without permanently disabling this variant.
+    return { fallback: raw, cachePassthrough: false };
   }
 }
 
@@ -1189,26 +1315,30 @@ async function transformImage(key, value, width, format) {
 export async function cachedMangaImage(value, options = {}) {
   const key = mangaImageUrl(value);
   const width = normalizeImageWidth(options.width);
+  const signal = options.signal;
+  const ifNoneMatch = options.ifNoneMatch || "";
+  const priority = transformPriority(options.priority);
   const explicitFormat =
     options.format === "webp" || options.format === "avif"
       ? options.format
       : "";
   const format =
     explicitFormat || negotiateImageFormat(options.format || "auto", options.accept);
+  throwIfAborted(signal);
   if (!width && !format) {
     const hit = imageCache.get(key);
     if (hit) {
       imageCache.delete(key);
       imageCache.set(key, hit);
-      return new Response(hit.bytes, {
-        headers: imageHeaders(hit.type, hit.bytes.byteLength),
-      });
+      throwIfAborted(signal);
+      return rawImageResponse(key, hit, {}, ifNoneMatch);
     }
     const shared = imageShared(key, value);
     try {
-      await shared.ready;
+      await waitForSignal(shared.ready, signal);
     } catch (e) {
-      if (imageInFlight.get(key) === shared) imageInFlight.delete(key);
+      if (!signal?.aborted && imageInFlight.get(key) === shared)
+        imageInFlight.delete(key);
       throw e;
     }
     return streamShared(shared);
@@ -1219,36 +1349,83 @@ export async function cachedMangaImage(value, options = {}) {
   if (cached) {
     transformCache.delete(variantKey);
     transformCache.set(variantKey, cached);
-    return new Response(cached.bytes, {
-      headers: transformHeaders(cached, autoFormat),
-    });
+    throwIfAborted(signal);
+    return variantResponse(cached, autoFormat, ifNoneMatch);
+  }
+  if (transformPassthrough.has(variantKey)) {
+    transformPassthrough.delete(variantKey);
+    transformPassthrough.add(variantKey);
+    const raw = await waitForSignal(ensureSharedDone(key, value), signal);
+    throwIfAborted(signal);
+    return rawImageResponse(
+      key,
+      raw,
+      autoFormat ? { Vary: "Accept" } : {},
+      ifNoneMatch,
+    );
   }
   let pending = transformInFlight.get(variantKey);
   if (!pending) {
-    pending = (async () => {
-      const outcome = await transformImage(key, value, width, format);
+    const controller = new AbortController();
+    const entry = {
+      controller,
+      priority,
+      waiters: 0,
+      settled: false,
+      promise: null,
+    };
+    const task = (async () => {
+      const outcome = await transformImage(
+        key,
+        value,
+        width,
+        format,
+        controller.signal,
+        priority,
+      );
       if (outcome.variant) rememberVariant(variantKey, outcome.variant);
+      else if (outcome.cachePassthrough)
+        rememberTransformPassthrough(variantKey);
       return outcome;
     })();
-    transformInFlight.set(variantKey, pending);
+    entry.promise = task.finally(() => {
+      entry.settled = true;
+      if (transformInFlight.get(variantKey) === entry)
+        transformInFlight.delete(variantKey);
+    });
+    entry.promise.catch(() => {});
+    transformInFlight.set(variantKey, entry);
+    pending = entry;
   }
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    signal?.removeEventListener("abort", onAbort);
+    pending.waiters--;
+    if (pending.waiters <= 0 && !pending.settled) {
+      if (transformInFlight.get(variantKey) === pending)
+        transformInFlight.delete(variantKey);
+      pending.controller.abort(abortError(signal));
+    }
+  };
+  const onAbort = () => release();
+  pending.waiters++;
+  if (signal) signal.addEventListener("abort", onAbort, { once: true });
   let outcome;
   try {
-    outcome = await pending;
+    outcome = await waitForSignal(pending.promise, signal);
   } finally {
-    if (transformInFlight.get(variantKey) === pending)
-      transformInFlight.delete(variantKey);
+    release();
   }
   if (outcome.variant)
-    return new Response(outcome.variant.bytes, {
-      headers: transformHeaders(outcome.variant, autoFormat),
-    });
-  const raw = outcome.fallback;
-  return new Response(raw.bytes, {
-    headers: imageHeaders(raw.type, raw.bytes.byteLength, {
-      ...(autoFormat ? { Vary: "Accept" } : {}),
-    }),
-  });
+    return variantResponse(outcome.variant, autoFormat, ifNoneMatch);
+  return rawImageResponse(
+    key,
+    outcome.fallback,
+    autoFormat ? { Vary: "Accept" } : {},
+    ifNoneMatch,
+  );
 }
 
 async function fetchMangaImagePrefix(value) {
@@ -1474,6 +1651,7 @@ export function resetMangaCachesForTests() {
   transformCache.clear();
   transformCacheBytes = 0;
   transformInFlight.clear();
+  transformPassthrough.clear();
   mangaCache.clear();
   mangaInFlight.clear();
   sharpLoader = null;

@@ -16,6 +16,7 @@ import {
   imageDimensions,
   imageTransformFormatForHeight,
   resetMangaCachesForTests,
+  transformQualityForContent,
 } from "../server/manga.mjs";
 import {
   createConcurrencyLimiter,
@@ -213,7 +214,7 @@ test("image metadata is parsed from a prefix, single-flighted and cached", async
 test("image transforms cache WebP/AVIF variants and fall back to raw bytes without an encoder", async () => {
   resetMangaCachesForTests();
   const original = globalThis.fetch;
-  const png = await readFile("tests/fixtures/page.png");
+  const png = await readFile("public/icon-192.png");
   let calls = 0;
   globalThis.fetch = async () => {
     calls++;
@@ -230,9 +231,10 @@ test("image transforms cache WebP/AVIF variants and fall back to raw bytes witho
     assert.equal(webp.headers.get("content-type"), "image/webp");
     const webpBytes = new Uint8Array(await webp.arrayBuffer());
     assert.equal(webp.headers.get("content-length"), String(webpBytes.length));
+    assert.ok(webpBytes.length < png.length);
     assert.equal(Buffer.from(webpBytes.subarray(0, 4)).toString("ascii"), "RIFF");
     assert.equal(Buffer.from(webpBytes.subarray(8, 12)).toString("ascii"), "WEBP");
-    assert.equal(webp.headers.get("x-image-width"), "1");
+    assert.equal(webp.headers.get("x-image-width"), "192");
     assert.equal(calls, 1);
     const cachedWebp = await cachedMangaImage(url, {
       width: 800,
@@ -339,6 +341,410 @@ test("transform concurrency limiter bounds active work and rejects queue overflo
   assert.equal(limiter.stats().active, 0);
   assert.equal(limiter.stats().queued, 0);
   assert.equal(limiter.stats().completed, 3);
+});
+
+test("transform limiter prioritizes urgent pages, cancels queued work and evicts low priority", async () => {
+  const limiter = createConcurrencyLimiter({ concurrency: 1, maxQueue: 2 });
+  const order = [];
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const first = limiter.run(async () => {
+    await gate;
+    order.push("first");
+    return "first";
+  });
+  const low = limiter.run(
+    () => {
+      order.push("low");
+      return "low";
+    },
+    undefined,
+    { priority: -1 },
+  );
+  const high = limiter.run(
+    () => {
+      order.push("high");
+      return "high";
+    },
+    undefined,
+    { priority: 1 },
+  );
+  const lowCheck = assert.rejects(low, QueueFullError);
+  const normal = limiter.run(
+    () => {
+      order.push("normal");
+      return "normal";
+    },
+    undefined,
+    { priority: 0 },
+  );
+  await lowCheck;
+  release();
+  assert.equal(await first, "first");
+  assert.equal(await high, "high");
+  assert.equal(await normal, "normal");
+  assert.deepEqual(order, ["first", "high", "normal"]);
+  assert.equal(limiter.stats().rejected, 1);
+
+  const cancelLimiter = createConcurrencyLimiter({
+    concurrency: 1,
+    maxQueue: 2,
+  });
+  let releaseCancel;
+  const cancelGate = new Promise((resolve) => (releaseCancel = resolve));
+  const blocker = cancelLimiter.run(() => cancelGate);
+  const controller = new AbortController();
+  let cancelledRan = false;
+  const cancelled = cancelLimiter.run(
+    () => {
+      cancelledRan = true;
+      return "never";
+    },
+    controller.signal,
+  );
+  const next = cancelLimiter.run(() => "next");
+  controller.abort();
+  await assert.rejects(cancelled, (error) => error?.name === "AbortError");
+  assert.equal(cancelLimiter.stats().cancelled, 1);
+  await sleep(5);
+  releaseCancel("blocked");
+  assert.equal(await blocker, "blocked");
+  assert.equal(await next, "next");
+  assert.equal(cancelledRan, false);
+  const preAborted = new AbortController();
+  preAborted.abort();
+  await assert.rejects(
+    cancelLimiter.run(() => "never", preAborted.signal),
+    (error) => error?.name === "AbortError",
+  );
+});
+
+test("content-aware transforms never bloat, cache passthrough and answer conditional requests", async () => {
+  resetMangaCachesForTests();
+  const original = globalThis.fetch;
+  const png = await readFile("tests/fixtures/page.png");
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return new Response(png, {
+      headers: {
+        "Content-Type": "image/png",
+        "Content-Length": String(png.length),
+      },
+    });
+  };
+  try {
+    assert.ok(
+      transformQualityForContent("webp", true).quality >
+        transformQualityForContent("webp", false).quality,
+    );
+    assert.ok(
+      transformQualityForContent("avif", true).quality >
+        transformQualityForContent("avif", false).quality,
+    );
+    const url = IMAGE_HOST + "etag-test.png";
+    const first = await cachedMangaImage(url, {
+      width: 800,
+      format: "webp",
+      priority: "low",
+    });
+    const etag = first.headers.get("etag");
+    assert.match(etag || "", /^"[a-f0-9]{64}"$/);
+    assert.equal(first.headers.get("content-type"), "image/webp");
+    const firstBytes = new Uint8Array(await first.arrayBuffer());
+    const cached = await cachedMangaImage(url, {
+      width: 800,
+      format: "webp",
+      ifNoneMatch: etag,
+    });
+    assert.equal(cached.status, 304);
+    assert.equal(cached.headers.get("etag"), etag);
+    assert.equal(cached.headers.get("content-type"), "image/webp");
+    assert.equal((await cached.arrayBuffer()).byteLength, 0);
+    const fresh = await cachedMangaImage(url, {
+      width: 800,
+      format: "webp",
+      ifNoneMatch: '"stale"',
+    });
+    assert.equal(fresh.status, 200);
+    assert.deepEqual(
+      new Uint8Array(await fresh.arrayBuffer()),
+      firstBytes,
+    );
+    assert.equal(calls, 1);
+    const aborted = new AbortController();
+    aborted.abort();
+    await assert.rejects(
+      cachedMangaImage(url, {
+        width: 800,
+        format: "webp",
+        signal: aborted.signal,
+      }),
+      (error) => error?.name === "AbortError",
+    );
+  } finally {
+    globalThis.fetch = original;
+    resetMangaCachesForTests();
+  }
+
+  // A tiny already-WebP page would grow if re-encoded, so raw bytes pass
+  // through and the passthrough decision is remembered.
+  resetMangaCachesForTests();
+  const rawWebp = Buffer.from(
+    "UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoCAAIADMDOJaQAA3AA/uxnAAA=",
+    "base64",
+  );
+  let rawCalls = 0;
+  globalThis.fetch = async () => {
+    rawCalls++;
+    return new Response(rawWebp, {
+      headers: { "Content-Type": "image/webp" },
+    });
+  };
+  try {
+    const url = IMAGE_HOST + "no-bloat.webp";
+    const first = await cachedMangaImage(url, { format: "webp" });
+    assert.equal(first.headers.get("content-type"), "image/webp");
+    assert.equal(first.headers.get("x-image-width"), null);
+    assert.equal(
+      first.headers.get("etag"),
+      '"' + createHash("sha256").update(rawWebp).digest("hex") + '"',
+    );
+    assert.deepEqual(
+      new Uint8Array(await first.arrayBuffer()),
+      new Uint8Array(rawWebp),
+    );
+    const second = await cachedMangaImage(url, {
+      format: "webp",
+      ifNoneMatch: first.headers.get("etag"),
+    });
+    assert.equal(second.status, 304);
+    assert.equal(rawCalls, 1);
+  } finally {
+    globalThis.fetch = original;
+    resetMangaCachesForTests();
+  }
+
+  // Raw fallback without an encoder still gets a reusable validator.
+  process.env.MOCHI_DISABLE_IMAGE_TRANSFORM = "1";
+  let fallbackCalls = 0;
+  globalThis.fetch = async () => {
+    fallbackCalls++;
+    return new Response(png, { headers: { "Content-Type": "image/png" } });
+  };
+  try {
+    resetMangaCachesForTests();
+    const url = IMAGE_HOST + "fallback-etag.png";
+    const first = await cachedMangaImage(url, {
+      width: 800,
+      format: "webp",
+    });
+    assert.equal(first.headers.get("content-type"), "image/png");
+    const etag = first.headers.get("etag");
+    assert.ok(etag);
+    const second = await cachedMangaImage(url, {
+      width: 800,
+      format: "webp",
+      ifNoneMatch: etag,
+    });
+    assert.equal(second.status, 304);
+    assert.equal(fallbackCalls, 1);
+  } finally {
+    delete process.env.MOCHI_DISABLE_IMAGE_TRANSFORM;
+    globalThis.fetch = original;
+    resetMangaCachesForTests();
+  }
+});
+
+test("image route honors conditional ETag, priority and abort cancellation", async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), "mochi-route-etag-"));
+  const original = globalThis.fetch;
+  const png = await readFile("tests/fixtures/page.png");
+  let calls = 0;
+  globalThis.fetch = async (input, init) => {
+    const target = typeof input === "string" ? input : input.url || String(input);
+    if (target.startsWith(IMAGE_HOST)) {
+      calls++;
+      return new Response(png, {
+        headers: {
+          "Content-Type": "image/png",
+          "Content-Length": String(png.length),
+        },
+      });
+    }
+    return original(input, init);
+  };
+  let app;
+  try {
+    app = await startLocal({ dataDir, guardDns: false });
+    const imageUrl = IMAGE_HOST + "route-etag.png";
+    const firstParams = new URLSearchParams({
+      url: imageUrl,
+      w: "800",
+      format: "webp",
+      priority: "low",
+    });
+    const first = await fetch(app.url + "/api/manga/image?" + firstParams);
+    assert.equal(first.status, 200);
+    const etag = first.headers.get("etag");
+    assert.ok(etag);
+    assert.equal(first.headers.get("x-image-width"), "1");
+    await first.arrayBuffer();
+    const second = await fetch(
+      app.url +
+        "/api/manga/image?" +
+        new URLSearchParams({ url: imageUrl, w: "800", format: "webp" }),
+      { headers: { "If-None-Match": etag } },
+    );
+    assert.equal(second.status, 304);
+    assert.equal((await second.arrayBuffer()).byteLength, 0);
+    assert.equal(calls, 1);
+    const aborted = new AbortController();
+    aborted.abort();
+    await assert.rejects(
+      fetch(
+        app.url +
+          "/api/manga/image?" +
+          new URLSearchParams({
+            url: IMAGE_HOST + "route-abort.png",
+            w: "800",
+            format: "webp",
+          }),
+        { signal: aborted.signal },
+      ),
+      (error) => error?.name === "AbortError",
+    );
+  } finally {
+    globalThis.fetch = original;
+    await app?.close();
+    await rm(dataDir, { recursive: true, force: true });
+    resetMangaCachesForTests();
+  }
+});
+
+test("service worker bounds page images and revalidates with ETag 304", async () => {
+  const source = await readFile("public/sw.js", "utf8");
+  const store = new Map();
+  const cacheApi = {
+    match: async (key) => {
+      const url = typeof key === "string" ? key : key.url;
+      const hit = store.get(url);
+      return hit ? hit.clone() : undefined;
+    },
+    put: async (key, response) => {
+      const url = typeof key === "string" ? key : key.url;
+      store.delete(url);
+      store.set(url, response.clone());
+    },
+    delete: async (key) => {
+      const url = typeof key === "string" ? key : key.url;
+      return store.delete(url);
+    },
+    keys: async () => [...store.keys()].map((url) => new Request(url)),
+    addAll: async () => {},
+  };
+  const stores = new Map();
+  const caches = {
+    open: async (name) => {
+      if (!stores.has(name)) stores.set(name, cacheApi);
+      return stores.get(name);
+    },
+    keys: async () => [...stores.keys()],
+    delete: async (name) => stores.delete(name),
+  };
+  const listeners = {};
+  const self = {
+    addEventListener: (type, fn) => {
+      listeners[type] = fn;
+    },
+    skipWaiting: async () => {},
+    clients: { claim: async () => {} },
+  };
+  const base = "https://mochi.test";
+  const requests = [];
+  const imageBytes = new TextEncoder().encode("RIFF-fake-page-image");
+  const fetchImpl = async (input, init) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    requests.push({
+      url: request.url,
+      ifNoneMatch: request.headers.get("if-none-match"),
+    });
+    if (request.url.includes("missing")) throw new Error("offline");
+    if (request.headers.get("if-none-match") === '"page-v1"')
+      return new Response(null, {
+        status: 304,
+        headers: { ETag: '"page-v1"' },
+      });
+    return new Response(imageBytes, {
+      status: 200,
+      headers: {
+        "Content-Type": "image/webp",
+        "Cache-Control": "public, max-age=86400",
+        "Content-Length": String(imageBytes.length),
+        ETag: '"page-v1"',
+      },
+    });
+  };
+  const run = new Function("self", "caches", "location", "fetch", source);
+  run(self, caches, { origin: base }, fetchImpl);
+  async function dispatch(url, options) {
+    const request = new Request(url, options);
+    let response;
+    const waits = [];
+    const event = {
+      request,
+      respondWith(value) {
+        response = Promise.resolve(value);
+      },
+      waitUntil(value) {
+        waits.push(Promise.resolve(value));
+      },
+    };
+    listeners.fetch(event);
+    const result = response ? await response : null;
+    await Promise.allSettled(waits);
+    return result;
+  }
+  const firstUrl = base + "/api/manga/image?url=page-1&w=800";
+  const first = await dispatch(firstUrl);
+  assert.equal(first.status, 200);
+  assert.deepEqual(
+    new Uint8Array(await first.arrayBuffer()),
+    imageBytes,
+  );
+  assert.equal(store.size, 1);
+  const before = requests.length;
+  const second = await dispatch(firstUrl);
+  assert.equal(second.status, 200);
+  assert.deepEqual(
+    new Uint8Array(await second.arrayBuffer()),
+    imageBytes,
+  );
+  const revalidated = requests.slice(before);
+  assert.equal(revalidated.length, 1);
+  assert.equal(revalidated[0].ifNoneMatch, '"page-v1"');
+  assert.equal(store.size, 1);
+
+  const missing = await dispatch(base + "/api/manga/image?url=missing");
+  assert.equal(missing.status, 503);
+  for (let i = 0; i < 121; i++)
+    await dispatch(base + "/api/manga/image?url=bulk-" + i);
+  assert.equal(store.size, 120);
+  assert.equal(store.has(firstUrl), false);
+  assert.equal(
+    store.has(base + "/api/manga/image?url=bulk-0"),
+    false,
+  );
+  assert.equal(
+    store.has(base + "/api/manga/image?url=bulk-120"),
+    true,
+  );
+  const rangeResponse = await dispatch(firstUrl, {
+    headers: { Range: "bytes=0-1" },
+  });
+  assert.equal(rangeResponse, null);
+  const noStoreResponse = await dispatch(firstUrl, { cache: "no-store" });
+  assert.equal(noStoreResponse, null);
 });
 
 test("page fingerprints reuse cached raw bytes without another upstream fetch", async () => {

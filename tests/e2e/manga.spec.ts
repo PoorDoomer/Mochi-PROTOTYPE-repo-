@@ -122,7 +122,7 @@ test("manga reader handles image failures, modes, direction, resume and offline 
     await route.fulfill({ json: data });
   });
   let fail = true;
-  await page.route("**/api/manga/image?**", async (route) => {
+  await context.route("**/api/manga/image?**", async (route) => {
     if (fail) {
       fail = false;
       await route.fulfill({ status: 503, body: "Unavailable" });
@@ -283,7 +283,7 @@ test("long manga feeds continue across batches and later downloaded chapters rem
               },
     });
   });
-  await page.route("**/api/manga/image?**", (route) =>
+  await context.route("**/api/manga/image?**", (route) =>
     route.fulfill({ path: "public/icon-512.png", contentType: "image/png" }),
   );
   await page.goto("/manga/title/mangadex/" + title);

@@ -152,6 +152,9 @@ async function api(request, env) {
           width: u.searchParams.get("w") || "",
           format: u.searchParams.get("format") || "",
           accept: request.headers.get("accept") || "",
+          priority: u.searchParams.get("priority") || "",
+          ifNoneMatch: request.headers.get("if-none-match") || "",
+          signal: request.signal,
         });
   if (path === "/api/image-meta" && request.method === "GET") {
     const urls = u.searchParams.getAll("url").filter(Boolean);
@@ -644,6 +647,11 @@ async function handleRequest(request, env) {
         }),
       });
     } catch (e) {
+      if (e?.name === "AbortError" || request.signal?.aborted)
+        return new Response(null, {
+          status: 499,
+          headers: { "Cache-Control": "no-store" },
+        });
       const response = json(
         {
           error: e.message || "Something went wrong.",

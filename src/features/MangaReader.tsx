@@ -371,6 +371,14 @@ export function MangaReader({
   const [zoom, setZoom] = useState(1),
     [wide, setWide] = useState(() => matchMedia("(min-width:700px)").matches);
   const [scrubPreview, setScrubPreview] = useState<number | null>(null);
+  const [scrubbing, setScrubbing] = useState(false);
+  const [scrubImage, setScrubImage] = useState<{
+    index: number;
+    url: string;
+  } | null>(null);
+  const scrubTimer = useRef<number | undefined>(undefined);
+  const scrubPending = useRef<number | null>(null);
+  const scrubPointer = useRef(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const ratioCache = useRef(new Map<number, number>());
   const ratioFor = (index: number) => {
@@ -464,6 +472,36 @@ export function MangaReader({
       pageProxy(p.url, source, imageWidth ? { width: imageWidth } : undefined),
     );
   }, [pages, blobUrls, source, imageWidth]);
+  // Fast scrubbing decouples the preview from the committed page: the small
+  // thumbnail only updates after a short dwell, so dragging never fires a
+  // burst of full-resolution page requests.
+  useEffect(() => {
+    if (scrubPreview === null) {
+      setScrubImage(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const raw = pages[scrubPreview]?.url;
+      const fallback = urls[scrubPreview];
+      if (!fallback) return;
+      const url =
+        !raw ||
+        raw.startsWith("blob:") ||
+        fallback.startsWith("blob:") ||
+        source === "mochi"
+          ? fallback
+          : pageProxy(raw, source, { width: 180, priority: "low" });
+      setScrubImage({ index: scrubPreview, url });
+    }, 90);
+    return () => window.clearTimeout(timer);
+  }, [scrubPreview, pages, urls, source]);
+  useEffect(
+    () => () => {
+      if (scrubTimer.current !== undefined)
+        window.clearTimeout(scrubTimer.current);
+    },
+    [],
+  );
   const measuredRatio = useCallback((index: number, ratio: number) => {
     captureScrollAnchor();
     ratioCache.current.set(index, ratio);
@@ -1228,7 +1266,8 @@ export function MangaReader({
   // Prefetch next/previous spreads when paged, or the pages just past the
   // mounted window in the current scroll direction for vertical/webtoon.
   useEffect(() => {
-    if (loading || !urls.length || adaptive.prefetchDistance <= 0) return;
+    if (loading || !urls.length || adaptive.prefetchDistance <= 0 || scrubbing)
+      return;
     const targets =
       prefs.mode === "paged"
         ? spreads
@@ -1270,6 +1309,7 @@ export function MangaReader({
     stripEnd,
     prefetchImage,
     spreads,
+    scrubbing,
   ]);
   // Binge-reading warmup: near a chapter edge, prefetch the adjacent chapter's
   // manifest and first page so continuing feels immediate.
@@ -1279,7 +1319,8 @@ export function MangaReader({
       !pages.length ||
       !app.online ||
       source === "mochi" ||
-      adaptive.prefetchDistance <= 0
+      adaptive.prefetchDistance <= 0 ||
+      scrubbing
     )
       return;
     const adjacent =
@@ -1321,6 +1362,7 @@ export function MangaReader({
     imageWidth,
     adaptive.prefetchDistance,
     prefetchImage,
+    scrubbing,
   ]);
   useEffect(() => {
     let active = true;
@@ -1403,6 +1445,13 @@ export function MangaReader({
   const sliderValue = spreads
     ? Math.max(1, spreadIndex + 1)
     : Math.min(page + 1, pages.length || 1);
+  const shownPage = scrubPreview ?? page;
+  const shownSliderValue =
+    scrubbing && scrubPreview !== null
+      ? spreads
+        ? Math.max(1, spreads.findIndex((group) => group.includes(scrubPreview)) + 1)
+        : Math.min(pages.length || 1, scrubPreview + 1)
+      : sliderValue;
   const progress = pages.length
     ? Math.min(
         100,
@@ -2110,15 +2159,23 @@ export function MangaReader({
           </button>
                     <label className="reader-page-slider">
             <span>
-              Page {page + 1}
-              {step === 2 && page + 1 < pages.length
-                ? "–" + (page + 2)
+              Page {shownPage + 1}
+              {step === 2 && shownPage + 1 < pages.length
+                ? "–" + (shownPage + 2)
                 : ""}{" "}
               <small>/ {pages.length || "…"}</small>
             </span>
-            {scrubPreview !== null && urls[scrubPreview] && (
+            {scrubPreview !== null && (
               <span className="reader-scrub-preview" aria-hidden="true">
-                <img src={urls[scrubPreview]} alt="" decoding="async" />
+                {scrubImage?.index === scrubPreview && (
+                  <img
+                    key={scrubImage.index}
+                    src={scrubImage.url}
+                    alt=""
+                    decoding="async"
+                    fetchPriority="low"
+                  />
+                )}
                 <b>Page {scrubPreview + 1}</b>
               </span>
             )}
@@ -2128,7 +2185,7 @@ export function MangaReader({
               min="1"
               step={spreads ? 1 : step}
               max={sliderMax}
-              value={sliderValue}
+              value={shownSliderValue}
               style={
                 {
                   "--reader-progress":
@@ -2139,9 +2196,42 @@ export function MangaReader({
                 } as React.CSSProperties
               }
               disabled={loading || !pages.length}
-              onPointerDown={() => setScrubPreview(page)}
-              onPointerUp={() => setScrubPreview(null)}
-              onPointerCancel={() => setScrubPreview(null)}
+              onPointerDown={() => {
+                if (scrubTimer.current !== undefined) {
+                  window.clearTimeout(scrubTimer.current);
+                  scrubTimer.current = undefined;
+                }
+                scrubPointer.current = true;
+                scrubPending.current = page;
+                setScrubbing(true);
+                setScrubPreview(page);
+              }}
+              onPointerUp={() => {
+                scrubPointer.current = false;
+                if (scrubTimer.current !== undefined) {
+                  window.clearTimeout(scrubTimer.current);
+                  scrubTimer.current = undefined;
+                }
+                const target = scrubPending.current;
+                scrubPending.current = null;
+                setScrubPreview(null);
+                setScrubbing(false);
+                if (target !== null && target !== page) {
+                  pageRef.current = target;
+                  setPage(target);
+                  if (prefs.mode !== "paged") scrollPage(target);
+                }
+              }}
+              onPointerCancel={() => {
+                scrubPointer.current = false;
+                if (scrubTimer.current !== undefined) {
+                  window.clearTimeout(scrubTimer.current);
+                  scrubTimer.current = undefined;
+                }
+                scrubPending.current = null;
+                setScrubPreview(null);
+                setScrubbing(false);
+              }}
               onChange={(e) => {
                 const value = Number(e.target.value);
                 const n = spreads
@@ -2149,12 +2239,43 @@ export function MangaReader({
                       Math.max(0, Math.min(spreads.length - 1, value - 1))
                     ][0]
                   : pageAnchor(value - 1, pages.length, step);
+                scrubPending.current = n;
                 setScrubPreview(n);
-                pageRef.current = n;
-                setPage(n);
-                if (prefs.mode !== "paged") scrollPage(n);
+                const commit = () => {
+                  pageRef.current = n;
+                  setPage(n);
+                  if (prefs.mode !== "paged") scrollPage(n);
+                };
+                if (scrubPointer.current || scrubbing) {
+                  if (scrubTimer.current !== undefined)
+                    window.clearTimeout(scrubTimer.current);
+                  scrubTimer.current = window.setTimeout(() => {
+                    scrubTimer.current = undefined;
+                    const latest = scrubPending.current;
+                    if (latest !== null) {
+                      pageRef.current = latest;
+                      setPage(latest);
+                      if (prefs.mode !== "paged") scrollPage(latest);
+                    }
+                  }, 140);
+                } else commit();
               }}
-              onBlur={() => setScrubPreview(null)}
+              onBlur={() => {
+                scrubPointer.current = false;
+                if (scrubTimer.current !== undefined) {
+                  window.clearTimeout(scrubTimer.current);
+                  scrubTimer.current = undefined;
+                }
+                if (scrubbing && scrubPending.current !== null) {
+                  const target = scrubPending.current;
+                  pageRef.current = target;
+                  setPage(target);
+                  if (prefs.mode !== "paged") scrollPage(target);
+                }
+                scrubPending.current = null;
+                setScrubPreview(null);
+                setScrubbing(false);
+              }}
             />
           </label>
           <button

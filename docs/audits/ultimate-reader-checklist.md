@@ -33,9 +33,16 @@ commit/push.
 
 ## Wave C — Network, image pipeline & offline mastery
 
-- [ ] Smart sharp output: never bloat vs raw, content-aware quality for line-art.
-- [ ] ETag/304 conditional image cache + bounded service-worker page image cache.
-- [ ] Fast-scrub request protection and transform cancellation/deprioritization.
+- [x] Smart sharp output: content-aware grayscale/line-art quality policy; a
+  transcode is never returned when it would be larger than the raw page, and
+  passthrough decisions are remembered per variant instead of re-encoding.
+- [x] ETag/304 conditional image cache (raw and transformed variants share SHA-256
+  validators) + bounded 120-entry LRU service-worker page image cache with
+  stale-while-revalidate conditional checks; downloads bypass it explicitly.
+- [x] Fast-scrub request protection (debounced page commits, dwell-debounced
+  low-res preview, prefetch paused while scrubbing) and transform cancellation /
+  deprioritization (low-priority preview jobs, abortable shared transforms,
+  queue cancellation + priority eviction, server 499 on aborted requests).
 
 ## Wave D — PDF, EPUB, CBZ parity & permanent gates
 
@@ -53,3 +60,7 @@ commit/push.
 - Wave B: `npm run typecheck`, `npm test`, `npm run build`; targeted Playwright
   reader suite across desktop + mobile (18 passed); live smoke confirmed smart
   spread grouping, Ctrl+wheel focal zoom, shortcut sheet, and auto-scroll.
+- Wave C: `npm run typecheck`, `npm test` (178 passed, 7 skipped), `npm run
+  build`; targeted Playwright reader/download suites across desktop + mobile (24
+  passed); browser smoke confirmed the bounded SW image cache, ETag 304
+  revalidation, and throttled fast-scrub preview/commit requests.

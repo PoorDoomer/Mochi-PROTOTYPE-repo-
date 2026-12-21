@@ -207,7 +207,12 @@ export const chapterPath = (source: string, id: string, chapter: string) =>
 export const pageProxy = (
   url: string,
   source?: string,
-  options?: { width?: number; format?: "webp" | "avif" | "auto" },
+  options?: {
+    width?: number;
+    format?: "webp" | "avif" | "auto";
+    priority?: "low";
+    bypassCache?: boolean;
+  },
 ) => {
   if (source === "mochi" && /^\/assets\/delivery-[1-6]\.svg$/.test(url))
     return url;
@@ -215,6 +220,8 @@ export const pageProxy = (
   if (options?.width && Number.isFinite(options.width) && options.width > 0)
     params.set("w", String(Math.round(options.width)));
   if (options?.format) params.set("format", options.format);
+  if (options?.priority === "low") params.set("priority", "low");
+  if (options?.bypassCache) params.set("sw", "bypass");
   const endpoint = mangaAddonEndpoint(source);
   if (endpoint) params.set("endpoint", endpoint);
   return apiOrigin() + "/api/manga/image?" + params;
@@ -551,7 +558,10 @@ export async function downloadChapter(
         let blob = await getFile(k + ":" + (i + j));
         const cached = !!blob?.size && blob.type.startsWith("image/");
         if (!blob || !cached) {
-          const r = await fetch(pageProxy(p.url, source), { signal });
+          const r = await fetch(
+            pageProxy(p.url, source, { bypassCache: true }),
+            { signal },
+          );
           if (!r.ok)
             throw new Error(
               "Page " +
