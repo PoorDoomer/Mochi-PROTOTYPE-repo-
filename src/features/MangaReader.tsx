@@ -65,6 +65,14 @@ import {
   stripWindow,
   verticalPrefetchTargets,
 } from "../core/reader-performance";
+import {
+  HeightIndex,
+  anchorPage,
+  estimatedPageSlotHeight,
+  nextPagedStep,
+  planSpreads,
+  previousPagedStep,
+} from "../reader-core";
 type ReaderPrefs = {
   autoLayout?: boolean;
   spread?: boolean;
@@ -138,6 +146,8 @@ const PageImage = memo(function PageImage({
   aspect,
   onRatio,
   onSettled,
+  virtualTop,
+  virtualHeight,
 }: {
   url: string;
   index: number;
@@ -146,6 +156,8 @@ const PageImage = memo(function PageImage({
   aspect?: number;
   onRatio?: (index: number, ratio: number) => void;
   onSettled?: (index: number) => void;
+  virtualTop?: number;
+  virtualHeight?: number;
 }) {
   // Callers key this state by resource URL. A passive reset could overwrite
   // a cached image's load event; retries reset before replacing the image.
@@ -155,11 +167,24 @@ const PageImage = memo(function PageImage({
   useEffect(() => {
     if (aspect && state === "loading") setRatio(aspect);
   }, [aspect, state]);
+  const virtual = virtualTop !== undefined && virtualHeight !== undefined;
   return (
     <figure
-      className={"manga-page" + (state === "ready" ? " is-ready" : "")}
+      className={
+        "manga-page" +
+        (state === "ready" ? " is-ready" : "") +
+        (virtual ? " manga-page-virtual" : "")
+      }
       data-page={index}
-      style={{ aspectRatio: ratio }}
+      style={
+        virtual
+          ? {
+              top: virtualTop + "px",
+              height: virtualHeight + "px",
+              aspectRatio: "auto",
+            }
+          : { aspectRatio: ratio }
+      }
     >
       {active && (
         <>
@@ -393,36 +418,13 @@ export function MangaReader({
   const spreadMode = prefs.mode === "paged" && !!prefs.spread && wide;
   const spreads: number[][] | null =
     spreadMode && pages.length
-      ? (() => {
-          const groups: number[][] = [];
-          let index = 0;
-          if (prefs.spreadOffset) {
-            groups.push([0]);
-            index = 1;
-          }
-          while (index < pages.length) {
-            const ratio = ratioFor(index);
-            const portrait = !ratio || ratio <= 1.05;
-            const nextRatio = ratioFor(index + 1);
-            const nextPortrait = !nextRatio || nextRatio <= 1.05;
-            if (portrait && nextPortrait && index + 1 < pages.length) {
-              groups.push([index, index + 1]);
-              index += 2;
-            } else {
-              groups.push([index]);
-              index += 1;
-            }
-          }
-          return groups;
-        })()
+      ? planSpreads(pages.length, ratioFor, { offset: prefs.spreadOffset })
       : null;
   const spreadIndex = spreads
     ? spreads.findIndex((group) => group.includes(position))
     : -1;
   const baseStep = prefs.spread && wide && prefs.mode === "paged" ? 2 : 1;
-  const page = spreads
-    ? spreads[Math.max(0, spreadIndex)]?.[0] ?? 0
-    : pageAnchor(position, pages.length, baseStep);
+  const page = anchorPage(position, pages.length, baseStep, spreads);
   const renderedPages = spreads
     ? spreads[Math.max(0, spreadIndex)] || [page]
     : Array.from({ length: baseStep }, (_, offset) => page + offset).filter(
@@ -516,6 +518,35 @@ export function MangaReader({
     : { start: 0, end: Math.max(0, urls.length - 1) };
   const stripStart = strip.start;
   const stripEnd = virtualStrip ? strip.end : urls.length - 1;
+  // O(log N) height index powers vertical virtualization and scroll lookup
+  // without mounting O(N) spacers or synchronous elementFromPoint hit tests.
+  const layoutWidth = Math.max(
+    160,
+    Math.min(signals.viewportWidth || innerWidth, prefs.width),
+  );
+  const verticalGap = prefs.mode === "vertical" ? 10 : 0;
+  const heightIndex = useMemo(() => {
+    if (prefs.mode === "paged" || !urls.length) return new HeightIndex([]);
+    return new HeightIndex(
+      Array.from({ length: urls.length }, (_, index) =>
+        estimatedPageSlotHeight(
+          layoutWidth,
+          ratioFor(index),
+          index < urls.length - 1 ? verticalGap : 0,
+        ),
+      ),
+    );
+  }, [
+    prefs.mode,
+    urls.length,
+    layoutWidth,
+    verticalGap,
+    pages,
+    ratioVersion,
+  ]);
+  const heightIndexRef = useRef(heightIndex);
+  heightIndexRef.current = heightIndex;
+  const stripRef = useRef<HTMLDivElement>(null);
   useReadingSession(!loading && pages.length ? media : undefined);
   useEffect(() => {
     const update = () => setSignals(detectReaderSignals());
@@ -937,52 +968,17 @@ export function MangaReader({
       if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [pageUrl, pageRaw, media?.id, source]);
-  useEffect(() => {
-    if (prefs.mode === "paged" || loading || !reader.current) return;
-    // One observer owns the reading anchor. Independent page callbacks can
-    // arrive out of order after a jump or image resize and undo progress.
-    const visible = new Set<HTMLElement>();
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) visible.add(entry.target as HTMLElement);
-          else visible.delete(entry.target as HTMLElement);
-        }
-        if (!resume.current || jumpTarget.current !== null) return;
-        const anchor = innerHeight * 0.2;
-        let selected: HTMLElement | undefined,
-          distance = Infinity;
-        for (const element of visible) {
-          const rect = element.getBoundingClientRect();
-          const gap =
-            rect.top > anchor
-              ? rect.top - anchor
-              : rect.bottom < anchor
-                ? anchor - rect.bottom
-                : 0;
-          if (gap < distance) {
-            selected = element;
-            distance = gap;
-          }
-        }
-        if (selected) setPage(Number(selected.dataset.page));
-      },
-      { rootMargin: "-15% 0px -60% 0px", threshold: 0 },
-    );
-    reader.current
-      .querySelectorAll(".manga-page")
-      .forEach((element) => observer.observe(element));
-    return () => observer.disconnect();
-  }, [
-    prefs.mode,
-    loading,
-    urls.length,
-    stripStart,
-    stripEnd,
-  ]);
-  // Off-window placeholders cover pages outside the mounted window. A scroll
-  // jump (scrollbar drag, assistive scroll) can land on one directly; point
-  // lookup recovers the page index and re-centers the window around it.
+  const scrollToVirtualPage = useCallback((target: number) => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const index = heightIndexRef.current;
+    const stripTop = strip.getBoundingClientRect().top + window.scrollY;
+    const y = Math.max(0, stripTop + index.offsetOf(target) - 68);
+    window.scrollTo({ top: y, behavior: "auto" });
+  }, []);
+  // One passive scroll listener owns the reading anchor. Page lookup is an
+  // O(log N) binary-lifting query over the height index: no observer teardown,
+  // no elementFromPoint hit tests, no O(N) spacer DOM.
   useEffect(() => {
     if (prefs.mode === "paged" || loading || !urls.length) return;
     let frame = 0;
@@ -996,13 +992,16 @@ export function MangaReader({
           lastScrollY.current = y;
           scrollAnchor.current = null;
         }
-        if (!resume.current) return;
-        const element = document
-          .elementFromPoint(innerWidth / 2, innerHeight * 0.2)
-          ?.closest<HTMLElement>(".manga-page[data-page], .manga-spacer[data-page]");
-        if (!element) return;
-        const next = Number(element.dataset.page);
-        if (Number.isInteger(next) && next !== pageRef.current) {
+        if (!resume.current || jumpTarget.current !== null) return;
+        const strip = stripRef.current;
+        if (!strip) return;
+        const stripTop = strip.getBoundingClientRect().top + window.scrollY;
+        const probe = Math.max(0, y + innerHeight * 0.2 - stripTop);
+        const next = Math.max(
+          0,
+          Math.min(urls.length - 1, heightIndexRef.current.indexAt(probe)),
+        );
+        if (next !== pageRef.current) {
           pageRef.current = next;
           setPage(next);
         }
@@ -1040,53 +1039,39 @@ export function MangaReader({
     },
     [app, source, id],
   );
-  const scrollPage = useCallback((target: number) => {
-    jumpTarget.current = target;
-    requestAnimationFrame(() => {
-      if (jumpTarget.current !== target) return;
-      reader.current
-        ?.querySelector('[data-page="' + target + '"]')
-        ?.scrollIntoView({ block: "start" });
-    });
-  }, []);
+  const scrollPage = useCallback(
+    (target: number) => {
+      jumpTarget.current = target;
+      requestAnimationFrame(() => {
+        if (jumpTarget.current !== target) return;
+        scrollToVirtualPage(target);
+        requestAnimationFrame(() => {
+          if (jumpTarget.current === target) jumpTarget.current = null;
+        });
+      });
+    },
+    [scrollToVirtualPage],
+  );
   const move = useCallback(
     (delta: number) => {
       if (loading || !pages.length) return;
-      if (spreads) {
-        const index = Math.max(
-          0,
-          spreads.findIndex((group) => group.includes(pageRef.current)),
-        );
-        if (delta > 0 && index >= spreads.length - 1) {
-          if (canContinue) navigateChapter(nextChapter);
+      if (prefs.mode === "paged") {
+        const next =
+          delta > 0
+            ? nextPagedStep(pageRef.current, step, pages.length, spreads)
+            : previousPagedStep(pageRef.current, step, pages.length, spreads);
+        if (next === null) {
+          if (delta > 0 && canContinue) navigateChapter(nextChapter);
+          else if (
+            delta < 0 &&
+            previousChapter &&
+            app.online
+          )
+            navigateChapter(previousChapter);
           return;
         }
-        const nextIndex = Math.max(
-          0,
-          Math.min(spreads.length - 1, index + delta),
-        );
-        const target = spreads[nextIndex][0];
-        pageRef.current = target;
-        setPage(target);
-        if (prefs.mode !== "paged") scrollPage(target);
-        return;
-      }
-      if (
-        prefs.mode === "paged" &&
-        delta > 0 &&
-        pageRef.current + step >= pages.length
-      ) {
-        if (canContinue) navigateChapter(nextChapter);
-        return;
-      }
-      if (
-        prefs.mode === "paged" &&
-        delta < 0 &&
-        pageRef.current <= 0 &&
-        previousChapter &&
-        app.online
-      ) {
-        navigateChapter(previousChapter);
+        pageRef.current = next;
+        setPage(next);
         return;
       }
       const target = pageAnchor(
@@ -1094,9 +1079,10 @@ export function MangaReader({
         pages.length,
         step,
       );
+      if (target === pageRef.current) return;
       pageRef.current = target;
       setPage(target);
-      if (prefs.mode !== "paged") scrollPage(target);
+      scrollPage(target);
     },
     [
       pages.length,
@@ -1233,15 +1219,17 @@ export function MangaReader({
     if (!loading && !resume.current && urls.length) {
       const target = pageRef.current;
       jumpTarget.current = target;
-      requestAnimationFrame(() => {
-        if (jumpTarget.current === target)
-          reader.current
-            ?.querySelector('[data-page="' + target + '"]')
-            ?.scrollIntoView({ block: "start" });
+      const timer = window.setTimeout(() => {
+        if (jumpTarget.current !== target) return;
+        scrollToVirtualPage(target);
         resume.current = true;
-      });
+        requestAnimationFrame(() => {
+          if (jumpTarget.current === target) jumpTarget.current = null;
+        });
+      }, 0);
+      return () => window.clearTimeout(timer);
     }
-  }, [prefs.mode, loading, urls.length]);
+  }, [prefs.mode, loading, urls.length, scrollToVirtualPage]);
   const prefetchImage = useCallback((url?: string, urgent = false) => {
     if (!url || url.startsWith("blob:")) return;
     const cache = prefetchedImages.current;
@@ -2069,28 +2057,32 @@ export function MangaReader({
               />
             </ZoomSurface>
           ) : (
-            Array.from({ length: urls.length }, (_, i) => {
-              if (i < stripStart || i > stripEnd)
+            <div
+              className="manga-virtual-strip"
+              ref={stripRef}
+              data-total-pages={urls.length}
+              style={{ height: heightIndex.totalHeight() + "px" }}
+            >
+              {Array.from({ length: urls.length }, (_, i) => {
+                if (i < stripStart || i > stripEnd) return null;
+                const u = urls[i];
+                if (!u) return null;
+                const gap = i < urls.length - 1 ? verticalGap : 0;
                 return (
-                  <PageSpacer
-                    key={chapter + ":" + i + ":" + urls[i]}
+                  <PageImage
+                    key={chapter + ":" + i + ":" + u}
+                    url={u}
                     index={i}
-                    ratio={ratioFor(i)}
+                    active={Math.abs(page - i) <= adaptive.activeRadius}
+                    priority={i === page}
+                    aspect={ratioFor(i)}
+                    onRatio={measuredRatio}
+                    virtualTop={heightIndex.offsetOf(i)}
+                    virtualHeight={Math.max(1, heightIndex.heightOf(i) - gap)}
                   />
                 );
-              const u = urls[i];
-              return (
-                <PageImage
-                  key={chapter + ":" + i + ":" + u}
-                  url={u}
-                  index={i}
-                  active={Math.abs(page - i) <= adaptive.activeRadius}
-                  priority={i === page}
-                  aspect={ratioFor(i)}
-                  onRatio={measuredRatio}
-                />
-              );
-            })
+              })}
+            </div>
           )}
         </div>
       )}

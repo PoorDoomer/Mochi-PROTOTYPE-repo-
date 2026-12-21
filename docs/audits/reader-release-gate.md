@@ -1,6 +1,6 @@
 # Reader performance & soak release gate
 
-Generated 2026-12-21T18:56:39.659Z on win32 (v26.12.1, 13th Gen Intel(R) Core(TM) i7-1355U).
+Generated 2026-12-21T19:27:06.605Z on win32 (v26.12.1, 13th Gen Intel(R) Core(TM) i7-1355U).
 
 - Overall status: `PASS`
 - Deterministic Node gate: virtual reader window/prefetch/spread/comic URL soak over real pure helpers, accelerated reading/playback soaks, and committed realistic browser benchmark gate evidence. Use --benchmark to re-run the 240-page browser benchmark with gates enabled.

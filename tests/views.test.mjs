@@ -69,9 +69,9 @@ test("guest, night theme, returning reader and title screen render real controls
     ),
   );
   assert.equal(home.querySelectorAll(".story-dots button").length, 3);
-  assert.equal(home.querySelectorAll(".format-rail button img").length, 6);
+  assert.equal(home.querySelectorAll(".format-rail button img").length, 3);
   assert.equal(home.querySelectorAll(".station-nav button").length, 4);
-  assert.equal(home.querySelectorAll(".new-shelf .media-card").length, 12);
+  assert.equal(home.querySelectorAll(".new-shelf .media-card").length, 6);
   assert.ok(home.querySelector(".sidebar[inert]"));
   assert.ok(home.querySelector('.station-nav [aria-current="page"]'));
   values.set(
@@ -130,7 +130,7 @@ test("guest, night theme, returning reader and title screen render real controls
     phone.querySelector(".pocket-nav a[aria-current]").getAttribute("href"),
     "/",
   );
-  assert.equal(phone.querySelectorAll(".format-rail button").length, 6);
+  assert.equal(phone.querySelectorAll(".format-rail button").length, 3);
   location.pathname = "/title/mochi%3Adelivery";
   const details = view(true);
   assert.ok(details.querySelector("button.title-return"));

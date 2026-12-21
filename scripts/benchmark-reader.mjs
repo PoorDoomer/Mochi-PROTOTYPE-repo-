@@ -657,18 +657,20 @@ async function scrollThrough(page, steps) {
 
 async function jumpTo(page, target) {
   return page.evaluate(async (pageIndex) => {
-    const targetElement = document.querySelector(
-      '.manga-spacer[data-page="' +
-        pageIndex +
-        '"], figure.manga-page[data-page="' +
-        pageIndex +
-        '"]',
+    const slider = document.querySelector(
+      'input[aria-label="Go to manga page"]',
     );
-    if (!targetElement) return { error: "page " + pageIndex + " missing" };
+    if (!slider) return { error: "page slider missing" };
     const titleExpected = " " + (pageIndex + 1) + " / ";
     const alt = "Manga page " + (pageIndex + 1);
     const started = performance.now();
-    targetElement.scrollIntoView({ block: "start" });
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set;
+    setter?.call(slider, String(pageIndex + 1));
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+    slider.dispatchEvent(new Event("change", { bubbles: true }));
     let decodeMs = 0;
     await new Promise((resolve, reject) => {
       const deadline = started + 30000;
@@ -1015,7 +1017,7 @@ try {
     maxPagedMounted: 2,
     maxScrollCls: 0.35,
     maxFinalCls: 0.35,
-    maxPagedClsAfterTurns: 0.5,
+    maxPagedClsAfterTurns: 0.02,
     minFps: 10,
     maxVerticalImageRequests: 90,
     maxPagedImageRequests: 70,
