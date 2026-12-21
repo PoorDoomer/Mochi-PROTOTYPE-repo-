@@ -32,7 +32,8 @@ function fakeWorker() {
       posted.push(message);
     },
   };
-  const respond = (id, bitmap) => worker.onmessage?.({ data: { id, bitmap } });
+  const respond = (id, bitmap, analysis) =>
+    worker.onmessage?.({ data: { id, bitmap, analysis } });
   const fail = (id, error) =>
     worker.onmessage?.({ data: { id, error } });
   return { worker, posted, respond, fail };
@@ -125,8 +126,15 @@ test("DecodePool dedupes concurrent requests, cancels when every waiter leaves a
   // Evict the oldest when a third bitmap exceeds maxEntries=2.
   const jobB = pool.request("https://img.test/b.png");
   const bitmapB = fakeBitmap();
-  respond(posted[1].id, bitmapB);
+  const analysis = {
+    panels: [{ x: 0, y: 0, width: 1, height: 1 }],
+    contentBounds: { x: 0, y: 0, width: 1, height: 1 },
+    cropped: false,
+    averageLuma: 200,
+  };
+  respond(posted[1].id, bitmapB, analysis);
   await jobB;
+  assert.equal(pool.analysisFor("https://img.test/b.png")?.panels.length, 1);
   const jobC = pool.request("https://img.test/c.png");
   const bitmapC = fakeBitmap();
   respond(posted[2].id, bitmapC);

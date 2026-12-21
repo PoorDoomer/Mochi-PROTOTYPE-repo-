@@ -1,3 +1,5 @@
+import type { PageAnalysis } from "./panel-detection.ts";
+
 export interface DecodeRequestOptions {
   width?: number;
   signal?: AbortSignal;
@@ -20,6 +22,7 @@ interface CacheEntry {
   bytes: number;
   width: number;
   height: number;
+  analysis?: PageAnalysis;
 }
 
 interface Waiter {
@@ -59,6 +62,7 @@ export class DecodePool {
   private readonly pending = new Map<number, PendingEntry>();
   private readonly inflightByUrl = new Map<string, number>();
   private readonly cache = new Map<string, CacheEntry>();
+  private readonly analysisByUrl = new Map<string, PageAnalysis>();
   private cacheBytes = 0;
   private readonly maxBytes: number;
   private readonly maxEntries: number;
@@ -102,6 +106,7 @@ export class DecodePool {
     const data = event.data as {
       id: number;
       bitmap?: ImageBitmap;
+      analysis?: PageAnalysis | null;
       error?: string;
       aborted?: boolean;
     };
@@ -112,6 +117,7 @@ export class DecodePool {
     }
     if (data.bitmap) {
       this.statsData.workerDecoded++;
+      if (data.analysis) this.analysisByUrl.set(entry.url, data.analysis);
       this.finishEntry(entry, data.bitmap);
       return;
     }
@@ -315,6 +321,11 @@ export class DecodePool {
     return entry.bitmap;
   }
 
+  /** Panel boxes / auto-crop bounds produced by the decode worker, if any. */
+  analysisFor(url: string) {
+    return this.analysisByUrl.get(url);
+  }
+
   clear() {
     for (const entry of this.cache.values()) entry.bitmap.close();
     this.cache.clear();
@@ -323,6 +334,7 @@ export class DecodePool {
       this.cancelEntry(entry);
       this.rejectEntry(entry, abortReason());
     }
+    this.analysisByUrl.clear();
     this.inflightByUrl.clear();
   }
 

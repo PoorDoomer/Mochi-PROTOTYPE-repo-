@@ -34,3 +34,17 @@ Verification:
 - `npm run build` ✅ (decode worker emitted as hashed asset)
 - Playwright `reader-gpu.spec.ts` desktop+mobile ✅ 2 passed; manga/zoom regression desktop+mobile ✅ 4 passed
 - Realistic benchmark spot-check with samples=1 ✅ gate PASS (paged turn p95 167 ms cold, 14 requests)
+
+## Phase 2 — Spring-physics swipe, panel/auto-crop analysis, OCR protocol and edge continuation
+
+- Added `src/reader-core/gesture-physics.ts`: stable spring stepper, rubber-band dragging, velocity-aware swipe release; integrated 1:1 live horizontal page drag + spring settle into paged manga/webtoon reader.
+- Added `src/core/reader/panel-detection.ts`: model-free gutter/panel bounding-box detector with RTL/LTR ordering and uniform white/black border auto-crop, executed inside the decode worker on a 72px luminance thumbnail; exposed via `DecodePool.analysisFor(url)`.
+- Added `src/core/reader/overlay-protocol.ts`: Mokuro-compatible normalized OCR text-block parser/hit-testing protocol (validation, bounds, vertical text, multi-line blocks) for language-learning overlays.
+- Added scrollbar/assistive-scroll next-chapter edge continuation in vertical/webtoon mode (alongside existing wheel/touch continuation and next-chapter prefetch).
+- Added unit tests for panels/crop, Mokuro overlays, spring/swipe physics and worker analysis plumbing.
+
+Verification:
+- `npm run typecheck` ✅
+- `npm test` ✅ 193 passed / 7 skipped
+- `npm run build` ✅
+- Targeted desktop+mobile Playwright (GPU overlay, manga reader/offline, seamless manhwa, immersive, comic spreads, chapter/history stories) ✅ 18 passed across runs

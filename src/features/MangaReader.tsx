@@ -73,6 +73,8 @@ import {
   nextPagedStep,
   planSpreads,
   previousPagedStep,
+  rubberBand,
+  swipeRelease,
 } from "../reader-core";
 type ReaderPrefs = {
   autoLayout?: boolean;
@@ -418,7 +420,8 @@ export function MangaReader({
   pagesRef.current = pages;
   const [nextSaved, setNextSaved] = useState(false);
   const [zoom, setZoom] = useState(1),
-    [wide, setWide] = useState(() => matchMedia("(min-width:700px)").matches);
+    [wide, setWide] = useState(() => matchMedia("(min-width:700px)").matches),
+    [swipeOffset, setSwipeOffset] = useState({ dx: 0, dragging: false });
   const [scrubPreview, setScrubPreview] = useState<number | null>(null);
   const [scrubbing, setScrubbing] = useState(false);
   const [scrubImage, setScrubImage] = useState<{
@@ -1063,6 +1066,39 @@ export function MangaReader({
     },
     [app, source, id],
   );
+  // Scrollbar / assistive scrolling past the last webtoon page also flows into
+  // the prefetched next chapter, matching wheel and swipe edge continuation.
+  const edgeNavigateAt = useRef(0);
+  useEffect(() => {
+    if (
+      prefs.mode === "paged" ||
+      loading ||
+      !urls.length ||
+      !end ||
+      !canContinue ||
+      !nextChapter
+    )
+      return;
+    const onEdge = () => {
+      if (scrollDirection.current < 0) return;
+      if (window.scrollY + innerHeight < document.documentElement.scrollHeight - 16)
+        return;
+      const now = performance.now();
+      if (now - edgeNavigateAt.current < 1200) return;
+      edgeNavigateAt.current = now;
+      navigateChapter(nextChapter);
+    };
+    window.addEventListener("scroll", onEdge, { passive: true });
+    return () => window.removeEventListener("scroll", onEdge);
+  }, [
+    prefs.mode,
+    loading,
+    urls.length,
+    end,
+    canContinue,
+    nextChapter,
+    navigateChapter,
+  ]);
   const scrollPage = useCallback(
     (target: number) => {
       jumpTarget.current = target;
@@ -1451,6 +1487,15 @@ export function MangaReader({
       invert: "invert(1) hue-rotate(180deg)",
     }[prefs.tone] || "none";
   const touch = useRef<{ x: number; y: number } | null>(null);
+  const swipe = useRef({
+    startX: 0,
+    startY: 0,
+    lastX: 0,
+    lastT: 0,
+    velocity: 0,
+    active: false,
+    dx: 0,
+  });
   const sliderMax = spreads
     ? spreads.length
     : pageAnchor(pages.length - 1, pages.length, step) + 1;
@@ -2036,12 +2081,50 @@ export function MangaReader({
           onTouchStart={(e) => {
             if (e.touches.length !== 1 || zoom > 1) {
               touch.current = null;
+              swipe.current.active = false;
               return;
             }
-            touch.current = {
-              x: e.touches[0].clientX,
-              y: e.touches[0].clientY,
+            const point = e.touches[0];
+            touch.current = { x: point.clientX, y: point.clientY };
+            swipe.current = {
+              startX: point.clientX,
+              startY: point.clientY,
+              lastX: point.clientX,
+              lastT: performance.now(),
+              velocity: 0,
+              active: prefs.mode === "paged",
+              dx: 0,
             };
+          }}
+          onTouchMove={(e) => {
+            if (
+              !swipe.current.active ||
+              e.touches.length !== 1 ||
+              zoom > 1
+            )
+              return;
+            const point = e.touches[0];
+            const dx = point.clientX - swipe.current.startX;
+            const dy = point.clientY - swipe.current.startY;
+            if (Math.abs(dx) <= 6 || Math.abs(dx) <= Math.abs(dy) * 1.1)
+              return;
+            if (e.cancelable) e.preventDefault();
+            const now = performance.now();
+            const elapsed = Math.max(1, now - swipe.current.lastT);
+            swipe.current.velocity =
+              (point.clientX - swipe.current.lastX) / elapsed;
+            swipe.current.lastX = point.clientX;
+            swipe.current.lastT = now;
+            swipe.current.dx = dx;
+            setSwipeOffset({
+              dx: rubberBand(dx, innerWidth),
+              dragging: true,
+            });
+          }}
+          onTouchCancel={() => {
+            swipe.current.active = false;
+            touch.current = null;
+            setSwipeOffset({ dx: 0, dragging: false });
           }}
           onTouchEnd={(e) => {
             if (!touch.current || zoom > 1) return;
@@ -2059,10 +2142,42 @@ export function MangaReader({
               touch.current = null;
               return;
             }
+            const gesture = swipe.current;
+            swipe.current.active = false;
+            setSwipeOffset({ dx: 0, dragging: false });
+            if (gesture.active && (gesture.dx !== 0 || Math.abs(dx) > 12)) {
+              const release = swipeRelease({
+                dx: gesture.dx || dx,
+                velocity: gesture.velocity,
+                viewportWidth: innerWidth,
+                direction: prefs.direction,
+              });
+              if (release.direction !== 0) move(release.direction);
+              else if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5)
+                move(
+                  (dx > 0 ? 1 : -1) * (prefs.direction === "rtl" ? 1 : -1),
+                );
+              touch.current = null;
+              return;
+            }
             if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5)
               move((dx > 0 ? 1 : -1) * (prefs.direction === "rtl" ? 1 : -1));
             touch.current = null;
           }}
+          style={
+            prefs.mode === "paged" && zoom <= 1
+              ? {
+                  transform:
+                    swipeOffset.dx !== 0
+                      ? `translate3d(${swipeOffset.dx}px, 0, 0)`
+                      : undefined,
+                  transition: swipeOffset.dragging
+                    ? "none"
+                    : "transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1)",
+                  willChange: swipeOffset.dx !== 0 ? "transform" : undefined,
+                }
+              : undefined
+          }
         >
           {prefs.mode === "paged" ? (
             <ZoomSurface
