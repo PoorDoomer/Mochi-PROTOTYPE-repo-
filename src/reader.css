@@ -2501,3 +2501,253 @@
 [data-motion="reduced"] .reader-spinner {
   animation-duration: 1800ms;
 }
+
+/* ---------- Reading drawer (comments / chapter sheets) ---------- */
+.reader-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 96;
+  display: flex;
+  justify-content: flex-end;
+  background: rgba(8, 6, 12, 0.52);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+  animation: reader-drawer-fade 0.18s ease-out both;
+}
+.reader-drawer {
+  width: min(440px, 100vw);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--reader-panel, #1b1922);
+  color: var(--text, #f7f2f6);
+  border-left: 1px solid var(--reader-border, rgba(255, 255, 255, 0.12));
+  box-shadow: -24px 0 70px rgba(0, 0, 0, 0.45);
+  animation: reader-drawer-slide 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.reader-drawer-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 12px;
+  border-bottom: 1px solid var(--reader-border, rgba(255, 255, 255, 0.1));
+}
+.reader-drawer-kicker {
+  display: block;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted, #b9aebf);
+}
+.reader-drawer-head h2 {
+  margin: 2px 0 0;
+  font-size: 17px;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.reader-drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+}
+.comments-drawer .media-comments.is-embedded {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.comments-drawer .media-comments.is-embedded .quiet-note {
+  margin-top: 0;
+}
+.comments-drawer .media-comment {
+  background: var(--reader-chip, rgba(255, 255, 255, 0.06));
+  border-color: var(--reader-border, rgba(255, 255, 255, 0.1));
+}
+.comments-empty-note {
+  margin: 8px 0 14px;
+  color: var(--muted, #b9aebf);
+  font-size: 13px;
+}
+.comment-skeleton {
+  display: grid;
+  gap: 14px;
+  padding: 8px 0 12px;
+}
+.comment-skeleton-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.comment-skeleton-avatar {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--reader-shimmer, rgba(255, 255, 255, 0.1));
+  animation: mochi-shimmer 1.4s linear infinite;
+}
+.comment-skeleton-row > span {
+  flex: 1;
+  display: grid;
+  gap: 7px;
+}
+.comment-skeleton-row > span > i {
+  display: block;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--reader-shimmer, rgba(255, 255, 255, 0.1));
+  animation: mochi-shimmer 1.4s linear infinite;
+}
+.comment-skeleton-row > span > i:last-child {
+  width: 68%;
+}
+@keyframes reader-drawer-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes reader-drawer-slide {
+  from {
+    opacity: 0.4;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* ---------- Deliberate pull-to-continue at chapter end ---------- */
+.chapter-pull-indicator {
+  position: fixed;
+  left: 50%;
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  z-index: 48;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--reader-border, rgba(255, 255, 255, 0.14));
+  background: var(--reader-glass, rgba(15, 14, 19, 0.82));
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  color: var(--text, #f7f2f6);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  transform: translateX(-50%);
+  opacity: 0;
+  animation: chapter-pull-in 0.16s ease-out forwards;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+.chapter-pull-ring {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: conic-gradient(
+    var(--pink, #f4a9cc) calc(var(--pull-progress, 0) * 360deg),
+    var(--reader-chip, rgba(255, 255, 255, 0.14)) 0
+  );
+}
+.chapter-pull-ring::after {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--reader-panel, #1b1922);
+}
+.chapter-pull-indicator.is-ready {
+  color: var(--pink, #f4a9cc);
+  border-color: var(--pink, #f4a9cc);
+}
+@keyframes chapter-pull-in {
+  to {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 720px) {
+  .reader-drawer-backdrop {
+    align-items: flex-end;
+    justify-content: center;
+  }
+  .reader-drawer {
+    width: 100%;
+    height: min(84dvh, 760px);
+    border-left: 0;
+    border-top: 1px solid var(--reader-border, rgba(255, 255, 255, 0.12));
+    border-radius: 24px 24px 0 0;
+    box-shadow: 0 -24px 70px rgba(0, 0, 0, 0.45);
+    animation: reader-sheet-up 0.28s var(--ease-ui, ease-out) both;
+  }
+  .reader-drawer-head {
+    padding-top: 20px;
+  }
+  .reader-drawer-head::before {
+    content: "";
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    width: 36px;
+    height: 4px;
+    margin-left: -18px;
+    border-radius: 999px;
+    background: var(--sheet-border, rgba(255, 255, 255, 0.18));
+  }
+  .chapter-pull-indicator {
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+    font-size: 11.5px;
+  }
+  .manga-reader .immersive-header {
+    grid-template-columns: 42px minmax(0, 1fr) 42px 42px 42px;
+  }
+  .manga-reader .immersive-header > .manga-comments-button {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .manga-reader
+    .immersive-header
+    > .icon-button[aria-label="Reader settings"] {
+    grid-column: 4;
+    grid-row: 1;
+  }
+  .manga-reader .immersive-header > .fullscreen-button {
+    grid-column: 5;
+    grid-row: 1;
+  }
+  .manga-reader .immersive-header > select.chapter-select {
+    grid-column: 2 / -1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reader-drawer-backdrop,
+  .reader-drawer,
+  .chapter-pull-indicator,
+  .comment-skeleton-avatar,
+  .comment-skeleton-row > span > i {
+    animation: none !important;
+  }
+}
+[data-motion="reduced"] .reader-drawer-backdrop,
+[data-motion="reduced"] .reader-drawer,
+[data-motion="reduced"] .chapter-pull-indicator {
+  animation: none !important;
+}

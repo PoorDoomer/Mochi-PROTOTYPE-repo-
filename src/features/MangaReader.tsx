@@ -20,12 +20,14 @@ import {
   X,
   BookOpen,
   Check,
+  MessageCircle,
 } from "lucide-react";
 import { pageAnchor } from "../core/journeys";
 import { useApp } from "../core/Store";
 import { MediaComments } from "../components/MediaComments";
 import { chapterScope } from "../../shared/media-identity";
 import { MediaLoadingScreen } from "../components/MediaLoadingScreen";
+import { ReaderDrawer } from "../components/ReaderDrawer";
 import { getFiles } from "../core/storage";
 import { createComicAnchor, fingerprintUrl, saveAnchor } from "../core/anchors";
 import {
@@ -96,6 +98,7 @@ type ReaderPrefs = {
   brightness: number;
   tone: "none" | "warm" | "gray" | "contrast" | "invert";
   autoScroll: number;
+  chapterEdge: "pull" | "button" | "auto";
 };
 const defaultPrefs: ReaderPrefs = {
   mode: "paged",
@@ -108,6 +111,7 @@ const defaultPrefs: ReaderPrefs = {
   brightness: 1,
   tone: "none",
   autoScroll: 0,
+  chapterEdge: "pull",
 };
 function loadPrefs(): ReaderPrefs {
   try {
@@ -141,6 +145,9 @@ function loadPrefs(): ReaderPrefs {
       autoScroll: Number.isFinite(p.autoScroll)
         ? Math.max(0, Math.min(180, p.autoScroll))
         : 0,
+      chapterEdge: ["pull", "button", "auto"].includes(p.chapterEdge)
+        ? p.chapterEdge
+        : "pull",
     };
   } catch {
     return defaultPrefs;
@@ -445,6 +452,8 @@ export function MangaReader({
   const app = useApp();
   const [prefs, setPrefs] = useState(loadPrefs),
     [settings, setSettings] = useState(false),
+    [commentsOpen, setCommentsOpen] = useState(false),
+    [pullProgress, setPullProgress] = useState(0),
     [chrome, setChrome] = useState(true),
     [cleanMode, setCleanMode] = useState(false),
     [media, setMedia] = useState<Media>(),
@@ -1143,39 +1152,57 @@ export function MangaReader({
     },
     [app, source, id],
   );
-  // Scrollbar / assistive scrolling past the last webtoon page also flows into
-  // the prefetched next chapter, matching wheel and swipe edge continuation.
+  // Deliberate end-of-chapter transition. Scrolling to the bottom (for
+  // comments or the end card) must never teleport the reader away.
+  const PULL_THRESHOLD = 220;
   const edgeNavigateAt = useRef(0);
-  useEffect(() => {
-    if (
-      prefs.mode === "paged" ||
-      loading ||
-      !urls.length ||
-      !end ||
-      !canContinue ||
-      !nextChapter
-    )
-      return;
-    const onEdge = () => {
-      if (scrollDirection.current < 0) return;
-      if (window.scrollY + innerHeight < document.documentElement.scrollHeight - 16)
-        return;
+  const edgePullDistance = useRef(0);
+  const edgeResetTimer = useRef<number | undefined>(undefined);
+  const resetEdgePull = useCallback(() => {
+    if (edgeResetTimer.current !== undefined) {
+      window.clearTimeout(edgeResetTimer.current);
+      edgeResetTimer.current = undefined;
+    }
+    edgePullDistance.current = 0;
+    setPullProgress(0);
+  }, []);
+  const armEdgePull = useCallback(
+    (distance: number) => {
+      const clamped = Math.max(0, Math.min(PULL_THRESHOLD, distance));
+      edgePullDistance.current = clamped;
+      setPullProgress(clamped / PULL_THRESHOLD);
+      if (edgeResetTimer.current !== undefined)
+        window.clearTimeout(edgeResetTimer.current);
+      edgeResetTimer.current = window.setTimeout(() => {
+        edgeResetTimer.current = undefined;
+        edgePullDistance.current = 0;
+        setPullProgress(0);
+      }, 650);
+    },
+    [PULL_THRESHOLD],
+  );
+  const commitEdgePull = useCallback(
+    (target?: Chapter) => {
+      const ready = edgePullDistance.current >= PULL_THRESHOLD;
+      resetEdgePull();
+      if (!ready || !target) return;
       const now = performance.now();
-      if (now - edgeNavigateAt.current < 1200) return;
+      if (now - edgeNavigateAt.current < 900) return;
       edgeNavigateAt.current = now;
-      navigateChapter(nextChapter);
-    };
-    window.addEventListener("scroll", onEdge, { passive: true });
-    return () => window.removeEventListener("scroll", onEdge);
-  }, [
-    prefs.mode,
-    loading,
-    urls.length,
-    end,
-    canContinue,
-    nextChapter,
-    navigateChapter,
-  ]);
+      navigateChapter(target);
+    },
+    [PULL_THRESHOLD, navigateChapter, resetEdgePull],
+  );
+  useEffect(() => {
+    if (prefs.mode === "paged" || prefs.chapterEdge !== "pull") resetEdgePull();
+  }, [prefs.mode, prefs.chapterEdge, resetEdgePull]);
+  useEffect(
+    () => () => {
+      if (edgeResetTimer.current !== undefined)
+        window.clearTimeout(edgeResetTimer.current);
+    },
+    [],
+  );
   const scrollPage = useCallback(
     (target: number) => {
       jumpTarget.current = target;
@@ -1622,6 +1649,20 @@ export function MangaReader({
         Math.round((Math.min(pages.length, page + step) / pages.length) * 100),
       )
     : 0;
+  const chapterCommentScope = current
+    ? chapterScope(
+        current.number,
+        chapters.some(
+          (c) =>
+            c.number === current.number &&
+            c.volume &&
+            current.volume &&
+            c.volume !== current.volume,
+        )
+          ? current.volume
+          : undefined,
+      )
+    : "";
   return (
     <main
       id="main-content"
@@ -1639,15 +1680,34 @@ export function MangaReader({
       onWheel={(event) => {
         jumpTarget.current = null;
         autoPauseUntil.current = performance.now() + 2500;
+        if (prefs.mode === "paged" || event.deltaY <= 4) return;
+        const target = event.target;
         if (
-          prefs.mode !== "paged" &&
-          event.deltaY > 4 &&
-          end &&
-          canContinue &&
-          window.scrollY + innerHeight >=
-            document.documentElement.scrollHeight - 4
+          target instanceof Element &&
+          target.closest(
+            ".chapter-end, .media-comments, .reader-drawer, [data-reader-drawer]",
+          )
         )
+          return;
+        if (
+          !end ||
+          !canContinue ||
+          !nextChapter ||
+          prefs.chapterEdge === "button" ||
+          window.scrollY + innerHeight <
+            document.documentElement.scrollHeight - 24
+        )
+          return;
+        if (prefs.chapterEdge === "auto") {
+          const now = performance.now();
+          if (now - edgeNavigateAt.current < 900) return;
+          edgeNavigateAt.current = now;
           navigateChapter(nextChapter);
+          return;
+        }
+        armEdgePull(edgePullDistance.current + event.deltaY * 0.55);
+        if (edgePullDistance.current >= PULL_THRESHOLD)
+          commitEdgePull(nextChapter);
       }}
       onPointerDown={() => {
         autoPauseUntil.current = performance.now() + 2500;
@@ -1736,6 +1796,18 @@ export function MangaReader({
             </option>
           ))}
         </select>
+        <button
+          className="icon-button manga-comments-button"
+          aria-label="Chapter comments"
+          aria-expanded={commentsOpen}
+          disabled={!media || !current}
+          onClick={() => {
+            setSettings(false);
+            setCommentsOpen(true);
+          }}
+        >
+          <MessageCircle size={20} />
+        </button>
         <button
           className="icon-button"
           aria-label="Reader settings"
@@ -1963,6 +2035,24 @@ export function MangaReader({
                       <option value="edges">Standard edges turn pages</option>
                       <option value="reverse">Swapped edges</option>
                       <option value="off">Off - tap toggles controls</option>
+                    </select>
+                  </label>
+                  <label>
+                    End of chapter
+                    <select
+                      aria-label="End of chapter behavior"
+                      value={prefs.chapterEdge}
+                      onChange={(e) =>
+                        setPrefs((v) => ({
+                          ...v,
+                          chapterEdge: e.target
+                            .value as ReaderPrefs["chapterEdge"],
+                        }))
+                      }
+                    >
+                      <option value="pull">Pull to continue</option>
+                      <option value="button">Button only</option>
+                      <option value="auto">Wheel / swipe advance</option>
                     </select>
                   </label>
                   <label>
@@ -2194,6 +2284,7 @@ export function MangaReader({
               swipe.current.active = false;
               return;
             }
+            if (prefs.mode !== "paged") resetEdgePull();
             const point = e.touches[0];
             touch.current = { x: point.clientX, y: point.clientY };
             swipe.current = {
@@ -2207,13 +2298,25 @@ export function MangaReader({
             };
           }}
           onTouchMove={(e) => {
-            if (
-              !swipe.current.active ||
-              e.touches.length !== 1 ||
-              zoom > 1
-            )
-              return;
+            if (e.touches.length !== 1 || zoom > 1) return;
             const point = e.touches[0];
+            if (prefs.mode !== "paged") {
+              if (!touch.current) return;
+              if (
+                prefs.chapterEdge === "pull" &&
+                end &&
+                canContinue &&
+                nextChapter &&
+                window.scrollY + innerHeight >=
+                  document.documentElement.scrollHeight - 24
+              ) {
+                const pull = touch.current.y - point.clientY;
+                if (pull > 0) armEdgePull(pull);
+                else if (edgePullDistance.current > 0) resetEdgePull();
+              }
+              return;
+            }
+            if (!swipe.current.active) return;
             const dx = point.clientX - swipe.current.startX;
             const dy = point.clientY - swipe.current.startY;
             if (Math.abs(dx) <= 6 || Math.abs(dx) <= Math.abs(dy) * 1.1)
@@ -2235,20 +2338,15 @@ export function MangaReader({
             swipe.current.active = false;
             touch.current = null;
             setSwipeOffset({ dx: 0, dragging: false });
+            resetEdgePull();
           }}
           onTouchEnd={(e) => {
             if (!touch.current || zoom > 1) return;
-            const dx = e.changedTouches[0].clientX - touch.current.x,
-              dy = e.changedTouches[0].clientY - touch.current.y;
+            const dx = e.changedTouches[0].clientX - touch.current.x;
+            const dy = e.changedTouches[0].clientY - touch.current.y;
             if (prefs.mode !== "paged") {
-              if (
-                dy < -80 &&
-                end &&
-                canContinue &&
-                window.scrollY + innerHeight >=
-                  document.documentElement.scrollHeight - 24
-              )
-                navigateChapter(nextChapter);
+              if (prefs.chapterEdge === "pull") commitEdgePull(nextChapter);
+              else resetEdgePull();
               touch.current = null;
               return;
             }
@@ -2358,25 +2456,35 @@ export function MangaReader({
               Back to all chapters
             </button>
           )}
-          {media && current && chapterScope(current.number) && (
-            <MediaComments
-              media={media}
-              scope={chapterScope(
-                current.number,
-                chapters.some(
-                  (c) =>
-                    c.number === current.number &&
-                    c.volume &&
-                    current.volume &&
-                    c.volume !== current.volume,
-                )
-                  ? current.volume
-                  : undefined,
-              )}
-            />
+          {media && current && chapterCommentScope && (
+            <MediaComments media={media} scope={chapterCommentScope} />
           )}
         </section>
       )}
+      {prefs.mode !== "paged" &&
+        pullProgress > 0.03 &&
+        nextChapter &&
+        canContinue && (
+          <div
+            className={
+              "chapter-pull-indicator" +
+              (pullProgress >= 1 ? " is-ready" : "")
+            }
+            style={
+              {
+                "--pull-progress": Math.min(1, pullProgress),
+              } as React.CSSProperties
+            }
+            aria-hidden="true"
+          >
+            <span className="chapter-pull-ring" />
+            <span>
+              {pullProgress >= 1
+                ? "Release for chapter " + nextChapter.number
+                : "Keep pulling for chapter " + nextChapter.number}
+            </span>
+          </div>
+        )}
       <footer
         className={
           "immersive-footer " + (!chrome ? "reader-chrome-hidden" : "")
@@ -2558,6 +2666,21 @@ export function MangaReader({
           </button>
         )}
       </footer>
+      {commentsOpen && media && current && chapterCommentScope && (
+        <ReaderDrawer
+          title={"Chapter " + current.number + " comments"}
+          label="Chapter comments"
+          onClose={() => setCommentsOpen(false)}
+          className="comments-drawer"
+        >
+          <MediaComments
+            embedded
+            defaultOpen
+            media={media}
+            scope={chapterCommentScope}
+          />
+        </ReaderDrawer>
+      )}
       {shortcutsOpen && (
         <div
           className="reader-shortcuts-backdrop"

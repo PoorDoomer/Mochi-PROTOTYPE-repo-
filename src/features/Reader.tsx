@@ -25,6 +25,7 @@ import {
   Settings2,
   Maximize,
   X,
+  MessageCircle,
 } from "lucide-react";
 import type { Entry, Addon, Media } from "../core/types";
 import { visitEntry } from "../core/history";
@@ -60,6 +61,7 @@ import { useReadingSession } from "../core/reading";
 import { Annotations } from "./Annotations";
 import { PdfBook } from "./PdfBook";
 import { MediaComments } from "../components/MediaComments";
+import { ReaderDrawer } from "../components/ReaderDrawer";
 import { episodeScope } from "../../shared/media-identity";
 import { MediaLoadingScreen } from "../components/MediaLoadingScreen";
 import {
@@ -87,6 +89,7 @@ export function Reader({
   const readerRoot = useRef<HTMLElement>(null);
   const [immersive, setImmersive] = useState(false);
   const [readingSettings, setReadingSettings] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(false);
   useEffect(() => {
     const restore = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -1048,6 +1051,9 @@ export function Reader({
   ]
     .filter(Boolean)
     .join(" · ");
+  const commentScope = episode
+    ? episodeScope(episode.season, episode.episode)
+    : "work";
   return (
     <main
       id="main-content"
@@ -1098,6 +1104,20 @@ export function Reader({
             }}
           >
             <Maximize size={20} />
+          </button>
+        )}
+        {!isVideo && (
+          <button
+            className="icon-button"
+            aria-label="Reader comments"
+            aria-expanded={commentsOpen}
+            disabled={loading || !!error}
+            onClick={() => {
+              setReadingSettings(false);
+              setCommentsOpen(true);
+            }}
+          >
+            <MessageCircle size={20} />
           </button>
         )}
         {typography && (
@@ -2093,12 +2113,26 @@ export function Reader({
           <MediaComments
             key={episodeFilter.episode || media.id}
             media={media}
-            scope={
-              episode ? episodeScope(episode.season, episode.episode) : "work"
-            }
+            scope={commentScope}
           />
         )}
       </div>
+      {commentsOpen && !isVideo && !error && (!episodeFilter.episode || episode) && (
+        <ReaderDrawer
+          title={episode ? "Episode discussion" : "Book discussion"}
+          label="Reader comments"
+          onClose={() => setCommentsOpen(false)}
+          className="comments-drawer"
+        >
+          <MediaComments
+            key={episodeFilter.episode || media.id}
+            embedded
+            defaultOpen
+            media={viewMedia}
+            scope={commentScope}
+          />
+        </ReaderDrawer>
+      )}
     </main>
   );
 }

@@ -5,7 +5,6 @@ import { MessageCircle, ChevronDown } from "lucide-react";
 import { useApp } from "../core/Store";
 import { api } from "../providers";
 import { discussionWork, scopeLabel } from "../../shared/media-identity";
-import { Loading } from "./Loading";
 import { SignIn } from "./ui";
 import type { Media } from "../core/types";
 interface Comment {
@@ -24,9 +23,14 @@ interface Result {
 export function MediaComments({
   media,
   scope = "work",
+  defaultOpen = false,
+  embedded = false,
 }: {
   media: Media;
   scope?: string;
+  defaultOpen?: boolean;
+  /** Drawer mode: show the discussion straight away without the toggle card. */
+  embedded?: boolean;
 }) {
   const app = useApp(),
     work = discussionWork(media, app.workspace.editionLinks);
@@ -36,39 +40,49 @@ export function MediaComments({
       media={media}
       work={work}
       scope={scope}
+      defaultOpen={defaultOpen}
+      embedded={embedded}
     />
   );
 }
 type RoomProps = { media: Media; work: string; scope: string };
-function Discussion({ media, work, scope }: RoomProps) {
+function Discussion({
+  media,
+  work,
+  scope,
+  defaultOpen,
+  embedded,
+}: RoomProps & { defaultOpen: boolean; embedded: boolean }) {
   const showMascot = useApp().prefs.mascot;
-  const [opened, setOpened] = useState(false);
+  const [opened, setOpened] = useState(defaultOpen || embedded);
   const [selected, select] = useState(scope);
   return (
     <section
-      className="media-comments"
+      className={"media-comments" + (embedded ? " is-embedded" : "")}
       aria-label={scopeLabel(scope) + " comments"}
     >
-      <button
-        className="comments-heading"
-        aria-expanded={opened}
-        onClick={() => setOpened((v) => !v)}
-      >
-        {showMascot ? (
-          <img src="/assets/sprouts-5.webp" alt="" width={52} height={52} />
-        ) : (
-          <MessageCircle size={22} />
-        )}
-        <span>
-          <strong>{scopeLabel(scope)} comments</strong>
-          <small>
-            {opened
-              ? "Hide discussion"
-              : "Join readers and viewers across sources"}
-          </small>
-        </span>
-        <ChevronDown size={20} />
-      </button>
+      {!embedded && (
+        <button
+          className="comments-heading"
+          aria-expanded={opened}
+          onClick={() => setOpened((v) => !v)}
+        >
+          {showMascot ? (
+            <img src="/assets/sprouts-5.webp" alt="" width={52} height={52} />
+          ) : (
+            <MessageCircle size={22} />
+          )}
+          <span>
+            <strong>{scopeLabel(scope)} comments</strong>
+            <small>
+              {opened
+                ? "Hide discussion — stay on this page"
+                : "Join readers and viewers across sources"}
+            </small>
+          </span>
+          <ChevronDown size={20} />
+        </button>
+      )}
       {opened && scope !== "work" && (
         <div
           className="category-tabs room-tabs"
@@ -82,7 +96,7 @@ function Discussion({ media, work, scope }: RoomProps) {
               aria-pressed={selected === value}
               onClick={() => select(value)}
             >
-              {scopeLabel(value)}
+              {value === "work" ? "Whole work" : scopeLabel(value)}
             </button>
           ))}
         </div>
@@ -245,7 +259,26 @@ function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
           : "Please hide spoilers from later parts."}
       </p>
       {loading && !comments.length && (
-        <Loading label="Mochi is bringing the conversation…" />
+        <div
+          className="comment-skeleton"
+          role="status"
+          aria-label="Mochi is bringing the conversation…"
+        >
+          <span className="comment-skeleton-row" aria-hidden="true">
+            <i className="comment-skeleton-avatar" />
+            <span>
+              <i />
+              <i />
+            </span>
+          </span>
+          <span className="comment-skeleton-row" aria-hidden="true">
+            <i className="comment-skeleton-avatar" />
+            <span>
+              <i />
+              <i />
+            </span>
+          </span>
+        </div>
       )}
       {error && (
         <div className="error-box" role="alert">
@@ -260,7 +293,9 @@ function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
         </div>
       )}
       {!loading && !error && !comments.length && (
-        <p>Be the first to leave a thought on this part ♡</p>
+        <p className="comments-empty-note">
+          No comments here yet. Start the conversation and stay on this page ♡
+        </p>
       )}
       {comments.map((c) => (
         <article className="media-comment" key={c.id}>
