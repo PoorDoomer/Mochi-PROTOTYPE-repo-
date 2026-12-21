@@ -1,0 +1,113 @@
+/* Discovery v2: mood lenses, More like this / Not for me, reason chips. */
+.mix-moods {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 4px 0 14px;
+}
+.mix-moods-label {
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-right: 3px;
+}
+.mix-mood {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    transform 0.15s ease;
+}
+.mix-mood:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+.mix-mood.active {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  border-color: var(--accent);
+  color: var(--accent-dark, var(--text));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.mix-seed-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 6px 11px 6px 13px;
+  border-radius: 999px;
+  border: 1px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--accent-dark, var(--text));
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.mix-item-foot {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+.mix-item-foot > small {
+  line-height: 1.35;
+}
+.mix-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.mix-item-actions .text-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+}
+.mix-item-actions .text-link:hover {
+  color: var(--accent-dark, var(--accent));
+  text-decoration: underline;
+}
+.mix-item:hover .mix-item-actions,
+.mix-item:focus-within .mix-item-actions {
+  opacity: 1;
+}
+@media (hover: none) {
+  .mix-item-actions {
+    opacity: 1;
+  }
+}
+@media (max-width: 720px) {
+  .mix-moods {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    margin-inline: -4px;
+    padding-inline: 4px;
+  }
+  .mix-mood,
+  .mix-seed-chip {
+    white-space: nowrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mix-mood {
+    transition: none;
+  }
+}
