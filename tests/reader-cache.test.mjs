@@ -451,6 +451,10 @@ test("content-aware transforms never bloat, cache passthrough and answer conditi
     const etag = first.headers.get("etag");
     assert.match(etag || "", /^"[a-f0-9]{64}"$/);
     assert.equal(first.headers.get("content-type"), "image/webp");
+    const preview = first.headers.get("x-mochi-preview");
+    assert.match(preview || "", /^[A-Za-z0-9_-]{38}$/);
+    const metaAfterTransform = await cachedMangaImageMeta(url);
+    assert.equal(metaAfterTransform.preview, preview);
     const firstBytes = new Uint8Array(await first.arrayBuffer());
     const cached = await cachedMangaImage(url, {
       width: 800,

@@ -73,3 +73,17 @@ Verification:
 - `npm test` ✅ 198 passed / 7 skipped
 - `npm run build` ✅
 - Targeted desktop+mobile Playwright (EPUB FXL/vertical, PDF portals/crop/night, EPUB/PDF regressions, security/immersive) ✅ 18 passed
+
+## Phase 5 — Predictive prefetch brain, inline preview tokens and pooled upstream transport
+
+- Added `PrefetchBrain` (`src/core/reader/prefetch-brain.ts`): EMA of page dwell + scroll velocity, flow/balanced/settled modes, bounded planned ahead/behind distances respecting Save-Data and constrained-network caps. Integrated into `MangaReader` prefetch (fast flippers widen look-ahead to 4 pages / next spreads; slow readers settle to tight budget; meta look-ahead bounded; scroll velocity sampled from rAF controller).
+- Server inline preview token: transformed pages now carry a 28-byte base64url 7x8 grayscale preview token (`X-Mochi-Preview`), cached and returned with `/api/image-meta`; client decodes to a tiny data URL and paints a blurred `.page-preview` placeholder instead of an empty skeleton.
+- Server upstream transport: Node/local `undici.Agent` pool with keep-alive + per-host connection reuse attached to image fetches; Worker/edge runtime keeps raw fetch fallback.
+- Added `preview-token.ts` client decoder, unit tests for prefetch planner & token decoding, and server transform/meta preview assertions.
+
+Verification:
+- `npm run typecheck` ✅
+- `npm test` ✅ 200 passed / 7 skipped
+- `npm run build` ✅
+- Targeted desktop+mobile Playwright (manga/offline, GPU zoom, streaming CBZ) ✅ 6 passed
+- Realistic benchmark spot-check with samples=1 ✅ gate PASS (paged turn p95 202.6 ms, 17 requests)

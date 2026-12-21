@@ -565,6 +565,8 @@ const imageHashInFlight = new Map();
 const transformCache = new Map();
 let transformCacheBytes = 0;
 const transformInFlight = new Map();
+const previewByKey = new Map();
+const PREVIEW_CACHE_LIMIT = 512;
 const mangaCache = new Map();
 const mangaInFlight = new Map();
 
@@ -811,10 +813,42 @@ function imageType(head, declared) {
   return "";
 }
 
+let nodeImageDispatcher;
+let nodeDispatcherLoaded = false;
+function imageDispatcher() {
+  if (nodeDispatcherLoaded) return nodeImageDispatcher;
+  nodeDispatcherLoaded = true;
+  try {
+    if (
+      typeof process === "undefined" ||
+      typeof process.getBuiltinModule !== "function"
+    )
+      return undefined;
+    const builtin = process.getBuiltinModule("node:module");
+    if (typeof builtin?.createRequire !== "function") return undefined;
+    const require = builtin.createRequire(
+      import.meta.url || process.cwd() + "/",
+    );
+    const undici = require("undici");
+    if (typeof undici?.Agent !== "function") return undefined;
+    nodeImageDispatcher = new undici.Agent({
+      connections: 32,
+      pipelining: 1,
+      keepAliveTimeout: 30_000,
+      keepAliveMaxTimeout: 60_000,
+    });
+    return nodeImageDispatcher;
+  } catch {
+    return undefined;
+  }
+}
+
 function imageRequest(value) {
+  const dispatcher = imageDispatcher();
   return fetch(mangaImageUrl(value), {
     redirect: "manual",
     signal: AbortSignal.timeout(15000),
+    ...(dispatcher ? { dispatcher } : {}),
     headers: {
       Accept: "image/avif,image/webp,image/*",
       Referer: value.includes("images.mangafreak.me/")
@@ -1158,13 +1192,37 @@ function rememberVariant(key, variant) {
   transformCacheBytes += variant.bytes.byteLength;
 }
 
+function encodePreviewToken(raw) {
+  if (!raw || raw.length < 56) return "";
+  const packed = new Uint8Array(28);
+  for (let i = 0; i < 28; i++)
+    packed[i] = ((raw[i * 2] >> 4) << 4) | (raw[i * 2 + 1] >> 4);
+  let binary = "";
+  for (const byte of packed) binary += String.fromCharCode(byte);
+  let base64 = "";
+  if (typeof btoa === "function") base64 = btoa(binary);
+  else if (typeof Buffer !== "undefined")
+    base64 = Buffer.from(packed).toString("base64");
+  return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function rememberPreview(key, preview) {
+  if (!preview) return;
+  previewByKey.delete(key);
+  previewByKey.set(key, preview);
+  while (previewByKey.size > PREVIEW_CACHE_LIMIT)
+    previewByKey.delete(previewByKey.keys().next().value);
+}
+
 function transformHeaders(variant, autoFormat, includeLength = true) {
+  const preview = variant.preview || "";
   return imageHeaders(
     variant.type,
     includeLength ? variant.bytes.byteLength : undefined,
     {
       ...(autoFormat ? { Vary: "Accept" } : {}),
       ...(variant.etag ? { ETag: variant.etag } : {}),
+      ...(preview ? { "X-Mochi-Preview": preview } : {}),
       ...(variant.width > 0
         ? { "X-Image-Width": String(variant.width) }
         : {}),
@@ -1300,10 +1358,25 @@ async function transformImage(key, value, width, format, signal, priority = 0) {
     // bytes and remember that decision for this variant.
     if (!bytes.byteLength || bytes.byteLength >= raw.bytes.byteLength)
       return { fallback: raw, cachePassthrough: true };
+    let preview = "";
+    try {
+      const sample = await sharp(bytes, {
+        failOn: "none",
+        sequentialRead: true,
+        limitInputPixels: 180_000_000,
+      })
+        .greyscale()
+        .resize(7, 8, { fit: "fill" })
+        .raw()
+        .toBuffer();
+      preview = encodePreviewToken(sample);
+      rememberPreview(key, preview);
+    } catch {}
     return {
       variant: {
         bytes,
         etag: '"' + (await sha256Hex(bytes)) + '"',
+        ...(preview ? { preview } : {}),
         type: encodeFormat === "avif" ? "image/avif" : "image/webp",
         width: encoded.info.width || width || dims?.width || 0,
         height: encoded.info.height || dims?.height || 0,
@@ -1526,12 +1599,16 @@ export async function cachedMangaImageMetaBatch(values, concurrency = 4) {
 
 export async function cachedMangaImageMeta(value) {
   const key = mangaImageUrl(value);
+  const withPreview = (meta) => {
+    const preview = previewByKey.get(key);
+    return { ...meta, ...(preview ? { preview } : {}) };
+  };
   const hit = imageMetaCache.get(key);
   if (hit) {
     if (hit.expires > Date.now()) {
       imageMetaCache.delete(key);
       imageMetaCache.set(key, hit);
-      return { width: hit.width, height: hit.height, type: hit.type };
+      return withPreview({ width: hit.width, height: hit.height, type: hit.type });
     }
     imageMetaCache.delete(key);
   }
@@ -1540,7 +1617,7 @@ export async function cachedMangaImageMeta(value) {
     const dims = imageDimensions(cached.bytes);
     if (dims) {
       rememberImageMeta(key, { ...dims, type: cached.type });
-      return { width: dims.width, height: dims.height, type: cached.type };
+      return withPreview({ width: dims.width, height: dims.height, type: cached.type });
     }
   }
   const pending = imageMetaInFlight.get(key);
@@ -1548,7 +1625,7 @@ export async function cachedMangaImageMeta(value) {
   const task = (async () => {
     const meta = await fetchMangaImagePrefix(value);
     rememberImageMeta(key, meta);
-    return { width: meta.width, height: meta.height, type: meta.type };
+    return withPreview({ width: meta.width, height: meta.height, type: meta.type });
   })();
   imageMetaInFlight.set(key, task);
   try {
@@ -1665,6 +1742,7 @@ export function resetMangaCachesForTests() {
   transformCacheBytes = 0;
   transformInFlight.clear();
   transformPassthrough.clear();
+  previewByKey.clear();
   mangaCache.clear();
   mangaInFlight.clear();
   sharpLoader = null;

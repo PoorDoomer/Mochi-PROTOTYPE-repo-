@@ -76,6 +76,12 @@ import {
   rubberBand,
   swipeRelease,
 } from "../reader-core";
+import {
+  PrefetchBrain,
+  adaptiveBehindDistance,
+  plannedPrefetchDistance,
+} from "../core/reader/prefetch-brain";
+import { previewTokenToDataUrl } from "../core/reader/preview-token";
 type ReaderPrefs = {
   autoLayout?: boolean;
   spread?: boolean;
@@ -154,6 +160,7 @@ const PageImage = memo(function PageImage({
   gpuZoom,
   tone,
   brightness,
+  previewUrl,
 }: {
   url: string;
   index: number;
@@ -167,6 +174,7 @@ const PageImage = memo(function PageImage({
   gpuZoom?: number;
   tone?: string;
   brightness?: number;
+  previewUrl?: string;
 }) {
   // Callers key this state by resource URL. A passive reset could overwrite
   // a cached image's load event; retries reset before replacing the image.
@@ -232,6 +240,13 @@ const PageImage = memo(function PageImage({
           />
           {state === "loading" && (
             <div className="page-placeholder" role="status">
+              {previewUrl && (
+                <span
+                  className="page-preview"
+                  aria-hidden="true"
+                  style={{ backgroundImage: `url(${previewUrl})` }}
+                />
+              )}
               <span className="page-skeleton" aria-hidden="true" />
               <span className="page-placeholder-label">
                 Preparing page {index + 1}…
@@ -300,6 +315,7 @@ function PagedSpread({
   zoom,
   tone,
   brightness,
+  previewFor,
 }: {
   chapter: string;
   page: number;
@@ -311,6 +327,7 @@ function PagedSpread({
   zoom: number;
   tone: string;
   brightness: number;
+  previewFor?: (index: number) => string | undefined;
 }) {
   const [shown, setShown] = useState({ page, step });
   const incomingKey = page + ":" + step;
@@ -374,6 +391,7 @@ function PagedSpread({
             gpuZoom={zoom}
             tone={tone}
             brightness={brightness}
+            previewUrl={previewFor?.(index)}
           />
         ))}
       </div>
@@ -413,7 +431,13 @@ export function MangaReader({
     [downloaded, setDownloaded] = useState(0),
     [downloading, setDownloading] = useState(false),
     [ratioVersion, setRatioVersion] = useState(0),
+    [previewVersion, setPreviewVersion] = useState(0),
     [signals, setSignals] = useState(detectReaderSignals);
+  const previewsRef = useRef(new Map<number, string>());
+  const previewDataRef = useRef(new Map<string, string>());
+  const prefetchBrain = useRef(new PrefetchBrain());
+  const scrollProbe = useRef({ time: 0 });
+  const previewFor = (index: number) => previewsRef.current.get(index);
   const automaticLayout = useRef(prefs.autoLayout);
   automaticLayout.current = prefs.autoLayout;
   const pagesRef = useRef<MangaPage[]>([]);
@@ -696,6 +720,9 @@ export function MangaReader({
     setError("");
     setPages([]);
     setBlobUrls([]);
+    previewsRef.current.clear();
+    previewDataRef.current.clear();
+    prefetchBrain.current.reset();
     ratioCache.current.clear();
     metaRequested.current.clear();
     resume.current = false;
@@ -809,6 +836,7 @@ export function MangaReader({
           const results = await mangaImageMetaBatch(urls, controller.signal);
           if (stopped || controller.signal.aborted) return;
           let updated = false;
+          let previewUpdated = false;
           let anchorCaptured = false;
           results.forEach((meta, offset) => {
             const index = batch[offset];
@@ -827,12 +855,25 @@ export function MangaReader({
               rememberImageDimensions(p.url, meta.width!, meta.height!);
               ratioCache.current.set(index, meta.width! / meta.height!);
               updated = true;
+              if (typeof meta.preview === "string" && meta.preview) {
+                let dataUrl = previewDataRef.current.get(meta.preview);
+                if (dataUrl === undefined) {
+                  dataUrl = previewTokenToDataUrl(meta.preview);
+                  if (dataUrl) previewDataRef.current.set(meta.preview, dataUrl);
+                }
+                if (dataUrl) {
+                  previewsRef.current.set(index, dataUrl);
+                  previewUpdated = true;
+                }
+              }
             } else {
               failed.add(index);
               metaRequested.current.delete(index);
             }
           });
           if (updated) setRatioVersion((version) => version + 1);
+          if (previewUpdated)
+            setPreviewVersion((version) => version + 1);
         } catch {
           if (!stopped && !controller.signal.aborted)
             for (const index of batch) {
@@ -1015,6 +1056,14 @@ export function MangaReader({
         frame = 0;
         const y = window.scrollY;
         if (Math.abs(y - lastScrollY.current) > 2) {
+          const now = performance.now();
+          if (scrollProbe.current.time)
+            prefetchBrain.current.recordScroll(
+              ((y - lastScrollY.current) /
+                Math.max(1, now - scrollProbe.current.time)) *
+                1000,
+            );
+          scrollProbe.current.time = now;
           scrollDirection.current = y > lastScrollY.current ? 1 : -1;
           lastScrollY.current = y;
           scrollAnchor.current = null;
@@ -1316,6 +1365,24 @@ export function MangaReader({
   useEffect(() => {
     if (loading || !urls.length || adaptive.prefetchDistance <= 0 || scrubbing)
       return;
+    const now = performance.now();
+    prefetchBrain.current.recordPage(page, now);
+    const plan = prefetchBrain.current.recommend(now);
+    const constraints = {
+      saveData: adaptive.saveData,
+      constrained: adaptive.constrained,
+    };
+    const distance = plannedPrefetchDistance(
+      adaptive.prefetchDistance,
+      plan,
+      constraints,
+    );
+    const behind = adaptiveBehindDistance(
+      adaptive.prefetchDistance,
+      plan,
+      constraints,
+    );
+    if (distance <= 0) return;
     const targets =
       prefs.mode === "paged"
         ? spreads
@@ -1326,24 +1393,31 @@ export function MangaReader({
               );
               const list: number[] = [];
               const next = spreads[index + 1];
+              const nextNext = spreads[index + 2];
               const previous = spreads[index - 1];
               if (next) list.push(...next);
-              if (adaptive.prefetchDistance >= 2 && previous)
-                list.push(...previous);
-              return list.slice(0, adaptive.prefetchDistance >= 2 ? 4 : 1);
+              if (distance >= 3 && nextNext) list.push(...nextNext);
+              if (behind > 0 && previous) list.push(...previous);
+              return list.slice(0, 4);
             })()
-          : pagedPrefetchTargets(
-              page,
-              step,
-              urls.length,
-              adaptive.prefetchDistance,
-            )
+          : (() => {
+              const list: number[] = [];
+              for (let offset = 1; offset <= distance; offset++) {
+                const next = page + offset * step;
+                if (next < urls.length) list.push(next);
+              }
+              for (let offset = 1; offset <= behind; offset++) {
+                const previous = page - offset * step;
+                if (previous >= 0) list.push(previous);
+              }
+              return list.slice(0, 4);
+            })()
         : verticalPrefetchTargets(
             stripStart,
             stripEnd,
             urls.length,
             scrollDirection.current,
-            adaptive.prefetchDistance,
+            distance,
           );
     targets.forEach((index, i) => prefetchImage(urls[index], i === 0));
   }, [
@@ -1358,6 +1432,7 @@ export function MangaReader({
     prefetchImage,
     spreads,
     scrubbing,
+    previewVersion,
   ]);
   // Binge-reading warmup: near a chapter edge, prefetch the adjacent chapter's
   // manifest and first page so continuing feels immediate.
@@ -2196,6 +2271,7 @@ export function MangaReader({
                 zoom={zoom}
                 tone={prefs.tone}
                 brightness={prefs.brightness}
+                previewFor={previewFor}
               />
             </ZoomSurface>
           ) : (
@@ -2221,6 +2297,7 @@ export function MangaReader({
                     onRatio={measuredRatio}
                     virtualTop={heightIndex.offsetOf(i)}
                     virtualHeight={Math.max(1, heightIndex.heightOf(i) - gap)}
+                    previewUrl={previewFor(i)}
                   />
                 );
               })}

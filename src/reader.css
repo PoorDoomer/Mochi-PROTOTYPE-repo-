@@ -2433,3 +2433,19 @@
 .file-reader.chrome-hidden .pdf-reference-portal {
   display: none;
 }
+
+/* Phase 5: inline preview token placeholder */
+.manga-page .page-preview {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background-size: cover;
+  background-position: center;
+  filter: blur(18px) saturate(0.8);
+  transform: scale(1.08);
+  opacity: 0.82;
+  pointer-events: none;
+}
+.manga-page .page-placeholder {
+  overflow: hidden;
+}

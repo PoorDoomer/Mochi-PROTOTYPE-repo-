@@ -242,6 +242,7 @@ export interface MangaImageMeta {
   width: number;
   height: number;
   type?: string;
+  preview?: string;
 }
 export async function mangaImageMeta(
   url: string,
@@ -290,6 +291,7 @@ export async function mangaImageMetaBatch(
         width: item.width,
         height: item.height,
         type: item.type,
+        ...(typeof item.preview === "string" ? { preview: item.preview } : {}),
       };
     return {
       url,
