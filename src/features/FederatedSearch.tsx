@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useViewState, withParams } from "../core/navigation";
 import { useApp } from "../core/Store";
+import { canWatchVideo, isVideoKind } from "../core/nativeStreaming";
 import {
   cachedSearchApi,
   clearProviderSearchCaches,
@@ -52,7 +53,15 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
   const params = new URLSearchParams(app.search);
   const committed = params.get("q") ?? initial;
   const requested = params.get("kind") || "";
-  const kind = Object.hasOwn(kindLabels, requested) ? requested : "";
+  const videoAllowed = canWatchVideo();
+  const allowedKind = (type: string) => videoAllowed || !isVideoKind(type);
+  const visibleKinds = Object.entries(kindLabels).filter(([k]) =>
+    allowedKind(k),
+  );
+  const kind =
+    Object.hasOwn(kindLabels, requested) && allowedKind(requested)
+      ? requested
+      : "";
   const [filters, setFilters] = useState<SearchFilters>(() => ({
     author: params.get("author") || "",
     genre: params.get("genre") || "",
@@ -129,7 +138,8 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
     const signal = controller.current.signal;
     setBusy(true);
     setComplete(false);
-    const accepts = (type: string) => !filter || type === filter;
+    const accepts = (type: string) =>
+      (!filter || type === filter) && allowedKind(type);
     const local = [...app.entries.map((e) => e.media), ...catalog].filter(
       (m) =>
         accepts(m.kind) &&
@@ -189,7 +199,7 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
         }
       }
       for (const [type, name] of [
-        ["anime", "MAL / Kitsu"],
+        ...(videoAllowed ? [["anime", "MAL / Kitsu"]] : []),
         ["paper", "Crossref"],
         ["book", "Open Library"],
       ]) {
@@ -375,7 +385,9 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
     filters.lang,
     filters.avail,
   ].filter(Boolean).length;
-  const universe = [...items, ...app.entries.map((e) => e.media), ...catalog];
+  const universe = [...items, ...app.entries.map((e) => e.media), ...catalog].filter(
+    (m) => allowedKind(m.kind),
+  );
   const genres = new Map<string, string>();
   const languages = new Map<string, string>();
   const authors = new Set<string>();
@@ -456,7 +468,12 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
       v.startsWith("Unavailable"),
     ).length;
   const starter = catalog
-    .filter((m) => (!kind || kind === m.kind) && matchesFilters(m))
+    .filter(
+      (m) =>
+        allowedKind(m.kind) &&
+        (!kind || kind === m.kind) &&
+        matchesFilters(m),
+    )
     .sort((a, b) => rank(b) - rank(a))
     .slice(0, 4);
   return (
@@ -466,7 +483,7 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
         role="group"
         aria-label="Search format"
       >
-        {[["", "All"], ...Object.entries(kindLabels)].map(([k, label]) => (
+        {[["", "All"], ...visibleKinds].map(([k, label]) => (
           <button
             key={k}
             className={kind === k ? "active" : ""}

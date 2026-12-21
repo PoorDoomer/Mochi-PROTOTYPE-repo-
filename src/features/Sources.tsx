@@ -15,6 +15,7 @@ import { mangaSources } from "../providers/manga";
 import { ProviderHub } from "./ProviderHub";
 import { useViewState } from "../core/navigation";
 import { useApp } from "../core/Store";
+import { canWatchVideo } from "../core/nativeStreaming";
 import {
   providerDefinitions,
   installAddon,
@@ -127,8 +128,10 @@ export function Sources() {
       setError((e as Error).message);
     }
   }
+  const videoAllowed = canWatchVideo();
   const sources = providerDefinitions.filter(
     (p) =>
+      (videoAllowed || p.category !== "Movies") &&
       (tab === "All sources" ||
         tab === p.category ||
         (tab === "Installed" &&
@@ -169,7 +172,7 @@ export function Sources() {
           "Installed",
           "Books",
           "Anime & manga",
-          "Movies",
+          ...(videoAllowed ? ["Movies"] : []),
           "Research",
         ].map((t) => (
           <button

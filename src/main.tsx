@@ -4,6 +4,7 @@ import { catalog } from "./core/catalog";
 import { routeInfo } from "./core/routes";
 import { SyncService } from "./core/SyncService";
 import { Store, useApp } from "./core/Store";
+import { canWatchVideo, isVideoKind } from "./core/nativeStreaming";
 import { Shell } from "./components/Shell";
 import { Home } from "./features/Home";
 import { preloadBookReader, preloadMangaReader } from "./core/preload";
@@ -169,11 +170,36 @@ function App() {
             : (app.entries.find((e) => e.media.id === id)?.media ??
               catalog.find((m) => m.id === id));
         page = media ? (
-          <Details
-            key={id}
-            media={media}
-            onClose={() => app.setSelected(null)}
-          />
+          isVideoKind(media.kind) && !canWatchVideo() ? (
+            <div className="reader-notice">
+              <h2>This page lives in the Mochi apps</h2>
+              <p>
+                Movies and anime are available in Mochi Desktop and the Mochi
+                mobile apps. The web app is for manga, books and your reading
+                files.
+              </p>
+              <div className="row">
+                <button
+                  className="button primary"
+                  onClick={() => app.navigate("/")}
+                >
+                  Back to home
+                </button>
+                <button
+                  className="button"
+                  onClick={() => app.navigate("/library")}
+                >
+                  My library
+                </button>
+              </div>
+            </div>
+          ) : (
+            <Details
+              key={id}
+              media={media}
+              onClose={() => app.setSelected(null)}
+            />
+          )
         ) : (
           <div className="reader-notice">
             <h2>This edition isn’t saved on this device</h2>

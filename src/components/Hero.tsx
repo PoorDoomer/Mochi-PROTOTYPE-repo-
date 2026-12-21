@@ -14,6 +14,7 @@ import { useViewState } from "../core/navigation";
 import { preloadIntent } from "../core/preload";
 import { catalog } from "../core/catalog";
 import { delivery } from "../core/originals";
+import { canWatchVideo, isVideoKind } from "../core/nativeStreaming";
 const stories = [
   {
     media: delivery,
@@ -46,7 +47,13 @@ const stories = [
 export function Hero() {
   const app = useApp();
   const [index, setIndex] = useViewState("spotlight", 0);
-  const { media, label, detail, icon: Icon, art, title, line } = stories[index];
+  const video = canWatchVideo();
+  const available = video
+    ? stories
+    : stories.filter((story) => !story.media || !isVideoKind(story.media.kind));
+  const activeIndex = Math.min(Math.max(0, index), available.length - 1);
+  const { media, label, detail, icon: Icon, art, title, line } =
+    available[activeIndex];
   const entry = app.entries.find((e) => e.media.id === media?.id);
   const action = !media
     ? "Browse films"
@@ -54,12 +61,13 @@ export function Hero() {
       ? "Continue"
       : "Read now";
   const openFilms =
+    video &&
     app.online &&
     app.addons.some((a) => a.id === "org.mochi.open-cinema" && a.enabled);
   const image =
-    index === 0 && app.prefs.theme === "midnight" ? "mochi-night" : art;
+    activeIndex === 0 && app.prefs.theme === "midnight" ? "mochi-night" : art;
   const turn = (step: number) =>
-    setIndex((i) => (i + step + stories.length) % stories.length);
+    setIndex((i) => (i + step + available.length) % available.length);
   const start = useRef<[number, number] | null>(null);
   return (
     <section
@@ -89,7 +97,7 @@ export function Hero() {
     >
       <div className="scene" key={image}>
         <img src={"/assets/" + image + ".webp"} fetchPriority="high" alt="" />
-        {index === 0 && (
+        {activeIndex === 0 && (
           <div className="petals" aria-hidden="true">
             <i />
             <i />
@@ -145,11 +153,11 @@ export function Hero() {
         </div>
       </div>
       <div className="story-dots">
-        {stories.map((s, i) => (
+        {available.map((s, i) => (
           <button
             key={s.title}
             aria-label={"Show " + s.title}
-            aria-current={index === i ? "true" : undefined}
+            aria-current={activeIndex === i ? "true" : undefined}
             onClick={() => setIndex(i)}
           >
             <span />

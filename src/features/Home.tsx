@@ -1,4 +1,8 @@
-import { requiresNativePlayback } from "../core/nativeStreaming";
+import {
+  canWatchVideo,
+  isVideoKind,
+  requiresNativePlayback,
+} from "../core/nativeStreaming";
 import {
   ArrowRight,
   ChevronLeft,
@@ -17,13 +21,13 @@ import { MediaCard, Cover } from "../components/ui";
 import { mediaFromHistory } from "../core/history";
 
 const formats = [
-  ["Manga", "/manga"],
-  ["Books", "/explore?kind=book"],
-  ["Movies", "/explore?kind=movie"],
-  ["Series", "/explore?kind=series"],
-  ["Anime", "/explore?kind=anime"],
-  ["Papers", "/explore?kind=paper"],
-];
+  ["Manga", "/manga", "manga", 0],
+  ["Books", "/explore?kind=book", "book", 1],
+  ["Movies", "/explore?kind=movie", "movie", 2],
+  ["Series", "/explore?kind=series", "series", 3],
+  ["Anime", "/explore?kind=anime", "anime", 4],
+  ["Papers", "/explore?kind=paper", "paper", 5],
+] as const;
 const lineup = [
   "mal:anime:52991",
   "mal:manga:100035",
@@ -64,7 +68,10 @@ function Picks() {
           : "smooth",
     });
   }
-  const picks = app.prefs.hero ? lineup : ["mochi:delivery", ...lineup];
+  const video = canWatchVideo();
+  const picks = (app.prefs.hero ? lineup : ["mochi:delivery", ...lineup])
+    .map((id) => catalog.find((m) => m.id === id))
+    .filter((m): m is NonNullable<typeof m> => !!m && (video || !isVideoKind(m.kind)));
   return (
     <section aria-labelledby="picks-heading">
       <div className="shelf-cap">
@@ -92,18 +99,15 @@ function Picks() {
           offset.left = e.currentTarget.scrollLeft;
         }}
       >
-        {picks.map((id) => {
-          const m = catalog.find((m) => m.id === id)!;
-          return (
-            <MediaCard
-              key={id}
-              media={m}
-              entry={app.entries.find((e) => e.media.id === id)}
-              onOpen={app.setSelected}
-              onAdd={app.add}
-            />
-          );
-        })}
+        {picks.map((m) => (
+          <MediaCard
+            key={m.id}
+            media={m}
+            entry={app.entries.find((e) => e.media.id === m.id)}
+            onOpen={app.setSelected}
+            onAdd={app.add}
+          />
+        ))}
       </div>
     </section>
   );
@@ -245,18 +249,20 @@ export function Home() {
     <>
       {app.prefs.hero && <Hero />}
       <nav className="format-rail" aria-label="Browse by format">
-        {formats.map(([label, path], i) => (
-          <button key={path} onClick={() => app.navigate(path)}>
-            <img
-              width={64}
-              height={64}
-              alt=""
-              src={"/assets/mochi-stamps-" + i + ".webp"}
-            />
-            {label}
-            <ChevronRight size={17} />
-          </button>
-        ))}
+        {formats
+          .filter(([, , kind]) => canWatchVideo() || !isVideoKind(kind))
+          .map(([label, path, , stamp]) => (
+            <button key={path} onClick={() => app.navigate(path)}>
+              <img
+                width={64}
+                height={64}
+                alt=""
+                src={"/assets/mochi-stamps-" + stamp + ".webp"}
+              />
+              {label}
+              <ChevronRight size={17} />
+            </button>
+          ))}
       </nav>
       {app.prefs.homeOrder
         .filter((s) => !app.prefs.hiddenHome.includes(s) && blocks[s])

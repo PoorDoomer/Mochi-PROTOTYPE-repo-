@@ -1,7 +1,7 @@
 import { parseHTML } from "linkedom";
 import { expandedSources, expandedManga } from "./manga-expanded.mjs";
 import { createConcurrencyLimiter } from "./cache.mjs";
-import { remote, safeUrl } from "./security.mjs";
+import { remote, safeUrl, secureHttpsUrl } from "./security.mjs";
 
 // Independently implemented web adapters for the Source search → details →
 // chapters → pages contract used by Tachiyomi/Mihon. No APK code is executed.
@@ -54,10 +54,13 @@ const dex = async (path) =>
   JSON.parse(
     await remote("https://api.mangadex.org" + path, 15000, "application/json", {
       userAgent: "Mochi/2.0",
+      followSameOrigin: true,
     }),
   );
 const html = async (url) =>
-  parseHTML(await remote(url, 15000, "text/html")).document;
+  parseHTML(
+    await remote(url, 15000, "text/html", { followSameOrigin: true }),
+  ).document;
 const txt = (n) => n?.textContent?.trim() || "";
 const chapterTitle = (text) =>
   /^(?:chapter|#)\s*[\d.]+$/i.test(text) ? "" : text;
@@ -68,7 +71,7 @@ function media(source, id, title, cover, description = "", mal = "") {
     title,
     kind: "manga",
     creator: source === "mangadex" ? "MangaDex community" : "Manga source",
-    cover,
+    cover: secureHttpsUrl(cover),
     description,
     tags: ["Read in Mochi"],
     year: 0,
@@ -191,7 +194,7 @@ export async function mangaResource(source, action, p = {}) {
     const value = String(p.id || "");
     const validId =
       action === "pages"
-        ? /^Read1_[A-Za-z0-9_]+_\d+(?:\.\d+)?$/
+        ? /^Read1_[A-Za-z0-9_]+_[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*$/
         : /^[A-Za-z0-9_]+$/;
     if (value.length > 180 || !validId.test(value))
       throw Error("Invalid MangaFreak identifier.");
@@ -200,10 +203,12 @@ export async function mangaResource(source, action, p = {}) {
     );
     if (action === "pages")
       return {
-        pages: [...d.querySelectorAll("img#gohere[src]")].map((im, index) => ({
-          index,
-          url: attrs(im, "src"),
-        })),
+        pages: [...d.querySelectorAll("img#gohere[src]")]
+          .map((im, index) => ({
+            index,
+            url: secureHttpsUrl(attrs(im, "src"), origin + "/"),
+          }))
+          .filter((page) => page.url),
       };
     if (action === "details")
       return {
@@ -302,7 +307,8 @@ export async function mangaResource(source, action, p = {}) {
     }
     if (action === "pages") {
       const d = await dex("/at-home/server/" + id + "?forcePort443=true");
-      const base = safeUrl(d.baseUrl).href.replace(/\/$/, "");
+      const base = secureHttpsUrl(d.baseUrl);
+      if (!base) throw new Error("The source returned a non-HTTPS image server.");
       const files =
         p.quality === "original" ? d.chapter.data : d.chapter.dataSaver;
       const folder = p.quality === "original" ? "data" : "data-saver";
@@ -310,7 +316,7 @@ export async function mangaResource(source, action, p = {}) {
         pages: files.map((f, i) => ({
           index: i,
           url:
-            base +
+            base.replace(/\/$/, "") +
             "/" +
             folder +
             "/" +
@@ -357,10 +363,12 @@ export async function mangaResource(source, action, p = {}) {
     );
     if (action === "pages")
       return {
-        pages: [...d.querySelectorAll("picture img")].map((n, i) => ({
-          index: i,
-          url: attrs(n, "data-src"),
-        })),
+        pages: [...d.querySelectorAll("picture img")]
+          .map((n, i) => ({
+            index: i,
+            url: secureHttpsUrl(attrs(n, "data-src"), "https://mangapill.com/"),
+          }))
+          .filter((page) => page.url),
       };
     if (action === "details")
       return {
@@ -413,10 +421,15 @@ export async function mangaResource(source, action, p = {}) {
           "/images?is_prev=False&reading_style=long_strip",
       );
       return {
-        pages: [...d.querySelectorAll("section[x-data] > img")].map((n, i) => ({
-          index: i,
-          url: attrs(n, "src"),
-        })),
+        pages: [...d.querySelectorAll("section[x-data] > img")]
+          .map((n, i) => ({
+            index: i,
+            url: secureHttpsUrl(
+              attrs(n, "src"),
+              "https://weebcentral.com/",
+            ),
+          }))
+          .filter((page) => page.url),
       };
     }
     if (action === "chapters") {

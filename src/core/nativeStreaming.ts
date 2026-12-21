@@ -37,8 +37,14 @@ export function canWatchVideo(): boolean {
   return !!nativeTorrentBridge();
 }
 
+export const videoKinds = ["movie", "series", "anime"] as const;
+export const isVideoKind = (kind: unknown): kind is (typeof videoKinds)[number] =>
+  typeof kind === "string" && (videoKinds as readonly string[]).includes(kind);
+/** Movies and anime are native desktop/mobile features, never web pages. */
+export const videoFeaturesEnabled = () => canWatchVideo();
+
 export const isRemoteVideo = (media: Media) =>
-  !media.localFile && ["movie", "series", "anime"].includes(media.kind);
+  !media.localFile && isVideoKind(media.kind);
 
 export const requiresNativePlayback = (media: Media) =>
   isRemoteVideo(media) && !canWatchVideo();

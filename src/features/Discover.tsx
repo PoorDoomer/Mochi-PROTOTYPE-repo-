@@ -1,4 +1,4 @@
-import { canWatchVideo } from "../core/nativeStreaming";
+import { canWatchVideo, isVideoKind } from "../core/nativeStreaming";
 import { useState, useEffect, useRef } from "react";
 import { Search, ArrowRight, Sparkles } from "lucide-react";
 import { DailyMix } from "./DailyMix";
@@ -30,17 +30,37 @@ export function Discover() {
     format: "all",
   });
   const { q, source, format } = filters;
+  const videoAllowed = canWatchVideo();
+  const allowedKind = (value: string) => videoAllowed || !isVideoKind(value);
+  const visibleKinds = Object.entries(kindLabels).filter(([k]) =>
+    allowedKind(k),
+  );
+  const blockedKind = !allowedKind(filters.kind);
   const mix =
-    filters.kind === "mix" && !q && source === "builtin" && format === "all";
+    blockedKind ||
+    (filters.kind === "mix" && !q && source === "builtin" && format === "all");
   const [signals] = useViewState("discover-signals", () => app.entries.slice());
   const [day] = useViewState("discover-day", () =>
     new Date().toISOString().slice(0, 10),
   );
   const [sort, setSort] = useViewState("discover-sort", "source");
   const [draft, setDraft] = useState(q);
-  const kind: MediaKind = Object.hasOwn(kindLabels, filters.kind)
-    ? (filters.kind as MediaKind)
-    : "anime";
+  const kind: MediaKind =
+    Object.hasOwn(kindLabels, filters.kind) && allowedKind(filters.kind)
+      ? (filters.kind as MediaKind)
+      : videoAllowed
+        ? "anime"
+        : "book";
+  useEffect(() => {
+    if (!blockedKind) return;
+    request.current?.abort();
+    setFilters({
+      kind: "mix",
+      q: "",
+      source: "builtin",
+      format: "all",
+    });
+  }, [blockedKind]);
   const [items, setItems] = useViewState<Media[]>("discover-items", []);
   const [complete, setComplete] = useViewState("discover-complete", false);
   const [resultKey, setResultKey] = useViewState("discover-key", "");
@@ -207,14 +227,17 @@ export function Discover() {
         }
       } else results = (await searchProvider(kind, q, signal)).items;
       if (signal.aborted) return;
+      const visibleResults = videoAllowed
+        ? results
+        : results.filter((m) => !isVideoKind(m.kind));
       setItems(
         format === "manhwa"
-          ? results.filter(
+          ? visibleResults.filter(
               (m) =>
                 m.format === "manhwa" ||
                 m.tags.some((t) => /manhwa|webtoon/i.test(t)),
             )
-          : results,
+          : visibleResults,
       );
     } catch (e) {
       if (!signal.aborted) {
@@ -296,7 +319,7 @@ export function Discover() {
           <Sparkles size={17} />
           For you
         </button>
-        {Object.entries(kindLabels).map(([k, l]) => (
+        {visibleKinds.map(([k, l]) => (
           <button
             role="tab"
             aria-selected={!mix && kind === k && format !== "manhwa"}
@@ -391,7 +414,8 @@ export function Discover() {
               Search all {kindLabels[kind].toLowerCase()} sources{" "}
               <ArrowRight size={16} />
             </button>
-            {kind === "movie" &&
+            {videoAllowed &&
+              kind === "movie" &&
               addons.some((a) => a.id === "org.mochi.open-cinema") && (
                 <button
                   className="text-link"

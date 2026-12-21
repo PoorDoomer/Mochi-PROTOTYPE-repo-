@@ -18,6 +18,7 @@ import type { Media, Entry, Rating } from "../core/types";
 import { RatingStars } from "./EntryActions";
 import { useApp } from "../core/Store";
 import { preloadIntent, titleIntentProps } from "../core/preload";
+import { canWatchVideo, isVideoKind } from "../core/nativeStreaming";
 import { Mascot } from "./Mascot";
 export function Modal({
   title,
@@ -124,6 +125,8 @@ export const kindLabels = {
   series: "Series",
 };
 export function FormatStamp({ kind }: { kind: string }) {
+  // Video formats only appear in the native and desktop shells.
+  if (isVideoKind(kind) && !canWatchVideo()) return null;
   const slot = ["manga", "book", "movie", "series", "anime", "paper"].indexOf(
     kind,
   );

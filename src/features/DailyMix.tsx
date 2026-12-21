@@ -1,4 +1,4 @@
-import { canWatchVideo } from "../core/nativeStreaming";
+import { canWatchVideo, isVideoKind } from "../core/nativeStreaming";
 import { useEffect, useMemo, useState } from "react";
 import { Shuffle, Sparkles, Search } from "lucide-react";
 import { useViewState, withParams } from "../core/navigation";
@@ -47,9 +47,9 @@ export function DailyMix() {
   );
   const tasks = [
     "Manga",
-    "Anime",
+    ...(canWatch ? ["Anime"] : []),
     "Books",
-    ...(movies && top ? ["Movies"] : []),
+    ...(canWatch && movies && top ? ["Movies"] : []),
   ];
   useEffect(() => {
     if (!app.online) return;
@@ -59,11 +59,16 @@ export function DailyMix() {
       Manga: async () =>
         (await mangaApi<{ items: Media[] }>("mangafreak", "search", {}, signal))
           .items,
-      Anime: async () => (await searchProvider("anime", "", signal)).items,
+      ...(canWatch
+        ? {
+            Anime: async () =>
+              (await searchProvider("anime", "", signal)).items,
+          }
+        : {}),
       Books: async () =>
         (await api<{ items: Media[] }>("/books/public?q=", { signal })).items,
     };
-    if (movies && top)
+    if (canWatch && movies && top)
       jobs.Movies = () => addonCatalog(movies, top, "", signal);
     for (const [name, fetchItems] of Object.entries(jobs)) {
       if (sources[name]) continue;
@@ -87,28 +92,31 @@ export function DailyMix() {
     [app.entries],
   );
   const featured = useMemo(() => {
+    const allowed = (m: Media) => canWatch || !isVideoKind(m.kind);
     const titles = app.online
       ? [
           ...catalog,
-          ...(cinema
+          ...(canWatch && cinema
             ? catalogItems(
                 films.map((f) => ({ ...f, poster: f.localPoster })),
                 cinema,
                 "movie",
               )
             : []),
-        ]
+        ].filter(allowed)
       : [
           ...catalog.filter(
             (m) =>
-              m.mangaSource === "mochi" || m.textUrl?.startsWith("/assets/"),
+              allowed(m) &&
+              (m.mangaSource === "mochi" || m.textUrl?.startsWith("/assets/")),
           ),
           ...profile
             .filter((e) => e.offline || e.media.localFile)
-            .map((e) => e.media),
+            .map((e) => e.media)
+            .filter(allowed),
         ];
     return recommendations(titles, profile, day + "-" + seed);
-  }, [profile, day, seed, cinema, app.online]);
+  }, [profile, day, seed, cinema, app.online, canWatch]);
   const failed = tasks.filter((n) => sources[n]?.failed);
   const pending = app.online && tasks.some((n) => !sources[n]);
   const joined = useMemo(() => {
@@ -120,10 +128,11 @@ export function DailyMix() {
     return recommendations(tail, profile, day + "-" + seed);
   }, [featured, sources, profile, day, seed, movies, top]);
   const fits = (m: Media) =>
-    mode === "all" ||
-    (mode === "read"
-      ? ["book", "paper", "manga"].includes(m.kind) && inApp(m)
-      : ["movie", "anime", "series"].includes(m.kind));
+    (canWatch || !isVideoKind(m.kind)) &&
+    (mode === "all" ||
+      (mode === "read"
+        ? ["book", "paper", "manga"].includes(m.kind) && inApp(m)
+        : isVideoKind(m.kind)));
   const local = featured.filter((x) => fits(x.media));
   const [order, setOrder] = useViewState<{ key: string; picks: PickReason[] }>(
     "mix-order",

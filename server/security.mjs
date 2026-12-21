@@ -29,6 +29,23 @@ export function safeUrl(value) {
     throw new Error("Private network addresses are not supported.");
   return u;
 }
+// Normalize upstream asset/page links to public HTTPS before they reach the
+// browser. Legacy sources sometimes emit http:// or protocol-relative URLs,
+// which would otherwise fail mixed-content and safeUrl checks.
+export function secureHttpsUrl(value, base) {
+  if (typeof value !== "string") return "";
+  const raw = value.trim();
+  if (!raw || /^(?:data|blob):/i.test(raw)) return "";
+  try {
+    const u = new URL(raw.startsWith("//") ? "https:" + raw : raw, base);
+    if (u.protocol === "http:") u.protocol = "https:";
+    if (u.protocol !== "https:" || u.username || u.password) return "";
+    return u.href;
+  } catch {
+    return "";
+  }
+}
+
 export class SourceHttpError extends Error {
   constructor(status) {
     super("Source returned " + status + ". Try again later.");

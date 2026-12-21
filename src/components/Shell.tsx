@@ -670,8 +670,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <span className="pill">VERSION 4.0</span>
             <h3>Your media has a new home ✿</h3>
             <p>
-              Read The Last Delivery from the home page, explore open films or
-              pick up a chapter on your library shelf.
+              Read The Last Delivery from the home page, explore books and manga
+              or pick up a chapter on your library shelf.
             </p>
             <p>
               Press / to search or Ctrl + K to jump to a title, shelf or page.

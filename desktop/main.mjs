@@ -9,8 +9,122 @@ import { desktopMedia } from "./server/native/media.mjs";
 import { torrentBridge } from "./server/native/torrent.mjs";
 import { safeUrl } from "./server/security.mjs";
 const root = path.dirname(fileURLToPath(import.meta.url));
-let window, server;
+let window, server, splash;
 const temporary = [];
+
+function splashDocument(iconBase64) {
+  const icon = iconBase64
+    ? `<img class="logo" src="data:image/png;base64,${iconBase64}" alt="Mochi" />`
+    : `<div class="logo fallback">mochi</div>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>
+    *{box-sizing:border-box}
+    html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif}
+    body{display:grid;place-items:center;padding:18px}
+    .card{width:100%;height:100%;border-radius:38px;position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:linear-gradient(155deg,#fff8fc 0%,#ffe8f3 55%,#f4e6ff 100%);border:1px solid rgba(255,255,255,.9);box-shadow:0 22px 70px rgba(153,88,122,.28);animation:cardIn .45s cubic-bezier(.2,.8,.2,1) both}
+    .blob{position:absolute;border-radius:50%;filter:blur(4px);opacity:.55;pointer-events:none}
+    .b1{width:180px;height:180px;left:-60px;top:-50px;background:#ffd3e6}
+    .b2{width:200px;height:200px;right:-80px;bottom:-70px;background:#e4d4ff}
+    .b3{width:100px;height:100px;right:12px;top:28px;background:#fff0d8}
+    .spark{position:absolute;color:#fff;font-size:22px;text-shadow:0 2px 8px rgba(222,145,180,.45);animation:twinkle 1.6s ease-in-out infinite}
+    .s1{left:40px;top:44px;animation-delay:.1s}.s2{right:46px;top:78px;font-size:16px;animation-delay:.5s}.s3{left:58px;bottom:74px;font-size:15px;animation-delay:.9s}
+    .heart{position:absolute;color:#f3a6c9;font-size:19px;animation:float 2.3s ease-in-out infinite}
+    .h1{right:58px;bottom:82px;animation-delay:.3s}.h2{left:48px;top:112px;font-size:14px;animation-delay:.7s}
+    .logo{width:164px;height:164px;border-radius:42px;object-fit:cover;box-shadow:0 14px 34px rgba(167,96,132,.28),0 0 0 6px rgba(255,255,255,.65);position:relative;z-index:1;opacity:0;animation:logoPop .95s cubic-bezier(.2,.85,.3,1.25) .18s both}
+    .logo.fallback{display:grid;place-items:center;background:#f4c9de;color:#6b3f54;font-size:36px;font-weight:800}
+    .word{position:relative;z-index:1;margin-top:6px;font-size:38px;line-height:1;font-weight:800;letter-spacing:-.04em;color:#6b3f54;opacity:0;animation:rise .7s cubic-bezier(.2,.8,.2,1) .7s both}
+    .tag{position:relative;z-index:1;margin-top:2px;font-size:13px;font-weight:600;color:#8c6176;opacity:0;animation:rise .7s cubic-bezier(.2,.8,.2,1) .9s both}
+    .dots{display:flex;gap:7px;margin-top:12px;position:relative;z-index:1}
+    .dots i{width:7px;height:7px;border-radius:50%;background:#e7a6c5;animation:bounce 1s ease-in-out infinite}
+    .dots i:nth-child(2){animation-delay:.15s;background:#d5b4ec}.dots i:nth-child(3){animation-delay:.3s;background:#f4c3a9}
+    html.leaving .card{animation:cardOut .3s cubic-bezier(.4,0,.6,1) forwards}
+    @keyframes cardIn{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:scale(1)}}
+    @keyframes cardOut{to{opacity:0;transform:scale(.96) translateY(-6px)}}
+    @keyframes logoPop{0%{opacity:0;transform:scale(.55) rotate(-7deg)}55%{opacity:1;transform:scale(1.08) rotate(2deg)}100%{opacity:1;transform:scale(1) rotate(0)}}
+    @keyframes rise{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
+    @keyframes twinkle{0%,100%{opacity:.35;transform:scale(.8) rotate(0)}50%{opacity:1;transform:scale(1.15) rotate(18deg)}}
+    @keyframes float{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-7px) rotate(5deg)}}
+    @keyframes bounce{0%,100%{transform:translateY(0);opacity:.55}50%{transform:translateY(-5px);opacity:1}}
+  </style></head><body><div class="card">
+    <span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span>
+    <span class="spark s1">✦</span><span class="spark s2">✧</span><span class="spark s3">✦</span>
+    <span class="heart h1">♡</span><span class="heart h2">♡</span>
+    ${icon}
+    <div class="word">mochi</div>
+    <div class="tag">a cozy little home for your media</div>
+    <div class="dots"><i></i><i></i><i></i></div>
+  </div></body></html>`;
+}
+
+async function showSplash() {
+  try {
+    const iconBase64 = await readFile(path.join(root, "icon.png"))
+      .then((data) => data.toString("base64"))
+      .catch(() => "");
+    const win = new BrowserWindow({
+      width: 430,
+      height: 446,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      movable: true,
+      minimizable: false,
+      maximizable: false,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      show: false,
+      hasShadow: false,
+      backgroundColor: "#00000000",
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    await win.loadURL(
+      "data:text/html;charset=UTF-8," + encodeURIComponent(splashDocument(iconBase64)),
+    );
+    win.show();
+    return win;
+  } catch {
+    return undefined;
+  }
+}
+
+function fadeWindow(win, from, to, duration) {
+  if (process.platform === "linux") return;
+  try {
+    win.setOpacity(from);
+    const steps = Math.max(1, Math.round(duration / 30));
+    let step = 0;
+    const timer = setInterval(() => {
+      step++;
+      try {
+        const t = Math.min(1, step / steps);
+        const eased = 1 - Math.pow(1 - t, 2);
+        win.setOpacity(from + (to - from) * eased);
+      } catch {}
+      if (step >= steps) {
+        clearInterval(timer);
+        try {
+          win.setOpacity(to);
+        } catch {}
+      }
+    }, 30);
+  } catch {}
+}
+
+async function dismissSplash(win) {
+  if (!win || win.isDestroyed()) return;
+  try {
+    await win.webContents.executeJavaScript(
+      "document.documentElement.classList.add('leaving')",
+    );
+  } catch {}
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  try {
+    win.destroy();
+  } catch {}
+}
 const nativeRoot = app.isPackaged
   ? path.join(process.resourcesPath, "native")
   : path.join(

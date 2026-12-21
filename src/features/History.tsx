@@ -1,4 +1,8 @@
-import { requiresNativePlayback } from "../core/nativeStreaming";
+import {
+  canWatchVideo,
+  isVideoKind,
+  requiresNativePlayback,
+} from "../core/nativeStreaming";
 import { useState } from "react";
 import {
   Bookmark,
@@ -110,7 +114,10 @@ export function HistoryPage() {
   const app = useApp();
   const [page, setPage] = useUrlState(app, { page: 0 });
   const [confirm, setConfirm] = useState(false);
-  const items = app.history;
+  const videoAllowed = canWatchVideo();
+  const items = app.history.filter(
+    (item) => videoAllowed || !isVideoKind(item.media.kind),
+  );
   const pages = Math.max(1, Math.ceil(items.length / PER_PAGE));
   const current = Math.min(page.page, pages - 1);
   const visible = items.slice(current * PER_PAGE, (current + 1) * PER_PAGE);

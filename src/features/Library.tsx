@@ -1,4 +1,8 @@
-import { requiresNativePlayback } from "../core/nativeStreaming";
+import {
+  canWatchVideo,
+  isVideoKind,
+  requiresNativePlayback,
+} from "../core/nativeStreaming";
 import { useRef, useState } from "react";
 import {
   Plus,
@@ -49,8 +53,10 @@ export function Library({ offline = false }: { offline?: boolean }) {
   const [confirm, setConfirm] = useState<{ ids: string[] } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  const videoAllowed = canWatchVideo();
   let entries = app.entries.filter(
     (e) =>
+      (videoAllowed || !isVideoKind(e.media.kind)) &&
       (!offline || e.offline) &&
       (!organize.offline || e.offline) &&
       (!organize.favorite || e.favorite) &&
@@ -230,11 +236,13 @@ export function Library({ offline = false }: { offline?: boolean }) {
           onChange={(e) => setKind(e.target.value)}
         >
           <option value="all">All media</option>
-          {Object.entries(kindLabels).map(([k, l]) => (
-            <option key={k} value={k}>
-              {l}
-            </option>
-          ))}
+          {Object.entries(kindLabels)
+            .filter(([k]) => videoAllowed || !isVideoKind(k))
+            .map(([k, l]) => (
+              <option key={k} value={k}>
+                {l}
+              </option>
+            ))}
         </select>
         <select
           aria-label="Sort library"

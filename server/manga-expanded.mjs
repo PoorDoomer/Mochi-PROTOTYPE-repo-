@@ -1,5 +1,5 @@
 import { parseHTML } from "linkedom";
-import { remote, safeUrl } from "./security.mjs";
+import { remote, safeUrl, secureHttpsUrl } from "./security.mjs";
 export const expandedSources = [
   {
     id: "mangakatana",
@@ -21,12 +21,14 @@ export const expandedSources = [
   },
 ];
 const html = async (url) =>
-  parseHTML(await remote(url, 15000, "text/html")).document;
-const htmlFollowingRedirects = async (url) =>
   parseHTML(
     await remote(url, 15000, "text/html", { followSameOrigin: true }),
   ).document;
-const json = async (url) => JSON.parse(await remote(url, 15000));
+const htmlFollowingRedirects = html;
+const json = async (url) =>
+  JSON.parse(
+    await remote(url, 15000, "application/json", { followSameOrigin: true }),
+  );
 const text = (n) => n?.textContent.trim() || "";
 const attr = (n, key) => n?.getAttribute(key) || "";
 function media(source, id, title, cover, creator, description = "", tags = []) {
@@ -37,7 +39,7 @@ function media(source, id, title, cover, creator, description = "", tags = []) {
     mangaSource: source,
     sourceType: "manga",
     title,
-    cover,
+    cover: secureHttpsUrl(cover, s.website + "/"),
     creator: creator || "Manga source",
     description,
     tags,
@@ -136,7 +138,7 @@ export async function expandedManga(source, action, p = {}) {
     const id = check(
         p.id,
         action === "pages"
-          ? /^[a-z0-9-]+\.\d+\/c[a-z0-9.-]{1,60}$/i
+          ? /^[a-z0-9-]+\.\d+\/[a-z0-9][a-z0-9.-]{0,60}$/i
           : /^[a-z0-9-]+\.\d+$/i,
       ),
       doc = await html(origin + "/manga/" + id);
@@ -183,8 +185,8 @@ export async function expandedManga(source, action, p = {}) {
         )?.[1];
         if (array)
           urls = [...array.matchAll(/'([^']+)'/g)]
-            .map((m) => m[1])
-            .filter((u) => u.startsWith("https://"));
+            .map((m) => secureHttpsUrl(m[1], origin + "/"))
+            .filter(Boolean);
         if (urls.length) break;
       }
       return { pages: urls.map((url, index) => ({ url, index })) };
@@ -237,16 +239,18 @@ export async function expandedManga(source, action, p = {}) {
           data?.initialChapter?.pages ||
           data?.initialChapter?.images ||
           []
-        ).map((page, index) =>
-          typeof page === "string"
-            ? { url: page, index }
-            : {
-                url: page.url,
-                index,
-                ...(page.width ? { width: page.width } : {}),
-                ...(page.height ? { height: page.height } : {}),
-              },
-        ),
+        )
+          .map((page, index) =>
+            typeof page === "string"
+              ? { url: secureHttpsUrl(page, origin + "/"), index }
+              : {
+                  url: secureHttpsUrl(page.url, origin + "/"),
+                  index,
+                  ...(page.width ? { width: page.width } : {}),
+                  ...(page.height ? { height: page.height } : {}),
+                },
+          )
+          .filter((page) => page.url),
       };
     const m = data?.initialManga;
     if (!m) throw Error("This manga edition is unavailable.");
@@ -325,12 +329,14 @@ export async function expandedManga(source, action, p = {}) {
           "This chapter uses tiled images which this adapter cannot yet decode. Choose another edition.",
         );
       return {
-        pages: (p.pages || []).map((p, index) => ({
-          url: p.url,
-          index,
-          width: p.width,
-          height: p.height,
-        })),
+        pages: (p.pages || [])
+          .map((p, index) => ({
+            url: secureHttpsUrl(p.url, origin + "/"),
+            index,
+            width: p.width,
+            height: p.height,
+          }))
+          .filter((page) => page.url),
       };
     }
     if (action === "details") {

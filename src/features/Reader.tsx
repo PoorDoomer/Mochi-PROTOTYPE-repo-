@@ -51,7 +51,11 @@ import { EpubBook, openEpub, type EpubChapter } from "./EpubBook";
 import { ComicReader, type ComicPageAsset } from "./ComicReader";
 import { VideoPlayer } from "./VideoPlayer";
 import { playbackFailureCode, copyPlaybackReport, type PlaybackFailure } from "../core/playbackReport";
-import { nativeTorrentBridge } from "../core/nativeStreaming";
+import {
+  canWatchVideo,
+  isRemoteVideo,
+  nativeTorrentBridge,
+} from "../core/nativeStreaming";
 import { useReadingSession } from "../core/reading";
 import { Annotations } from "./Annotations";
 import { PdfBook } from "./PdfBook";
@@ -2070,6 +2074,31 @@ export function ReaderPage({ id }: { id: string }) {
         <button className="button" onClick={() => app.navigate("/library")}>
           Back to library
         </button>
+      </main>
+    );
+  if (isRemoteVideo(entry.media) && !canWatchVideo())
+    return (
+      <main id="main-content" tabIndex={-1} className="reader-notice">
+        <BookOpen size={35} aria-hidden="true" />
+        <h2>Watch in the Mochi apps</h2>
+        <p>
+          Movies and anime play in Mochi Desktop and the Mochi mobile apps. The
+          web app is for manga, books and reading files you imported.
+        </p>
+        <div className="row">
+          <button
+            className="button primary"
+            onClick={() => app.navigate("/guide")}
+          >
+            Read the guide
+          </button>
+          <button
+            className="button"
+            onClick={() => app.back("/library", "@browse")}
+          >
+            Back to library
+          </button>
+        </div>
       </main>
     );
   return (
