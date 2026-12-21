@@ -25,7 +25,7 @@ import { pageAnchor } from "../core/journeys";
 import { useApp } from "../core/Store";
 import { MediaComments } from "../components/MediaComments";
 import { chapterScope } from "../../shared/media-identity";
-import { Loading } from "../components/Loading";
+import { MediaLoadingScreen } from "../components/MediaLoadingScreen";
 import { getFiles } from "../core/storage";
 import { createComicAnchor, fingerprintUrl, saveAnchor } from "../core/anchors";
 import {
@@ -2127,8 +2127,11 @@ export function MangaReader({
         </>
       )}
       {loading && (
-        <div className="reader-loading">
-          <Loading label="Preparing this chapter’s pages…" />
+        <div className="reader-loading manga-reader-loading">
+          <MediaLoadingScreen
+            media={media ?? { title: "Your manga", cover: "" }}
+            label="Preparing this chapter’s pages…"
+          />
         </div>
       )}
       {error && (

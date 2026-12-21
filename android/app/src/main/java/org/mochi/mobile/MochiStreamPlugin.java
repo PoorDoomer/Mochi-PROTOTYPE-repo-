@@ -94,11 +94,23 @@ public class MochiStreamPlugin extends Plugin {
             intent.putExtra("url", current.getString("url") + "/?index=" + index);
             intent.putExtra("token", token);
             intent.putExtra("title", call.getString("title", "Mochi"));
+            String logo = call.getString("logo", "");
+            String background = call.getString("background", "");
+            if (safeArtwork(logo)) intent.putExtra("logo", logo);
+            if (safeArtwork(background)) intent.putExtra("background", background);
             Double resume = call.getDouble("resume", 0.0);
             intent.putExtra("resume", Double.isFinite(resume) ? Math.max(0, Math.min(resume, 604800)) : 0);
             playing = true;
             startActivityForResult(call, intent, "playbackReturned");
         } catch (Exception error) {playing=false;call.reject("Native player could not open.");}
+    }
+    /** Only remote HTTPS artwork is handed to the native player loader. */
+    private static boolean safeArtwork(String value) {
+        if (value == null || value.isEmpty() || value.length() > 4000) return false;
+        Uri uri = Uri.parse(value);
+        return "https".equalsIgnoreCase(uri.getScheme())
+            && uri.getHost() != null
+            && uri.getUserInfo() == null;
     }
     @ActivityCallback private void playbackReturned(PluginCall call, ActivityResult result) {
         playing = false;

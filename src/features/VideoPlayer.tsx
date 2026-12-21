@@ -19,7 +19,8 @@ import {
 import { languageName } from "./trackLabels";
 import { PlayerOptions } from "./PlayerOptions";
 import { useDesktopMedia, type DesktopMediaInfo } from "./useDesktopMedia";
-import { Mascot } from "../components/Mascot";
+import { MediaLoadingScreen } from "../components/MediaLoadingScreen";
+import type { ArtworkMedia } from "../core/artwork";
 import { useApp } from "../core/Store";
 import { PlaybackSession, emptyPlayback } from "./PlaybackSession";
 import type { PlaybackQuality, PlaybackMetrics } from "../core/playback";
@@ -49,6 +50,8 @@ export interface NativeBridge {
     token: string;
     title: string;
     resume: number;
+    logo?: string;
+    background?: string;
   }) => Promise<{ seconds?: number; duration?: number; error?: string }>;
   openTorrent: (hash: string) => Promise<void>;
 }
@@ -73,6 +76,7 @@ const clock = (seconds: number) => {
   );
 };
 export function VideoPlayer({
+  media,
   source: originalSource,
   subtitle,
   subtitleTracks = [],
@@ -92,6 +96,7 @@ export function VideoPlayer({
   timeline,
   adaptiveService = false,
 }: {
+  media?: Partial<ArtworkMedia> | null;
   source: string;
   subtitle: string;
   subtitleTracks?: { url: string; lang?: string; label?: string }[];
@@ -202,6 +207,16 @@ export function VideoPlayer({
     ["loading", "buffering", "recovering", "seeking"].includes(
       playback.phase,
     ) || native.loading;
+  const initialWaiting = native.loading || playback.phase === "loading";
+  const loadingLabel = native.loading
+    ? "Preparing audio & playback…"
+    : playback.phase === "recovering"
+      ? playback.message
+      : playback.phase === "seeking"
+        ? "Finding your frame…"
+        : playback.phase === "buffering"
+          ? "Buffering…"
+          : "Preparing playback…";
   const audio = native.enabled ? native.info?.audio || [] : playback.audio,
     audioId = native.enabled ? (native.info?.audioId ?? -1) : playback.audioId;
   const selectedAudio = audio.find((track) => track.id === audioId);
@@ -608,20 +623,22 @@ export function VideoPlayer({
           )}
         </video>
         {buffering && !native.error && (
-          <div className="player-loading" role="status">
-            <span className="player-mascot" aria-hidden="true">
-              <Mascot />
-            </span>
-            {native.loading
-              ? "Preparing audio & playback…"
-              : playback.phase === "recovering"
-                ? playback.message
-                : playback.phase === "seeking"
-                  ? "Finding your frame…"
-                  : playback.phase === "buffering"
-                    ? "Buffering…"
-                    : "Preparing playback…"}
-          </div>
+          initialWaiting ? (
+            <MediaLoadingScreen
+              media={media}
+              label={loadingLabel}
+              variant="player"
+              className="player-loading"
+            />
+          ) : (
+            <div
+              className="player-loading player-loading-compact"
+              role="status"
+            >
+              <span className="media-loading-spinner" aria-hidden="true" />
+              <span>{loadingLabel}</span>
+            </div>
+          )
         )}
       {native.error && (
         <div className="player-error" role="alert">

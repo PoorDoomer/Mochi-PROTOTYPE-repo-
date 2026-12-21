@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   Heart,
   Check,
@@ -21,6 +21,13 @@ import { Cover, kindLabels } from "../components/ui";
 import { EntryActions } from "../components/EntryActions";
 import { canWatchVideo, requiresNativePlayback } from "../core/nativeStreaming";
 import { preloadIntent } from "../core/preload";
+import {
+  mediaArtwork,
+  preloadMediaArtwork,
+  withArtwork,
+  type MediaArtwork,
+} from "../core/artwork";
+import { fetchAddonMetaArtwork } from "../providers/meta";
 export function Details({
   media,
   onClose,
@@ -42,6 +49,44 @@ export function Details({
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
   }, [onClose]);
+  const [artwork, setArtwork] = useState<MediaArtwork>({});
+  const displayMedia = useMemo(
+    () => withArtwork(media, artwork),
+    [media, artwork],
+  );
+  useEffect(() => {
+    setArtwork({});
+  }, [media.id]);
+  useEffect(() => {
+    if (
+      requiresNativePlayback(media) ||
+      media.localFile ||
+      !["anime", "movie", "series"].includes(media.kind)
+    )
+      return;
+    const resolved = mediaArtwork(media);
+    if (resolved.logo && resolved.background) {
+      preloadMediaArtwork(media);
+      return;
+    }
+    const controller = new AbortController();
+    void fetchAddonMetaArtwork(app.addons, media, controller.signal).then(
+      (found) => {
+        if (
+          controller.signal.aborted ||
+          (!found.logo && !found.background)
+        )
+          return;
+        preloadMediaArtwork({ ...media, ...found });
+        setArtwork((previous) => ({ ...previous, ...found }));
+        app.update(media.id, (latest) => {
+          const next = withArtwork(latest.media, found);
+          return next === latest.media ? {} : { media: next };
+        });
+      },
+    );
+    return () => controller.abort();
+  }, [media.id, media.sourceId, media.logo, media.background, app.addons]);
   const related = catalog
     .filter((m) => m.id !== media.id)
     .map((m) => ({ m, shared: m.tags.filter((t) => media.tags.includes(t)) }))
@@ -67,8 +112,8 @@ export function Details({
   async function download() {
     setDownloading(true);
     try {
-      if (!entry) app.add(media);
-      enqueue(media);
+      if (!entry) app.add(displayMedia);
+      enqueue(displayMedia);
       app.toast("Added to your download queue ♡");
     } catch (err) {
       app.toast((err as Error).message);
@@ -83,7 +128,7 @@ export function Details({
       </button>
       <div className="detail-content">
         <div className="detail-cover">
-          <Cover media={media} />
+          <Cover media={displayMedia} />
           <span className="source-pill">{media.source}</span>
         </div>
         <div className="detail-info">
@@ -110,10 +155,11 @@ export function Details({
           <div className="detail-actions">
             <button
               className="button primary"
-              {...preloadIntent(media)}
+              {...preloadIntent(displayMedia)}
               onClick={() => {
-                if (requiresNativePlayback(media)) app.navigate("/guide?q=watch");
-                else app.resume(media);
+                if (requiresNativePlayback(displayMedia))
+                  app.navigate("/guide?q=watch");
+                else app.resume(displayMedia);
               }}
             >
               {["anime", "movie", "series"].includes(media.kind) ? (
@@ -133,10 +179,12 @@ export function Details({
                   : "Read / open edition"}
             </button>
             <EntryActions
-              media={media}
+              media={displayMedia}
               onSave={app.add}
               onRate={app.rate}
-              onContinue={requiresNativePlayback(media) ? undefined : app.resume}
+              onContinue={
+                requiresNativePlayback(displayMedia) ? undefined : app.resume
+              }
             />
             {entry && (
               <button
@@ -287,7 +335,7 @@ export function Details({
           )}
         </div>
       </div>
-      <MediaComments media={media} />
+      <MediaComments media={displayMedia} />
       {!!related.length && (
         <section className="similar-titles">
           <h2>More stories to explore</h2>

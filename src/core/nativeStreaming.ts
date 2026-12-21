@@ -14,6 +14,8 @@ interface MobileStream {
     token: string;
     title: string;
     resume: number;
+    logo?: string;
+    background?: string;
   }): Promise<{ seconds?: number; duration?: number; error?: string }>;
 }
 const plugin = registerPlugin<MobileStream>("MochiStream");

@@ -3,6 +3,8 @@ package org.mochi.mobile;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -48,8 +50,15 @@ import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** Plays a selected loopback file from MochiStreamPlugin with a custom in-app transport. */
 public class MochiPlayerActivity extends Activity {
@@ -66,6 +75,14 @@ public class MochiPlayerActivity extends Activity {
 
     private ExoPlayer player;
     private PlayerView view;
+    private FrameLayout intro;
+    private ImageView backdropView;
+    private ImageView logoView;
+    private TextView introTitle;
+    private ProgressBar introSpinner;
+    private boolean introVisible = true;
+    private volatile boolean destroyed;
+    private final ExecutorService artworkLoader = Executors.newSingleThreadExecutor();
     private FrameLayout controls;
     private LinearLayout topBar;
     private LinearLayout bottomBar;
@@ -175,6 +192,7 @@ public class MochiPlayerActivity extends Activity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         buildUi();
         showControls();
+        loadIntroArtwork();
     }
 
     private void buildUi() {
@@ -188,6 +206,56 @@ public class MochiPlayerActivity extends Activity {
         view.setKeepContentOnPlayerReset(true);
         view.setFocusable(true);
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
+
+        // Stremio-style title artwork while the stream connects: blurred
+        // backdrop, centered transparent logo (or title fallback), spinner.
+        intro = new FrameLayout(this);
+        intro.setBackgroundColor(0xff0c0a12);
+        root.addView(intro, new FrameLayout.LayoutParams(-1, -1));
+
+        backdropView = new ImageView(this);
+        backdropView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        backdropView.setAlpha(0.58f);
+        intro.addView(backdropView, new FrameLayout.LayoutParams(-1, -1));
+
+        View introScrim = new View(this);
+        introScrim.setBackground(new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] {0xb80d0b14, 0xcc130e1d, 0xf20b0911}
+        ));
+        intro.addView(introScrim, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout introCenter = new LinearLayout(this);
+        introCenter.setOrientation(LinearLayout.VERTICAL);
+        introCenter.setGravity(Gravity.CENTER);
+        introCenter.setPadding(dp(26), dp(24), dp(26), dp(24));
+
+        logoView = new ImageView(this);
+        logoView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        logoView.setAdjustViewBounds(true);
+        logoView.setVisibility(View.GONE);
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(-1, dp(170));
+        introCenter.addView(logoView, logoLp);
+
+        String filmTitle = getIntent().getStringExtra("title");
+        if (TextUtils.isEmpty(filmTitle)) filmTitle = "Mochi";
+        introTitle = label(filmTitle, 30, TEXT, true);
+        introTitle.setGravity(Gravity.CENTER);
+        introTitle.setMaxLines(2);
+        introTitle.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams introTitleLp = new LinearLayout.LayoutParams(-1, -2);
+        introTitleLp.setMargins(dp(4), dp(6), dp(4), dp(8));
+        introCenter.addView(introTitle, introTitleLp);
+
+        introSpinner = new ProgressBar(this, null, android.R.attr.progressBarStyle);
+        introSpinner.setIndeterminate(true);
+        introSpinner.setIndeterminateTintList(ColorStateList.valueOf(PINK));
+        LinearLayout.LayoutParams introSpinnerLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        introSpinnerLp.gravity = Gravity.CENTER_HORIZONTAL;
+        introSpinnerLp.topMargin = dp(12);
+        introCenter.addView(introSpinner, introSpinnerLp);
+
+        intro.addView(introCenter, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
 
         controls = new FrameLayout(this);
         GradientDrawable scrim = new GradientDrawable(
@@ -445,9 +513,126 @@ public class MochiPlayerActivity extends Activity {
         updatePlayPause();
     }
 
+    private void loadIntroArtwork() {
+        final String logo = getIntent().getStringExtra("logo");
+        final String background = getIntent().getStringExtra("background");
+        if (!validRemoteArtwork(logo) && !validRemoteArtwork(background)) return;
+        artworkLoader.execute(() -> {
+            if (validRemoteArtwork(logo)) {
+                Bitmap bitmap = fetchBitmap(logo);
+                if (bitmap != null && !destroyed) runOnUiThread(() -> {
+                    if (destroyed || !introVisible || logoView == null || introTitle == null) return;
+                    logoView.setImageBitmap(bitmap);
+                    logoView.setVisibility(View.VISIBLE);
+                    introTitle.setVisibility(View.GONE);
+                });
+            }
+            if (validRemoteArtwork(background)) {
+                Bitmap bitmap = fetchBitmap(background);
+                if (bitmap != null && !destroyed) runOnUiThread(() -> {
+                    if (destroyed || !introVisible || backdropView == null) return;
+                    backdropView.setImageBitmap(bitmap);
+                });
+            }
+        });
+    }
+
+    private static boolean validRemoteArtwork(String value) {
+        if (value == null || value.isEmpty() || value.length() > 4000) return false;
+        try {
+            android.net.Uri uri = android.net.Uri.parse(value);
+            if (!"https".equalsIgnoreCase(uri.getScheme())
+                    || uri.getHost() == null || uri.getUserInfo() != null) return false;
+            String path = uri.getPath();
+            return path == null || !path.toLowerCase(Locale.US).endsWith(".svg");
+        } catch (Exception error) {
+            return false;
+        }
+    }
+
+    private static boolean publicHost(String host) {
+        try {
+            for (InetAddress address : InetAddress.getAllByName(host)) {
+                byte[] bytes = address.getAddress();
+                if (bytes != null && bytes.length == 16 && (bytes[0] & 0xfe) == 0xfc)
+                    return false;
+                if (address.isAnyLocalAddress() || address.isLoopbackAddress()
+                        || address.isLinkLocalAddress() || address.isSiteLocalAddress()
+                        || address.isMulticastAddress()) return false;
+            }
+            return true;
+        } catch (Exception error) {
+            return false;
+        }
+    }
+
+    private Bitmap fetchBitmap(String address) {
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL(address);
+            for (int redirects = 0; redirects < 4; redirects++) {
+                if (!"https".equalsIgnoreCase(url.getProtocol())
+                        || !publicHost(url.getHost())) return null;
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(8000);
+                connection.setReadTimeout(10000);
+                connection.setRequestProperty("Accept", "image/webp,image/png,image/jpeg,image/*;q=0.8");
+                connection.setRequestProperty("User-Agent", "Mochi/4");
+                int code = connection.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String location = connection.getHeaderField("Location");
+                    connection.disconnect();
+                    connection = null;
+                    if (location == null) return null;
+                    url = new URL(url, location);
+                    continue;
+                }
+                if (code != 200) return null;
+                try (InputStream input = connection.getInputStream()) {
+                    ByteArrayOutputStream output = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[16384];
+                    int read, total = 0;
+                    while ((read = input.read(buffer)) != -1) {
+                        total += read;
+                        if (total > 4 * 1024 * 1024) return null;
+                        output.write(buffer, 0, read);
+                    }
+                    byte[] bytes = output.toByteArray();
+                    BitmapFactory.Options bounds = new BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+                    int sample = 1;
+                    int longest = Math.max(bounds.outWidth, bounds.outHeight);
+                    while (longest / sample > 2048) sample *= 2;
+                    BitmapFactory.Options options = new BitmapFactory.Options();
+                    options.inSampleSize = sample;
+                    return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+        return null;
+    }
+
+    private void hideIntro() {
+        if (intro == null || !introVisible) return;
+        introVisible = false;
+        intro.animate().cancel();
+        intro.animate().alpha(0f).setDuration(260).withEndAction(() -> {
+            if (introVisible || intro == null) return;
+            intro.setVisibility(View.GONE);
+            if (backdropView != null) backdropView.setImageDrawable(null);
+            if (logoView != null) logoView.setImageDrawable(null);
+        }).start();
+    }
+
     private void showBuffering(boolean buffering) {
         if (spinner == null) return;
-        spinner.setVisibility(buffering && !failed ? View.VISIBLE : View.GONE);
+        boolean showMessage = buffering && !failed && !introVisible;
+        spinner.setVisibility(showMessage ? View.VISIBLE : View.GONE);
         refreshMessage();
     }
 
@@ -460,7 +645,14 @@ public class MochiPlayerActivity extends Activity {
     }
 
     private void notice(String text, boolean isError) {
-        if (isError) failed = true;
+        if (isError) {
+            failed = true;
+            if (introVisible && intro != null) {
+                introVisible = false;
+                intro.animate().cancel();
+                intro.setVisibility(View.GONE);
+            }
+        }
         status.setText(text);
         status.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
         retry.setVisibility(isError ? View.VISIBLE : View.GONE);
@@ -698,6 +890,7 @@ public class MochiPlayerActivity extends Activity {
             @Override public void onPlaybackStateChanged(int state) {
                 if (state == Player.STATE_READY) {
                     showBuffering(false);
+                    hideIntro();
                     if (!failed) notice("", false);
                 } else if (state == Player.STATE_BUFFERING) {
                     showBuffering(true);
@@ -759,6 +952,8 @@ public class MochiPlayerActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        destroyed = true;
+        artworkLoader.shutdownNow();
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }

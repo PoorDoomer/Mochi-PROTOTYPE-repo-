@@ -1,4 +1,5 @@
 import type { Addon, Media } from "../core/types";
+import { safeArtworkUrl } from "../core/artwork";
 
 export const TORRENTIO_ID = "com.stremio.torrentio.addon";
 export const TORRENTIO_CONFIGURE = "https://torrentio.strem.fun/configure";
@@ -105,6 +106,8 @@ export function catalogItems(
       : "movie";
     const genres: unknown[] = Array.isArray(m.genres) ? m.genres : [];
     const poster = text(m.poster, 4000);
+    const logo = safeArtworkUrl(m.logo);
+    const background = safeArtworkUrl(m.background);
     result.push({
       id,
       title: text(m.name) || m.id,
@@ -114,6 +117,8 @@ export function catalogItems(
       sourceType,
       creator: addon.name,
       cover: /^\/assets\/[\w.-]+$/.test(poster) ? poster : web(poster) || "",
+      ...(logo ? { logo } : {}),
+      ...(background ? { background } : {}),
       year:
         Number(
           String(

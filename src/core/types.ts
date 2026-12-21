@@ -16,6 +16,10 @@ export interface Media {
   cover: string;
   coverWidth?: number;
   coverHeight?: number;
+  /** Transparent title logo artwork from Stremio/addon metadata, if any. */
+  logo?: string;
+  /** Wide backdrop artwork used behind loading and player screens. */
+  background?: string;
   year: number;
   score?: string;
   description: string;

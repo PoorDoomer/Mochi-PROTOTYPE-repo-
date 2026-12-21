@@ -1,4 +1,5 @@
 import type { Media } from "./types";
+import { preloadMediaArtwork } from "./artwork";
 import {
   prefetchMangaChapter,
   prefetchMangaTitleData,
@@ -39,6 +40,7 @@ export function preloadMangaTitle() {
 /** Warm the reader chunk that `resumePath` is about to open for this media. */
 export function preloadReaderFor(media?: Media | null) {
   if (!media) return;
+  preloadMediaArtwork(media);
   if (media.kind === "manga" || media.id === "mochi:delivery") {
     void preloadMangaReader();
     return;
@@ -62,6 +64,7 @@ export function preloadIntent(media?: Media | null): IntentProps {
 /** Warm the title route chunk and its first API calls for a manga card. */
 export function preloadTitleFor(media?: Media | null) {
   if (!media) return;
+  preloadMediaArtwork(media);
   if (
     media.kind === "manga" ||
     media.mangaSource ||

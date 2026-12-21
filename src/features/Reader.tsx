@@ -61,7 +61,14 @@ import { Annotations } from "./Annotations";
 import { PdfBook } from "./PdfBook";
 import { MediaComments } from "../components/MediaComments";
 import { episodeScope } from "../../shared/media-identity";
-import { Loading } from "../components/Loading";
+import { MediaLoadingScreen } from "../components/MediaLoadingScreen";
+import {
+  artworkFromMeta,
+  mediaArtwork,
+  preloadMediaArtwork,
+  withArtwork,
+  type MediaArtwork,
+} from "../core/artwork";
 export function Reader({
   entry,
   addons,
@@ -114,6 +121,7 @@ export function Reader({
     }),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
+    [metaArtwork, setMetaArtwork] = useState<MediaArtwork>({}),
     [streams, setStreams] = useState<Stream[]>([]),
     [videoSelection, setVideoSelection] = useState<{
       url: string;
@@ -161,6 +169,13 @@ export function Reader({
   const [pdfTotal, setPdfTotal] = useState(0);
   const [chapters, setChapters] = useState<EpubChapter[]>([]);
   const media = entry.media;
+  const viewMedia = useMemo(
+    () => withArtwork(media, metaArtwork),
+    [media, metaArtwork],
+  );
+  useEffect(() => {
+    setMetaArtwork({});
+  }, [media.id]);
   const isVideo =
     ["anime", "movie", "series"].includes(media.kind) ||
     ["mp4", "webm"].includes(media.fileType || "");
@@ -315,9 +330,17 @@ export function Reader({
       (needsStreamIdMapping(media) ? "" : media.id.replace(/^imdb:/, ""));
     const metaType =
       media.sourceType || (media.kind === "movie" ? "movie" : "series");
-    if (isKitsu || !metaId || !["anime", "series"].includes(media.kind) || media.localFile)
+    const videoKind = media.kind === "anime" || media.kind === "series";
+    if (
+      isKitsu ||
+      !metaId ||
+      !["anime", "series", "movie"].includes(media.kind) ||
+      media.localFile
+    )
       return;
-    setEpisodeError(false);
+    const existing = mediaArtwork(media);
+    if (!videoKind && existing.logo && existing.background) return;
+    if (videoKind) setEpisodeError(false);
     const c = new AbortController();
     const candidates = addons
       .filter((a) => supportsResource(a, "meta", metaType, metaId))
@@ -326,13 +349,15 @@ export function Reader({
       for (const a of candidates) {
         try {
           const d = await api<{
-            meta: {
+            meta?: {
               videos?: {
                 id: string;
                 title?: string;
                 season: number;
                 episode: number;
               }[];
+              logo?: unknown;
+              background?: unknown;
             };
           }>("/addons/resource", {
             method: "POST",
@@ -345,6 +370,23 @@ export function Reader({
             }),
           });
           if (c.signal.aborted) return;
+          const artwork = artworkFromMeta(d.meta);
+          if (artwork.logo || artwork.background) {
+            setMetaArtwork((previous) => ({ ...previous, ...artwork }));
+            preloadMediaArtwork({
+              title: media.title,
+              cover: media.cover,
+              ...artwork,
+            });
+            app.update(media.id, (latest) => {
+              const next = withArtwork(latest.media, artwork);
+              return next === latest.media ? {} : { media: next };
+            });
+          }
+          if (!videoKind) {
+            if (artwork.logo || artwork.background) return;
+            continue;
+          }
           const videos = (d.meta?.videos || [])
             .filter(
               (v) =>
@@ -362,9 +404,9 @@ export function Reader({
               entry.media.total === 1 &&
               videos.length > 1
             )
-              app.update(media.id, {
-                media: { ...media, total: videos.length },
-              });
+              app.update(media.id, (latest) => ({
+                media: { ...latest.media, total: videos.length },
+              }));
             setEpisodes(
               videos.sort(
                 (a, b) => a.season - b.season || a.episode - b.episode,
@@ -376,7 +418,7 @@ export function Reader({
           if (c.signal.aborted) return;
         }
       }
-      if (!c.signal.aborted) setEpisodeError(true);
+      if (videoKind && !c.signal.aborted) setEpisodeError(true);
     })();
     return () => c.abort();
   }, [media.id, retry, media.sourceId]);
@@ -936,6 +978,8 @@ export function Reader({
             token: d.token,
             title: media.title,
             resume: checkpoint?.seconds || 0,
+            logo: viewMedia.logo,
+            background: viewMedia.background,
           },
         );
         if (request === torrentRequest.current) {
@@ -1384,7 +1428,8 @@ export function Reader({
           </section>
         )}
         {loading && (
-          <Loading
+          <MediaLoadingScreen
+            media={viewMedia}
             label={
               isVideo ? "Finding streams…" : "Preparing your reading file…"
             }
@@ -1615,6 +1660,8 @@ export function Reader({
                     token: nativeTorrent.token,
                     title: media.title,
                     resume: checkpoint?.seconds || 0,
+                    logo: viewMedia.logo,
+                    background: viewMedia.background,
                   });
                   if (request === torrentRequest.current)
                     savePlaybackPosition(result);
@@ -1661,27 +1708,30 @@ export function Reader({
           </section>
         )}
         {torrentLoading && (
-          <div className="shelf-options" role="status">
-            {nativeTorrent
-              ? "Opening native player…"
-              : "Finding torrent metadata…"}
-            <button
-              className="button"
-              onClick={() => {
+          <div className="stream-loading-overlay">
+            <MediaLoadingScreen
+              media={viewMedia}
+              variant="player"
+              compact
+              label={
+                nativeTorrent
+                  ? "Opening native player…"
+                  : "Finding torrent metadata…"
+              }
+              onCancel={() => {
                 torrentRequest.current++;
                 activeTorrentStart.current = false;
                 void nativeStream?.stopTorrent?.();
                 setNativeTorrent(null);
                 setTorrentLoading(false);
               }}
-            >
-              Cancel
-            </button>
+            />
           </div>
         )}
         {video && (
           <VideoPlayer
             key={playbackKey}
+            media={viewMedia}
             source={video}
             subtitle={subtitleUrl}
             subtitleTracks={subtitles}

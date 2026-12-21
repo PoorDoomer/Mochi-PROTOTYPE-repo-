@@ -7,6 +7,8 @@
     "description": "A gentle giant meets three mischievous woodland creatures. Blender Foundation, 2008 · CC BY 3.0.",
     "website": "https://peach.blender.org/",
     "poster": "https://archive.org/services/img/BigBuckBunny_328",
+    "logo": "/assets/logo-big-buck-bunny.svg",
+    "background": "/assets/tt1254207.jpg",
     "genres": [
       "Animation",
       "Open film"
@@ -22,6 +24,8 @@
     "description": "A young woman’s journey to find her dragon. Blender Foundation, 2010 · CC BY 3.0.",
     "website": "https://durian.blender.org/",
     "poster": "https://archive.org/services/img/Sintel",
+    "logo": "/assets/logo-sintel.svg",
+    "background": "/assets/tt1727587.jpg",
     "genres": [
       "Animation",
       "Open film"
@@ -37,6 +41,8 @@
     "description": "Two characters explore a strange mechanical world. Blender Foundation, 2006 · CC BY 2.5.",
     "website": "https://orange.blender.org/",
     "poster": "https://archive.org/services/img/ElephantsDream",
+    "logo": "/assets/logo-elephants-dream.svg",
+    "background": "/assets/tt0807840.webp",
     "genres": [
       "Animation",
       "Open film"
