@@ -1,5 +1,6 @@
 import {
   canWatchVideo,
+  isRemoteVideo,
   isVideoKind,
   requiresNativePlayback,
 } from "../core/nativeStreaming";
@@ -56,7 +57,7 @@ export function Library({ offline = false }: { offline?: boolean }) {
   const videoAllowed = canWatchVideo();
   let entries = app.entries.filter(
     (e) =>
-      (videoAllowed || !isVideoKind(e.media.kind)) &&
+      (videoAllowed || !isRemoteVideo(e.media)) &&
       (!offline || e.offline) &&
       (!organize.offline || e.offline) &&
       (!organize.favorite || e.favorite) &&

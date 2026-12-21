@@ -389,6 +389,12 @@ export const openapi = {
             required: true,
             schema: { type: "string", maxLength: 150 },
           },
+          {
+            name: "page",
+            in: "query",
+            required: false,
+            schema: { type: "integer", minimum: 0, maximum: 100, default: 0 },
+          },
         ],
       },
     },

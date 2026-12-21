@@ -245,11 +245,18 @@ async function api(request, env) {
       adminConfigured: !!env.ADMIN_EMAIL || !!env.ADMIN_SETUP_TOKEN,
     });
   if (path === "/api/search") {
+    const pageParam = Number(u.searchParams.get("page") || 0);
+    const page =
+      Number.isInteger(pageParam) && pageParam >= 0
+        ? Math.min(100, pageParam)
+        : 0;
     return json({
       items: await cachedSearch(
         u.searchParams.get("kind") || "anime",
         clean(u.searchParams.get("q"), 150),
+        page,
       ),
+      page,
     });
   }
   if (path === "/api/subtitle" && request.method === "POST") {

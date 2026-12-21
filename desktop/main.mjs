@@ -162,8 +162,14 @@ else {
   app
     .whenReady()
     .then(async () => {
+      const testMode = process.env.MOCHI_DESKTOP_TEST === "true";
+      let splashShownAt = 0;
+      if (!testMode) {
+        splash = await showSplash();
+        splashShownAt = Date.now();
+      }
       const dataDir =
-        process.env.MOCHI_DESKTOP_TEST === "true"
+        testMode
           ? process.env.MOCHI_DATA_DIR
           : app.getPath("userData");
       // Chromium partitions localStorage and IndexedDB by origin, including the port.
@@ -196,6 +202,7 @@ else {
         title: "Mochi",
         backgroundColor: "#faf7f5",
         icon: path.join(root, "icon.png"),
+        ...(testMode ? {} : { show: false }),
         webPreferences: {
           preload: path.join(root, "preload.cjs"),
           contextIsolation: true,
@@ -350,8 +357,22 @@ else {
         await shell.openExternal("magnet:?xt=urn:btih:" + hash);
       });
       await window.loadURL(server.url);
+      if (!testMode) {
+        const remaining = Math.max(0, 1600 - (Date.now() - splashShownAt));
+        if (remaining) await new Promise((resolve) => setTimeout(resolve, remaining));
+        await dismissSplash(splash);
+        splash = undefined;
+        if (process.platform !== "linux") {
+          try {
+            window.setOpacity(0);
+          } catch {}
+        }
+        window.show();
+        fadeWindow(window, 0, 1, 480);
+      }
       app.on("window-all-closed", () => app.quit());
       app.on("before-quit", () => {
+        if (splash && !splash.isDestroyed()) splash.destroy();
         media.stop();
         torrents.stop();
         void server?.close();
@@ -359,6 +380,7 @@ else {
       });
     })
     .catch((error) => {
+      if (splash && !splash.isDestroyed()) splash.destroy();
       dialog.showErrorBox(
         "Mochi could not start",
         error.code === "EADDRINUSE"

@@ -130,3 +130,53 @@ test("MangaFreak skips empty ranking rows, reads lazy posters and never treats a
   );
   assert.equal(items[1].cover, "");
 });
+test("MangaKatana accepts versioned chapter ids and upgrades legacy http page urls", async () => {
+  const original = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url) => {
+    seen.push(String(url));
+    return new Response(`
+      <script>
+        obj.attr('data-src', thzq[i]);
+        var thzq=['http://i1.mangakatana.com/token/test/1.jpg','https://i1.mangakatana.com/token/test/2.jpg'];
+      </script>
+    `);
+  };
+  try {
+    const result = await mangaResource("mangakatana", "pages", {
+      id: "one.4457/v1c1.1",
+    });
+    assert.equal(seen[0], "https://mangakatana.com/manga/one.4457/v1c1.1");
+    assert.deepEqual(
+      result.pages.map((page) => page.url),
+      [
+        "https://i1.mangakatana.com/token/test/1.jpg",
+        "https://i1.mangakatana.com/token/test/2.jpg",
+      ],
+    );
+    await assert.rejects(
+      () => mangaResource("mangakatana", "pages", { id: "one.4457/../admin" }),
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+test("MangaFreak page ids accept lettered chapter suffixes", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(
+      '<img id="gohere" src="https://images.mangafreak.me/mangas/garden/garden_1a_1.jpg">',
+    );
+  try {
+    const result = await mangaResource("mangafreak", "pages", {
+      id: "Read1_Garden_1a",
+    });
+    assert.equal(result.pages.length, 1);
+    assert.equal(
+      result.pages[0].url,
+      "https://images.mangafreak.me/mangas/garden/garden_1a_1.jpg",
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});

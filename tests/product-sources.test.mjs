@@ -602,3 +602,30 @@ test("comment edits and deletes stay author-only inside open discussion rooms", 
     db.close();
   }
 });
+test("anime metadata search paginates through Jikan and Kitsu", async () => {
+  const { search, searchKitsu } = await import("../server/providers.mjs");
+  const original = globalThis.fetch;
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    urls.push(String(url));
+    if (String(url).includes("api.jikan.moe"))
+      return new Response(JSON.stringify({ data: [] }));
+    return new Response(JSON.stringify({ data: [], included: [] }));
+  };
+  try {
+    await search("anime", "", 2);
+    assert.match(urls.at(-1), /[?&]page=3(?:&|$)/);
+    await searchKitsu("anime", "one", 3);
+    assert.match(urls.at(-1), /page%5Boffset%5D=60/);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+test("the bundled catalogue offers a broad anime shelf with local covers", async () => {
+  const { readFile, access } = await import("node:fs/promises");
+  const source = await readFile("src/core/catalog.ts", "utf8");
+  const anime = [...source.matchAll(/id: "mal:anime:\d+"[\s\S]*?cover: "([^"]+)"/g)];
+  assert.ok(anime.length >= 20, "expected at least 20 bundled anime titles");
+  for (const match of anime.slice(0, 20))
+    await access("public" + match[1]);
+});

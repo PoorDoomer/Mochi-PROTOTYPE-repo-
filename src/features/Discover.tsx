@@ -66,6 +66,12 @@ export function Discover() {
   const [resultKey, setResultKey] = useViewState("discover-key", "");
   const [error, setError] = useViewState("discover-error", "");
   const [loading, setLoading] = useState(false);
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const pagedSearch =
+    (source === "builtin" || source === "metadata") &&
+    (kind === "anime" || (kind === "manga" && source === "metadata"));
   const request = useRef<AbortController | null>(null);
   const autoTimer = useRef<number | null>(null);
   function clearAuto() {
@@ -138,6 +144,8 @@ export function Discover() {
     setLoading(true);
     setError("");
     setComplete(false);
+    setPage(0);
+    setHasMore(false);
     try {
       let results: Media[];
       if (!app.online) {
@@ -225,11 +233,11 @@ export function Discover() {
           results = await addonCatalog(open, open.catalogs[0], q, signal);
           if (!results.length) throw e;
         }
-      } else results = (await searchProvider(kind, q, signal)).items;
+      } else results = (await searchProvider(kind, q, signal, 0)).items;
       if (signal.aborted) return;
       const visibleResults = videoAllowed
         ? results
-        : results.filter((m) => !isVideoKind(m.kind));
+        : results.filter((m) => m.localFile || !isVideoKind(m.kind));
       setItems(
         format === "manhwa"
           ? visibleResults.filter(
@@ -239,6 +247,7 @@ export function Discover() {
             )
           : visibleResults,
       );
+      setHasMore(pagedSearch && visibleResults.length >= 20);
     } catch (e) {
       if (!signal.aborted) {
         setError((e as Error).message);
@@ -250,6 +259,40 @@ export function Discover() {
         setComplete(true);
         setResultKey([kind, source, format, q, app.online].join(":"));
       }
+    }
+  }
+  async function loadMore() {
+    if (!pagedSearch || !hasMore || loading || loadingMore) return;
+    const controller = new AbortController();
+    request.current = controller;
+    const nextPage = page + 1;
+    setLoadingMore(true);
+    try {
+      const { items: more } = await searchProvider(
+        kind,
+        q,
+        controller.signal,
+        nextPage,
+      );
+      if (controller.signal.aborted) return;
+      const visible = videoAllowed
+        ? more
+        : more.filter((m) => m.localFile || !isVideoKind(m.kind));
+      setItems((previous) => {
+        const map = new Map(
+          previous.map((m) => [m.id + "@" + m.source, m]),
+        );
+        for (const m of visible)
+          if (!map.has(m.id + "@" + m.source))
+            map.set(m.id + "@" + m.source, m);
+        return [...map.values()];
+      });
+      setPage(nextPage);
+      setHasMore(visible.length >= 20);
+    } catch (e) {
+      if (!controller.signal.aborted) setError((e as Error).message);
+    } finally {
+      if (!controller.signal.aborted) setLoadingMore(false);
     }
   }
   useEffect(() => {
@@ -466,18 +509,34 @@ export function Discover() {
           ) : loading ? (
             <Loading label="Mochi is gathering a fresh shelf…" />
           ) : items.length ? (
-            <div className="media-grid library-grid">
-              {ordered.map((m, index) => (
-                <MediaCard
-                  key={m.id + "@" + m.source}
-                  media={m}
-                  entry={byId.get(m.id)}
-                  onOpen={app.setSelected}
-                  onAdd={app.add}
-                  priority={index < 4}
-                />
-              ))}
-            </div>
+            <>
+              <div className="media-grid library-grid">
+                {ordered.map((m, index) => (
+                  <MediaCard
+                    key={m.id + "@" + m.source}
+                    media={m}
+                    entry={byId.get(m.id)}
+                    onOpen={app.setSelected}
+                    onAdd={app.add}
+                    priority={index < 4}
+                  />
+                ))}
+              </div>
+              {pagedSearch && hasMore && (
+                <div
+                  className="shelf-options load-more"
+                  style={{ justifyContent: "center", marginTop: 18 }}
+                >
+                  <button
+                    className="button"
+                    disabled={loadingMore}
+                    onClick={() => void loadMore()}
+                  >
+                    {loadingMore ? "Loading more…" : "Load more titles"}
+                  </button>
+                </div>
+              )}
+            </>
           ) : (
             <Empty
               title="No titles in this shelf yet"

@@ -81,6 +81,7 @@ async function readerFixture(page: Page, source = "asura") {
 test("discovery browses every category without a query; books open inside Mochi and return with context", async ({
   page,
 }) => {
+  await mockDesktopCapability(page);
   await page.route("**/api/search?**", (r) =>
     r.fulfill({
       json: {

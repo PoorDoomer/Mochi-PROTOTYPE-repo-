@@ -426,12 +426,14 @@ export const searchProvider = (
   kind: string,
   query: string,
   signal?: AbortSignal,
+  page = 0,
 ) => {
   const path =
     "/search?kind=" +
     encodeURIComponent(kind) +
     "&q=" +
-    encodeURIComponent(query);
+    encodeURIComponent(query) +
+    (page > 0 ? "&page=" + page : "");
   return providerSearchCache.load(
     path,
     (loaderSignal) =>

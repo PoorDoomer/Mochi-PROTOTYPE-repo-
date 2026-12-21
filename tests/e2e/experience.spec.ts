@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { mockDesktopCapability } from "./native-fixture";
 // These tests deliberately intercept provider/file responses. Separate existing
 // offline stories exercise the real service worker and IndexedDB cache.
 test.use({ serviceWorkers: "block" });
@@ -372,6 +373,7 @@ test("file-reader network failure retries in place and an empty file is not mark
 test("discovery discards a delayed search after switching media type and keeps the new filters on refresh", async ({
   page,
 }) => {
+  await mockDesktopCapability(page);
   let release: (() => void) | undefined;
   const delay = new Promise<void>((resolve) => (release = resolve));
   let started = false;
@@ -952,6 +954,7 @@ test("included story opens without a provider and keeps the chapter on history n
 test("illustrated shelf keeps the selected story through reading, history and a theme change", async ({
   page,
 }) => {
+  await mockDesktopCapability(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Switch to night theme" }).click();
   await expect(page.locator(".scene img")).toHaveAttribute(

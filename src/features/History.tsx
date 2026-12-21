@@ -116,7 +116,10 @@ export function HistoryPage() {
   const [confirm, setConfirm] = useState(false);
   const videoAllowed = canWatchVideo();
   const items = app.history.filter(
-    (item) => videoAllowed || !isVideoKind(item.media.kind),
+    (item) =>
+      videoAllowed ||
+      item.media.localFile ||
+      !isVideoKind(item.media.kind),
   );
   const pages = Math.max(1, Math.ceil(items.length / PER_PAGE));
   const current = Math.min(page.page, pages - 1);

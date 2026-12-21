@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { mockDesktopCapability } from "./native-fixture";
 async function nav(page: any, label: string) {
   const mobile = await page
     .getByRole("button", { name: "Open navigation", exact: true })
@@ -13,6 +14,7 @@ async function nav(page: any, label: string) {
 test("guest browses, saves a title, tracks progress, favorites, and keeps data after reload", async ({
   page,
 }) => {
+  await mockDesktopCapability(page);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
@@ -232,6 +234,7 @@ test("addon manifest validation and install/disable/uninstall flow", async ({
 test("metadata search renders results and errors accessibly", async ({
   page,
 }) => {
+  await mockDesktopCapability(page);
   await page.route("**/api/search**", (route) =>
     route.fulfill({
       json: {
@@ -270,6 +273,7 @@ test("metadata search renders results and errors accessibly", async ({
 test("MAL XML, Goodreads quoted CSV, and library backup imports", async ({
   page,
 }) => {
+  await mockDesktopCapability(page);
   await page.goto("/accounts");
   await page.getByLabel("Import MAL XML").setInputFiles({
     name: "mal.xml",

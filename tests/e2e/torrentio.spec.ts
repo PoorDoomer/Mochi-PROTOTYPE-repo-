@@ -115,7 +115,7 @@ test("Torrentio is bundled; returning users keep settings and removals", async (
   await expect(enabled).toHaveCount(0);
 });
 
-test("plain web shows the Watch in the Mochi apps notice without stream requests", async ({
+test("plain web hides movie pages and shows the reader-only notice without stream requests", async ({
   page,
 }) => {
   const requests: string[] = [];
@@ -128,21 +128,52 @@ test("plain web shows the Watch in the Mochi apps notice without stream requests
     )
       requests.push(url.pathname);
   });
-  await seedMovie(page);
-  const action = page.getByRole("button", {
-    name: "Watch in Mochi app",
-    exact: true,
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "mochi.library",
+      JSON.stringify([
+        {
+          media: {
+            id: "imdb:tt1254207",
+            sourceId: "tt1254207",
+            sourceType: "movie",
+            title: "Big Buck Bunny",
+            kind: "movie",
+            creator: "Blender Foundation",
+            cover: "",
+            year: 2008,
+            description: "Open film test fixture",
+            tags: [],
+            source: "Cinemeta",
+            total: 1,
+            unit: "episodes",
+          },
+          progress: 0,
+          shelf: "Planned",
+          favorite: false,
+          addedAt: new Date().toISOString(),
+        },
+      ]),
+    );
   });
-  await expect(action).toBeVisible();
-  await action.click();
-  await expect(page.getByLabel("Search user guide")).toHaveValue("watch");
+  await page.goto("/library");
+  await expect(
+    page.getByRole("button", { name: "Open Big Buck Bunny", exact: true }),
+  ).toHaveCount(0);
+  await page.goto("/explore");
+  await expect(page.getByRole("tab", { name: "Movies", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Anime", exact: true })).toHaveCount(0);
+  await page.goto("/title/imdb%3Att1254207");
+  await expect(
+    page.getByRole("heading", { name: "This page lives in the Mochi apps" }),
+  ).toBeVisible();
+  await expect(page.locator("video")).toHaveCount(0);
   await page.goto("/read/imdb%3Att1254207");
-  const notice = page.getByRole("region", { name: "Watch in the Mochi apps" });
+  const notice = page.locator(".reader-notice");
   await expect(notice).toBeVisible();
-  await expect(notice).toContainText("Mochi’s web app is the reader");
+  await expect(notice).toContainText("Watch in the Mochi apps");
   await expect(notice).toContainText("Mochi Desktop");
-  await expect(notice).toContainText("Mochi for Android");
-  await expect(notice).toContainText("Mochi for iOS");
+  await expect(notice).toContainText("manga, books");
   await expect(page.locator("video")).toHaveCount(0);
   await expect(page.locator("iframe")).toHaveCount(0);
   await expect(page.locator(".stream-list")).toHaveCount(0);
@@ -152,14 +183,13 @@ test("plain web shows the Watch in the Mochi apps notice without stream requests
   await notice.getByRole("button", { name: "Read the guide" }).click();
   await expect(page).toHaveURL(/\/guide$/);
   await page.goto(original);
-  await expect(notice).toBeVisible();
   await page
     .getByRole("button", { name: "Back to library", exact: true })
     .click();
   await expect(page).toHaveURL(/\/library$/);
 });
 
-test("bundled Naruto shows the web reader notice and never asks for streams", async ({
+test("bundled Naruto shows the app-only notice and never asks for streams", async ({
   page,
 }) => {
   const requests: string[] = [];
@@ -174,14 +204,13 @@ test("bundled Naruto shows the web reader notice and never asks for streams", as
       requests.push(url.pathname);
   });
   await page.goto("/title/mal%3Aanime%3A1735");
-  await page
-    .getByRole("button", { name: "Watch in Mochi app", exact: true })
-    .click();
-  await expect(page.getByLabel("Search user guide")).toHaveValue("watch");
-  await page.goto("/read/mal%3Aanime%3A1735");
   await expect(
-    page.getByRole("region", { name: "Watch in the Mochi apps" }),
+    page.getByRole("heading", { name: "This page lives in the Mochi apps" }),
   ).toBeVisible();
+  await page.goto("/read/mal%3Aanime%3A1735");
+  await expect(page.locator(".reader-notice")).toContainText(
+    "Watch in the Mochi apps",
+  );
   await expect(page.locator("video")).toHaveCount(0);
   await expect(page.locator("iframe")).toHaveCount(0);
   await expect(page.locator(".stream-list")).toHaveCount(0);

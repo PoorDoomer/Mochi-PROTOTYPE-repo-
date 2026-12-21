@@ -170,7 +170,7 @@ function App() {
             : (app.entries.find((e) => e.media.id === id)?.media ??
               catalog.find((m) => m.id === id));
         page = media ? (
-          isVideoKind(media.kind) && !canWatchVideo() ? (
+          isVideoKind(media.kind) && !media.localFile && !canWatchVideo() ? (
             <div className="reader-notice">
               <h2>This page lives in the Mochi apps</h2>
               <p>

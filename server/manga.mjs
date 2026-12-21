@@ -71,6 +71,7 @@ function media(source, id, title, cover, description = "", mal = "") {
     title,
     kind: "manga",
     creator: source === "mangadex" ? "MangaDex community" : "Manga source",
+    languages: ["en"],
     cover: secureHttpsUrl(cover),
     description,
     tags: ["Read in Mochi"],
@@ -813,42 +814,13 @@ function imageType(head, declared) {
   return "";
 }
 
-let nodeImageDispatcher;
-let nodeDispatcherLoaded = false;
-function imageDispatcher() {
-  if (nodeDispatcherLoaded) return nodeImageDispatcher;
-  nodeDispatcherLoaded = true;
-  try {
-    if (
-      typeof process === "undefined" ||
-      typeof process.getBuiltinModule !== "function"
-    )
-      return undefined;
-    const builtin = process.getBuiltinModule("node:module");
-    if (typeof builtin?.createRequire !== "function") return undefined;
-    const require = builtin.createRequire(
-      import.meta.url || process.cwd() + "/",
-    );
-    const undici = require("undici");
-    if (typeof undici?.Agent !== "function") return undefined;
-    nodeImageDispatcher = new undici.Agent({
-      connections: 32,
-      pipelining: 1,
-      keepAliveTimeout: 30_000,
-      keepAliveMaxTimeout: 60_000,
-    });
-    return nodeImageDispatcher;
-  } catch {
-    return undefined;
-  }
-}
-
 function imageRequest(value) {
-  const dispatcher = imageDispatcher();
+  // Use the ambient fetch dispatcher: in the Node/local runtime that is the
+  // shared pooled Agent configured with the guarded DNS lookup, so image
+  // transport can never bypass the SSRF/rebind checks.
   return fetch(mangaImageUrl(value), {
     redirect: "manual",
     signal: AbortSignal.timeout(15000),
-    ...(dispatcher ? { dispatcher } : {}),
     headers: {
       Accept: "image/avif,image/webp,image/*",
       Referer: value.includes("images.mangafreak.me/")

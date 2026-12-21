@@ -4,11 +4,14 @@ const searchCache = createSingleFlightCache({
   ttlMs: 2 * 60 * 1000,
   limit: 128,
 });
-export function cachedSearch(kind, q) {
-  return searchCache.get(JSON.stringify([kind, q]), () => search(kind, q));
+export function cachedSearch(kind, q, page = 0) {
+  return searchCache.get(JSON.stringify([kind, q, page]), () =>
+    search(kind, q, page),
+  );
 }
-export async function search(kind, q) {
+export async function search(kind, q, page = 0) {
   const encoded = encodeURIComponent(q);
+  const pageNumber = Math.max(0, Math.min(100, Math.trunc(Number(page)) || 0));
   if (kind === "anime" || kind === "manga") {
     try {
       const data = JSON.parse(
@@ -16,7 +19,8 @@ export async function search(kind, q) {
           "https://api.jikan.moe/v4/" +
             kind +
             (q ? "?q=" + encoded + "&" : "?order_by=score&sort=desc&") +
-            "limit=24&sfw=true",
+            "limit=24&sfw=true&page=" +
+            (pageNumber + 1),
           4000,
         ),
       );
@@ -48,7 +52,7 @@ export async function search(kind, q) {
         url: m.url,
       }));
     } catch {
-      return await searchKitsu(kind, q);
+      return await searchKitsu(kind, q, pageNumber);
     }
   }
 
@@ -288,7 +292,9 @@ function kitsuPoster(image) {
       : {}),
   };
 }
-export async function searchKitsu(kind, q) {
+export async function searchKitsu(kind, q, page = 0) {
+  const offset =
+    Math.max(0, Math.min(100, Math.trunc(Number(page)) || 0)) * 20;
   const data = JSON.parse(
     await remote(
       "https://kitsu.app/api/edge/" +
@@ -296,7 +302,9 @@ export async function searchKitsu(kind, q) {
         (q
           ? "?filter%5Btext%5D=" + encodeURIComponent(q) + "&"
           : "?sort=-averageRating&") +
-        "page%5Blimit%5D=20&include=mappings",
+        "page%5Blimit%5D=20&page%5Boffset%5D=" +
+        offset +
+        "&include=mappings",
       12000,
       "application/vnd.api+json",
     ),

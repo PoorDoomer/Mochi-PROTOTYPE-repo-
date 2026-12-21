@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="560" viewBox="0 0 400 560">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff6d9"/><stop offset="1" stop-color="#ffe8b8"/></linearGradient></defs>
+<rect width="400" height="560" rx="28" fill="url(#g)"/>
+<circle cx="330" cy="80" r="72" fill="#ffffff" opacity=".35"/>
+<circle cx="58" cy="470" r="95" fill="#ffffff" opacity=".25"/>
+<path d="M310 150 l10 24 24 10 -24 10 -10 24 -10 -24 -24 -10 24 -10z" fill="#ffffff" opacity=".8"/>
+<path d="M70 110 l7 17 17 7 -17 7 -7 17 -7 -17 -17 -7 17 -7z" fill="#ffffff" opacity=".75"/>
+<circle cx="200" cy="255" r="104" fill="#fffaf5" opacity=".92"/>
+<circle cx="200" cy="255" r="96" fill="none" stroke="#8a692d" stroke-opacity=".25" stroke-width="3" stroke-dasharray="5 9"/>
+<path d="M168 222 l16 -20 16 20 M232 222 l16 -20 16 20" fill="none" stroke="#8a692d" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="176" cy="250" r="7" fill="#8a692d"/><circle cx="224" cy="250" r="7" fill="#8a692d"/>
+<ellipse cx="164" cy="268" rx="11" ry="6" fill="#f3a6c9" opacity=".75"/><ellipse cx="236" cy="268" rx="11" ry="6" fill="#f3a6c9" opacity=".75"/>
+<path d="M188 272 q12 12 24 0" fill="none" stroke="#8a692d" stroke-width="4" stroke-linecap="round"/>
+<text x="200" y="425" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="29" font-weight="700" fill="#8a692d">Violet Evergarden</text>
+<text x="200" y="462" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="600" fill="#8a692d" opacity=".65">Mochi anime shelf</text>
+</svg>

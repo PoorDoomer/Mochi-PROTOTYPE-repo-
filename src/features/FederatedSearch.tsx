@@ -81,6 +81,10 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
   const [complete, setComplete] = useViewState("federated-complete", false);
   const generation = useRef(0);
   const controller = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (requested && isVideoKind(requested) && !videoAllowed)
+      app.navigate(filterParams(committed, "", filters), { replace: true });
+  }, [requested, videoAllowed]);
   const autoTimer = useRef<number | null>(null);
   function clearAuto() {
     if (autoTimer.current !== null) {
@@ -142,7 +146,7 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
       (!filter || type === filter) && allowedKind(type);
     const local = [...app.entries.map((e) => e.media), ...catalog].filter(
       (m) =>
-        accepts(m.kind) &&
+        (accepts(m.kind) || (!videoAllowed && !!m.localFile)) &&
         [m.title, m.creator, ...(m.alternateTitles || [])].some((t) =>
           t?.toLowerCase().includes(q.toLowerCase()),
         ),
@@ -385,9 +389,11 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
     filters.lang,
     filters.avail,
   ].filter(Boolean).length;
-  const universe = [...items, ...app.entries.map((e) => e.media), ...catalog].filter(
-    (m) => allowedKind(m.kind),
-  );
+  const universe = [
+    ...items,
+    ...app.entries.map((e) => e.media),
+    ...catalog,
+  ].filter((m) => allowedKind(m.kind) || !!m.localFile);
   const genres = new Map<string, string>();
   const languages = new Map<string, string>();
   const authors = new Set<string>();
@@ -403,8 +409,28 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
   if (langTerm && !languages.has(langTerm))
     languages.set(langTerm, filters.lang);
   const genreOptions = [...genres.values()].sort((a, b) => a.localeCompare(b));
-  const languageOptions = [...languages.values()].sort((a, b) =>
-    a.localeCompare(b),
+  const languageNames =
+    typeof Intl.DisplayNames === "function"
+      ? new Intl.DisplayNames(["en"], { type: "language" })
+      : null;
+  const languageMap = new Map<string, string>([
+    ["en", "English"],
+    ["ja", "Japanese"],
+    ["ko", "Korean"],
+    ["zh", "Chinese"],
+    ["fr", "French"],
+    ["es", "Spanish"],
+    ["de", "German"],
+    ["it", "Italian"],
+    ["pt", "Portuguese"],
+  ]);
+  for (const l of languages.values()) {
+    const code = l.toLowerCase();
+    if (!languageMap.has(code))
+      languageMap.set(code, languageNames?.of(code) || l);
+  }
+  const languageOptions = [...languageMap.entries()].sort((a, b) =>
+    a[1].localeCompare(b[1]),
   );
   const authorOptions = [...authors]
     .sort((a, b) => a.localeCompare(b))
@@ -594,9 +620,9 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
             onChange={(e) => changeFilters({ lang: e.target.value })}
           >
             <option value="">Any language</option>
-            {languageOptions.map((l) => (
-              <option key={l} value={l}>
-                {l}
+            {languageOptions.map(([code, label]) => (
+              <option key={code} value={code}>
+                {label}
               </option>
             ))}
           </select>

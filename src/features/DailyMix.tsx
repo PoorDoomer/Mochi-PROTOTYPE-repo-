@@ -92,7 +92,8 @@ export function DailyMix() {
     [app.entries],
   );
   const featured = useMemo(() => {
-    const allowed = (m: Media) => canWatch || !isVideoKind(m.kind);
+    const allowed = (m: Media) =>
+      canWatch || !!m.localFile || !isVideoKind(m.kind);
     const titles = app.online
       ? [
           ...catalog,
@@ -128,7 +129,7 @@ export function DailyMix() {
     return recommendations(tail, profile, day + "-" + seed);
   }, [featured, sources, profile, day, seed, movies, top]);
   const fits = (m: Media) =>
-    (canWatch || !isVideoKind(m.kind)) &&
+    (canWatch || !!m.localFile || !isVideoKind(m.kind)) &&
     (mode === "all" ||
       (mode === "read"
         ? ["book", "paper", "manga"].includes(m.kind) && inApp(m)

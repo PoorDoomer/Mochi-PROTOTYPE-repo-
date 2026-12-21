@@ -40,6 +40,7 @@ function media(source, id, title, cover, creator, description = "", tags = []) {
     sourceType: "manga",
     title,
     cover: secureHttpsUrl(cover, s.website + "/"),
+    languages: ["en"],
     creator: creator || "Manga source",
     description,
     tags,

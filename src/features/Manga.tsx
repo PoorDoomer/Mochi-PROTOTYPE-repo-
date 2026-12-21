@@ -334,6 +334,15 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
     return () => c.abort();
   }, [source, id, retry]);
   useEffect(() => {
+    const available = (media?.languages || []).filter(Boolean);
+    if (!available.length || available.includes(language)) return;
+    const next = available.includes("en") ? "en" : available[0];
+    if (next && next !== language) {
+      saveLanguage(source, id, next);
+      setLanguage(next);
+    }
+  }, [source, id, language, media?.languages?.join("|")]);
+  useEffect(() => {
     moreRequest.current?.abort();
     if (loadedLanguage === language && !retry) {
       setLoading(false);
