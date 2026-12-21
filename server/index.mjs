@@ -24,6 +24,8 @@ import {
   cachedMangaResource,
   cachedMangaImage,
   cachedMangaImageMeta,
+  cachedMangaImageMetaBatch,
+  IMAGE_META_BATCH_LIMIT,
 } from "./manga.mjs";
 import { customMangaApi, customMangaImage } from "./manga-addons.mjs";
 import { readDiscussion, postComment, changeComment } from "./discussions.mjs";
@@ -149,8 +151,23 @@ async function api(request, env) {
           format: u.searchParams.get("format") || "",
           accept: request.headers.get("accept") || "",
         });
-  if (path === "/api/image-meta" && request.method === "GET")
-    return json(await cachedMangaImageMeta(u.searchParams.get("url")));
+  if (path === "/api/image-meta" && request.method === "GET") {
+    const urls = u.searchParams.getAll("url").filter(Boolean);
+    if (urls.length > 1) {
+      if (urls.length > IMAGE_META_BATCH_LIMIT)
+        return json(
+          {
+            error:
+              "Request at most " +
+              IMAGE_META_BATCH_LIMIT +
+              " image URLs at once.",
+          },
+          400,
+        );
+      return json({ items: await cachedMangaImageMetaBatch(urls) });
+    }
+    return json(await cachedMangaImageMeta(urls[0] || ""));
+  }
   if (request.method !== "GET") {
     const origin = request.headers.get("origin");
     if (

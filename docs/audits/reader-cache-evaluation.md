@@ -46,3 +46,14 @@ Realistic mobile benchmark (240 pages, 1-3 MB pages, 4x CPU / 4 MB/s throttle;
 Revisit disk persistence if telemetry shows a high rate of repeat chapter opens
 after local server restarts; the existing variant size/key accounting can be reused
 as the eviction policy.
+
+## Decision after live-source validation
+
+The 2026-12-21 live probe (`docs/audits/reader-live-validation.md`) confirmed
+metadata parsing, raw image proxy, and WebP/AVIF transcoding against all seven
+configured manga sources. The realistic benchmark already shows warm revisits
+served from browser HTTP cache and the in-memory variant/raw LRUs (warm vertical
+image transfer bytes = 0). There is no measured cross-restart hit demand yet, so a
+local-only disk cache would add retention, cleanup, and signed-URL invalidation
+complexity without evidence of a benefit. Keep the bounded memory + browser cache
+design and leave disk persistence deferred.

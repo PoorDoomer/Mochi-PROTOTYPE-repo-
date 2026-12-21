@@ -9,11 +9,16 @@ import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import {
   cachedMangaImage,
   cachedMangaImageMeta,
+  cachedMangaImageMetaBatch,
   cachedMangaResource,
   imageDimensions,
   resetMangaCachesForTests,
 } from "../server/manga.mjs";
-import { createSingleFlightCache } from "../server/cache.mjs";
+import {
+  createConcurrencyLimiter,
+  createSingleFlightCache,
+  QueueFullError,
+} from "../server/cache.mjs";
 import { startLocal } from "../server/local/index.mjs";
 
 const IMAGE_HOST =
@@ -260,6 +265,79 @@ test("image transforms cache WebP/AVIF variants and fall back to raw bytes witho
   }
 });
 
+test("batch image metadata preserves order, single-flights and isolates item errors", async () => {
+  resetMangaCachesForTests();
+  const original = globalThis.fetch;
+  const png = new Uint8Array(24);
+  png.set([137, 80, 78, 71, 13, 10, 26, 10]);
+  png.set(Buffer.from("IHDR", "ascii"), 12);
+  new DataView(png.buffer).setUint32(16, 640);
+  new DataView(png.buffer).setUint32(20, 960);
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    await sleep(5);
+    return new Response(png, { headers: { "Content-Type": "image/png" } });
+  };
+  try {
+    const first = IMAGE_HOST + "batch-a.png";
+    const second = IMAGE_HOST + "batch-b.png";
+    const results = await cachedMangaImageMetaBatch([first, second], 2);
+    assert.deepEqual(
+      results.map((item) => [item.url, item.width, item.height, item.type]),
+      [
+        [first, 640, 960, "image/png"],
+        [second, 640, 960, "image/png"],
+      ],
+    );
+    assert.equal(calls, 2);
+    const mixed = await cachedMangaImageMetaBatch(
+      ["https://evil.example/a.jpg", first, second],
+      2,
+    );
+    assert.ok(mixed[0].error);
+    assert.equal(mixed[0].width, undefined);
+    assert.equal(mixed[1].width, 640);
+    assert.equal(mixed[2].height, 960);
+    assert.equal(calls, 2);
+  } finally {
+    globalThis.fetch = original;
+    resetMangaCachesForTests();
+  }
+});
+
+test("transform concurrency limiter bounds active work and rejects queue overflow", async () => {
+  const limiter = createConcurrencyLimiter({ concurrency: 2, maxQueue: 1 });
+  const gates = Array.from({ length: 3 }, () => {
+    let resolve;
+    const promise = new Promise((done) => (resolve = done));
+    return { promise, resolve };
+  });
+  const first = limiter.run(() => gates[0].promise);
+  const second = limiter.run(() => gates[1].promise);
+  const third = limiter.run(() => gates[2].promise);
+  await assert.rejects(
+    limiter.run(() => Promise.resolve("overflow")),
+    QueueFullError,
+  );
+  await sleep(5);
+  assert.equal(limiter.stats().active, 2);
+  assert.equal(limiter.stats().queued, 1);
+  assert.equal(limiter.stats().maxActive, 2);
+  assert.equal(limiter.stats().rejected, 1);
+  gates[1].resolve("second");
+  assert.equal(await second, "second");
+  await sleep(5);
+  assert.equal(limiter.stats().active, 2);
+  gates[0].resolve("first");
+  gates[2].resolve("third");
+  assert.deepEqual(await Promise.all([first, third]), ["first", "third"]);
+  await sleep(5);
+  assert.equal(limiter.stats().active, 0);
+  assert.equal(limiter.stats().queued, 0);
+  assert.equal(limiter.stats().completed, 3);
+});
+
 test("chapter metadata cache de-duplicates concurrent calls, normalizes keys and skips errors", async () => {
   resetMangaCachesForTests();
   const original = globalThis.fetch;
@@ -302,6 +380,42 @@ test("chapter metadata cache de-duplicates concurrent calls, normalizes keys and
       cachedMangaResource("mangafreak", "search", { q: "error" }),
     );
     assert.equal(calls - before, 2);
+  } finally {
+    globalThis.fetch = original;
+    resetMangaCachesForTests();
+  }
+});
+
+test("chapter pages responses embed cached image dimensions when known", async () => {
+  resetMangaCachesForTests();
+  const original = globalThis.fetch;
+  const imageUrl =
+    "https://images.mangafreak.me/mangas/garden/garden_1_5_1.jpg";
+  const png = new Uint8Array(24);
+  png.set([137, 80, 78, 71, 13, 10, 26, 10]);
+  png.set(Buffer.from("IHDR", "ascii"), 12);
+  new DataView(png.buffer).setUint32(16, 640);
+  new DataView(png.buffer).setUint32(20, 960);
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("images.mangafreak.me"))
+      return new Response(png, { headers: { "Content-Type": "image/png" } });
+    return new Response(`<img id="gohere" src="${imageUrl}">`, {
+      headers: { "Content-Type": "text/html" },
+    });
+  };
+  try {
+    const meta = await cachedMangaImageMeta(imageUrl);
+    assert.equal(meta.width, 640);
+    const pages = await cachedMangaResource("mangafreak", "pages", {
+      id: "Read1_Garden_1.5",
+    });
+    assert.equal(pages.pages.length, 1);
+    assert.equal(pages.pages[0].width, 640);
+    assert.equal(pages.pages[0].height, 960);
+    const cached = await cachedMangaResource("mangafreak", "pages", {
+      id: "Read1_Garden_1.5",
+    });
+    assert.equal(cached.pages[0].width, 640);
   } finally {
     globalThis.fetch = original;
     resetMangaCachesForTests();
@@ -364,6 +478,31 @@ test("server single-flight search cache dedupes, bounds, expires and skips failu
     return "again";
   });
   assert.equal(reloaded, 1);
+});
+
+test("image-meta route supports repeated-url batches and caps batch size", async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), "mochi-meta-route-"));
+  let app;
+  try {
+    app = await startLocal({ dataDir, guardDns: false });
+    const params = new URLSearchParams();
+    params.append("url", "https://evil.example/one.jpg");
+    params.append("url", "https://evil.example/two.jpg");
+    const batch = await fetch(app.url + "/api/image-meta?" + params);
+    assert.equal(batch.status, 200);
+    const body = await batch.json();
+    assert.equal(body.items.length, 2);
+    assert.ok(body.items.every((item) => item.error && !item.width));
+    const many = new URLSearchParams();
+    for (let i = 0; i < 17; i++)
+      many.append("url", "https://evil.example/" + i + ".jpg");
+    const tooMany = await fetch(app.url + "/api/image-meta?" + many);
+    assert.equal(tooMany.status, 400);
+    assert.match((await tooMany.json()).error, /at most 16/i);
+  } finally {
+    await app?.close();
+    await rm(dataDir, { recursive: true, force: true });
+  }
 });
 
 test("local static compression, immutable headers and worker header parity", async () => {

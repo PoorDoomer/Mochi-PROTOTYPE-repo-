@@ -15,6 +15,8 @@ The deterministic runner is portable across shells. It sets `MOCHI_QA_OFFLINE=1`
 
 `npm run test:e2e` includes live sources. To run only those checks: `npm run test:e2e -- --grep @live`. Source downtime is a live integration failure and should remain visible without making every contributor's deterministic checks depend on it.
 
+`npm run probe:reader:live` exercises configured manga sources, image dimension metadata and WebP/AVIF transforms against the live network and reports per-source status; it is a manual validation tool, not part of the deterministic suite. See `audits/reader-live-validation.md`.
+
 ## Boundaries
 
 - Node regressions exercise real functions. Worker concurrency tests use real temporary SQLite and the actual handlers; their identity headers represent the trusted transport seam, not a hosted-header spoofing test. Hosted authentication is checked separately.

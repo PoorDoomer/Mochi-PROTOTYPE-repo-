@@ -297,18 +297,22 @@ export const openapi = {
     },
     "/api/image-meta": {
       get: {
-        summary: "Read and cache pixel dimensions for an installed source image",
+        summary:
+          "Read and cache pixel dimensions for up to 16 installed source images",
         parameters: [
           {
             name: "url",
             in: "query",
             required: true,
             schema: { type: "string", format: "uri" },
+            description:
+              "Repeat to request a batch; one URL returns dimensions directly, several return { items }.",
           },
         ],
         responses: {
           200: {
-            description: "Image dimensions",
+            description:
+              "Image dimensions, or ordered { items } for a repeated-url batch",
             content: {
               "application/json": {
                 schema: {
@@ -317,12 +321,26 @@ export const openapi = {
                     width: { type: "integer" },
                     height: { type: "integer" },
                     type: { type: "string" },
+                    items: {
+                      type: "array",
+                      maxItems: 16,
+                      items: {
+                        type: "object",
+                        properties: {
+                          url: { type: "string" },
+                          width: { type: "integer" },
+                          height: { type: "integer" },
+                          type: { type: "string" },
+                          error: { type: "string" },
+                        },
+                      },
+                    },
                   },
                 },
               },
             },
           },
-          400: response("Unavailable page or rejected source host"),
+          400: response("Unavailable page, rejected source host or oversized batch"),
         },
       },
     },

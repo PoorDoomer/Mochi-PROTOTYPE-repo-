@@ -1,8 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { useViewState, withParams } from "../core/navigation";
 import { useApp } from "../core/Store";
-import { cachedSearchApi, addonCatalog, searchProvider } from "../providers";
-import { mangaApi, mangaSources } from "../providers/manga";
+import {
+  cachedSearchApi,
+  clearProviderSearchCaches,
+  addonCatalog,
+  searchProvider,
+} from "../providers";
+import {
+  clearMangaSearchCache,
+  mangaApi,
+  mangaSources,
+} from "../providers/manga";
 import { discussionWork } from "../../shared/media-identity";
 import { FormatStamp, kindLabels, Cover, MediaCard } from "../components/ui";
 import { catalog } from "../core/catalog";
@@ -479,6 +488,8 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
         onSubmit={(e) => {
           e.preventDefault();
           clearAuto();
+          clearProviderSearchCaches();
+          clearMangaSearchCache();
           void search();
         }}
       >

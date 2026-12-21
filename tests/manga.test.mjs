@@ -98,13 +98,17 @@ test("manga adapters reject unknown sources, path injection and arbitrary image 
     "https://cdn.readdetectiveconan.com/admin",
     "https://uploads.mangadex.org/api",
     "https://official.lowee.us.other.example/manga/a.png",
+    "https://tx.tvzkf.org.evil.example/r/p/a/b.png",
     "http://uploads.mangadex.org/data/a.jpg",
   ])
     assert.throws(() => mangaImageUrl(url));
-  assert.equal(
-    mangaImageUrl("https://official.lowee.us/manga/test/001.png"),
+  for (const url of [
     "https://official.lowee.us/manga/test/001.png",
-  );
+    "https://scans-hot.planeptune.us/manga/test/001.png",
+    "https://scans.planeptune.us/manga/test/001.png",
+    "https://tx.tvzkf.org/r/p/a/b/page.webp",
+  ])
+    assert.equal(mangaImageUrl(url), url);
 });
 test("MangaFreak skips empty ranking rows, reads lazy posters and never treats a missing poster as the site root", async (t) => {
   t.mock.method(

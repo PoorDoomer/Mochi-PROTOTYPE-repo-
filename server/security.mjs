@@ -39,24 +39,40 @@ export async function remote(
   url,
   timeoutMs = 12000,
   accept = "application/json, application/atom+xml, text/plain",
+  options = {},
 ) {
-  const u = safeUrl(url);
-  const r = await fetch(u.href, {
-    headers: {
-      Accept: accept,
-      "User-Agent":
-        "Mozilla/5.0 (compatible; Mochi/2.0; +https://mochi-media-garden.poordoomer.chatgpt.site)",
-    },
-    signal: AbortSignal.timeout(timeoutMs),
-    redirect: "manual",
-  });
-  if (r.status >= 300 && r.status < 400)
-    throw new Error("This source redirects. Use its final HTTPS endpoint.");
-  if (!r.ok) throw new SourceHttpError(r.status);
-  const length = Number(r.headers.get("content-length") || 0);
-  if (length > 4 * 1024 * 1024)
-    throw new Error("The source response is too large.");
-  return readLimited(r, 4 * 1024 * 1024);
+  const start = safeUrl(url);
+  const signal = AbortSignal.timeout(timeoutMs);
+  let current = start;
+  for (let hop = 0; hop <= (options.followSameOrigin ? 3 : 0); hop++) {
+    const r = await fetch(current.href, {
+      headers: {
+        Accept: accept,
+        "User-Agent":
+          options.userAgent ||
+          "Mozilla/5.0 (compatible; Mochi/2.0; +https://mochi-media-garden.poordoomer.chatgpt.site)",
+      },
+      signal,
+      redirect: "manual",
+    });
+    if (r.status >= 300 && r.status < 400) {
+      const location = r.headers.get("location");
+      await r.body?.cancel().catch(() => {});
+      if (!options.followSameOrigin || !location)
+        throw new Error("This source redirects. Use its final HTTPS endpoint.");
+      const next = safeUrl(new URL(location, current).href);
+      if (next.hostname !== start.hostname || (next.port && next.port !== "443"))
+        throw new Error("This source redirects to an untrusted host.");
+      current = next;
+      continue;
+    }
+    if (!r.ok) throw new SourceHttpError(r.status);
+    const length = Number(r.headers.get("content-length") || 0);
+    if (length > 4 * 1024 * 1024)
+      throw new Error("The source response is too large.");
+    return readLimited(r, 4 * 1024 * 1024);
+  }
+  throw new Error("This source redirects too many times.");
 }
 export async function readLimited(message, limit) {
   const reader = message.body?.getReader();

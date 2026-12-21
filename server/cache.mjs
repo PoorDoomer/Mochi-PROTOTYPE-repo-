@@ -1,3 +1,64 @@
+export class QueueFullError extends Error {
+  constructor() {
+    super("Work queue is full.");
+    this.name = "QueueFullError";
+  }
+}
+
+/**
+ * Small bounded concurrency limiter. Work beyond maxQueue is rejected instead
+ * of accumulating memory or saturating CPU indefinitely.
+ */
+export function createConcurrencyLimiter({ concurrency = 1, maxQueue = 0 } = {}) {
+  const limit = Math.max(1, Math.floor(concurrency) || 1);
+  const queueLimit = Math.max(0, Math.floor(maxQueue) || 0);
+  const queue = [];
+  const stats = {
+    active: 0,
+    queued: 0,
+    completed: 0,
+    rejected: 0,
+    maxActive: 0,
+  };
+  const start = (job) => {
+    stats.active++;
+    stats.maxActive = Math.max(stats.maxActive, stats.active);
+    Promise.resolve()
+      .then(job.task)
+      .then(job.resolve, job.reject)
+      .finally(() => {
+        stats.active--;
+        stats.completed++;
+        const next = queue.shift();
+        stats.queued = queue.length;
+        if (next) start(next);
+      });
+  };
+  return {
+    run(task) {
+      return new Promise((resolve, reject) => {
+        const job = { task, resolve, reject };
+        if (stats.active < limit && queue.length === 0) start(job);
+        else if (queue.length < queueLimit) {
+          queue.push(job);
+          stats.queued = queue.length;
+        } else {
+          stats.rejected++;
+          reject(new QueueFullError());
+        }
+      });
+    },
+    stats() {
+      return {
+        ...stats,
+        concurrency: limit,
+        maxQueue: queueLimit,
+        queued: queue.length,
+      };
+    },
+  };
+}
+
 /** Bounded TTL cache with single-flight de-duplication for provider calls. */
 export function createSingleFlightCache({
   ttlMs = 2 * 60 * 1000,

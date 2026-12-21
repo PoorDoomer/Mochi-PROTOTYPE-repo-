@@ -283,7 +283,7 @@ test("Standard Ebooks cards preserve titles and authors and skip navigation link
   const old = globalThis.fetch;
   globalThis.fetch = async () =>
     new Response(
-      `<a href="/ebooks/random/nav">Navigation</a><ol class="ebooks-list"><li about="/ebooks/lewis-carroll/alices-adventures"><img property="schema:image" src="/cover.jpg"><p><a href="/ebooks/lewis-carroll/alices-adventures"><span property="schema:name">Alice’s Adventures</span></a></p><p class="author">Lewis Carroll</p></li></ol>`,
+      `<a href="/ebooks/random/nav">Navigation</a><ol class="ebooks-list"><li about="/ebooks/lewis-carroll/alices-adventures"><img property="schema:image" src="/cover.jpg" width="224" height="335"><p><a href="/ebooks/lewis-carroll/alices-adventures"><span property="schema:name">Alice’s Adventures</span></a></p><p class="author">Lewis Carroll</p></li></ol>`,
     );
   try {
     const items = await publicCatalog(
@@ -294,6 +294,56 @@ test("Standard Ebooks cards preserve titles and authors and skip navigation link
     assert.equal(items.length, 1);
     assert.equal(items[0].title, "Alice’s Adventures");
     assert.equal(items[0].creator, "Lewis Carroll");
+    assert.equal(items[0].coverWidth, 224);
+    assert.equal(items[0].coverHeight, 335);
+  } finally {
+    globalThis.fetch = old;
+  }
+});
+
+test("Kitsu cards carry real poster dimensions when the API exposes them", async () => {
+  const old = globalThis.fetch;
+  const { searchKitsu } = await import("../server/providers.mjs");
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify({
+        data: [
+          {
+            id: "1",
+            type: "anime",
+            attributes: {
+              canonicalTitle: "Cowboy Bebop",
+              titles: { en: "Cowboy Bebop" },
+              synopsis: "Bounty hunters in space.",
+              startDate: "1998-04-03",
+              averageRating: "82",
+              episodeCount: 26,
+              posterImage: {
+                large: "https://media.kitsu.app/anime/poster_images/1/large.jpg",
+                original:
+                  "https://media.kitsu.app/anime/poster_images/1/original.jpg",
+                meta: {
+                  dimensions: {
+                    large: { width: 550, height: 780 },
+                    medium: { width: 390, height: 554 },
+                  },
+                },
+              },
+            },
+          },
+        ],
+      }),
+      { headers: { "Content-Type": "application/vnd.api+json" } },
+    );
+  try {
+    const items = await searchKitsu("anime", "bebop");
+    assert.equal(items.length, 1);
+    assert.equal(
+      items[0].cover,
+      "https://media.kitsu.app/anime/poster_images/1/large.jpg",
+    );
+    assert.equal(items[0].coverWidth, 550);
+    assert.equal(items[0].coverHeight, 780);
   } finally {
     globalThis.fetch = old;
   }
@@ -359,6 +409,85 @@ test("MangaK images use their own source referrer", async () => {
   try {
     await mangaImage("https://rx.qvzri.org/r/p/a/b/page.webp");
     assert.equal(referer, "https://mangak.io/");
+    await mangaImage("https://tx.tvzkf.org/r/p/a/b/page.webp");
+    assert.equal(referer, "https://mangak.io/");
+  } finally {
+    globalThis.fetch = old;
+  }
+});
+test("MangaK follows same-origin title redirects and reads canonical article pages", async () => {
+  const old = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url, options) => {
+    seen.push({
+      url: String(url),
+      redirect: options?.redirect,
+      userAgent: options?.headers?.["User-Agent"],
+    });
+    if (String(url) === "https://mangak.io/legacy-one")
+      return new Response(null, {
+        status: 301,
+        headers: { location: "/titles/r8GJlZ2P-one" },
+      });
+    if (String(url).endsWith("/chapters"))
+      return new Response(JSON.stringify({ data: { chapters: [] } }));
+    return new Response(
+      '<script id="__NEXT_DATA__">' +
+        JSON.stringify({
+          props: {
+            pageProps: {
+              initialManga: {
+                id: "r8GJlZ2P",
+                name: "One",
+                cover: "",
+                authors: [],
+                genres: [],
+                summary: "",
+              },
+              initialChapter: {
+                pages: [
+                  {
+                    url: "https://rx.qvzrc.org/r/p/a/b/1.webp",
+                    width: 1200,
+                    height: 929,
+                  },
+                ],
+                images: ["https://rx.qvzra.org/r/p/a/b/0.webp"],
+              },
+            },
+          },
+        }) +
+        "</script>",
+    );
+  };
+  try {
+    const details = await mangaResource("mangak", "details", {
+      id: "legacy-one",
+    });
+    assert.equal(details.media.title, "One");
+    assert.equal(seen[0].redirect, "manual");
+    assert.equal(seen[1].url, "https://mangak.io/titles/r8GJlZ2P-one");
+    const pages = await mangaResource("mangak", "pages", {
+      id: "titles/r8GJlZ2P-one/9Yrdo9V2-vol-11-chapter-71",
+    });
+    assert.equal(pages.pages.length, 1);
+    assert.equal(pages.pages[0].url, "https://rx.qvzrc.org/r/p/a/b/1.webp");
+    assert.equal(pages.pages[0].width, 1200);
+    assert.equal(pages.pages[0].height, 929);
+  } finally {
+    globalThis.fetch = old;
+  }
+});
+test("MangaDex requests use an API-compatible user agent", async () => {
+  const old = globalThis.fetch;
+  let agent;
+  globalThis.fetch = async (_url, options) => {
+    agent = options.headers["User-Agent"];
+    return new Response(JSON.stringify({ data: [], limit: 24, total: 0 }));
+  };
+  try {
+    await mangaResource("mangadex", "search", { q: "one" });
+    assert.equal(agent, "Mochi/2.0");
   } finally {
     globalThis.fetch = old;
   }

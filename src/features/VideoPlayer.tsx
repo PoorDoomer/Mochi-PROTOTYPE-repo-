@@ -147,7 +147,10 @@ export function VideoPlayer({
     panelRef.current
       ?.querySelector<HTMLButtonElement>("button")
       ?.focus({ preventScroll: true });
-    const outside = (event: PointerEvent) => {
+    // Close on click rather than pointerdown: on narrow screens the panel is
+    // in normal flow, so removing it on pointerdown shifts the controls before
+    // the same tap completes and makes the first control tap miss its target.
+    const outside = (event: MouseEvent) => {
       const target = event.target as Node;
       if (
         !panelRef.current?.contains(target) &&
@@ -155,8 +158,8 @@ export function VideoPlayer({
       )
         setPanel(null);
     };
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
+    document.addEventListener("click", outside);
+    return () => document.removeEventListener("click", outside);
   }, [panel]);
   const box = useRef<HTMLDivElement>(null);
   const session = useRef<PlaybackSession | null>(null);

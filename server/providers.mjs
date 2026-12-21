@@ -259,6 +259,35 @@ export async function resource(p) {
   return JSON.parse(await remote(u.href));
 }
 
+function kitsuPoster(image) {
+  const cover = image?.large || image?.original || "";
+  if (!cover) return { cover: "" };
+  const dimensions = image?.meta?.dimensions || {};
+  const preferred = image?.large
+    ? dimensions.large
+    : dimensions.original || dimensions.large;
+  const candidates = Object.values(dimensions).filter(
+    (entry) =>
+      entry &&
+      Number.isFinite(entry.width) &&
+      Number.isFinite(entry.height) &&
+      entry.width > 0 &&
+      entry.height > 0,
+  );
+  const chosen =
+    preferred && Number.isFinite(preferred.width) && preferred.width > 0
+      ? preferred
+      : candidates.sort((a, b) => b.width * b.height - a.width * a.height)[0];
+  return {
+    cover,
+    ...(chosen
+      ? {
+          coverWidth: Math.round(chosen.width),
+          coverHeight: Math.round(chosen.height),
+        }
+      : {}),
+  };
+}
 export async function searchKitsu(kind, q) {
   const data = JSON.parse(
     await remote(
@@ -292,7 +321,7 @@ export async function searchKitsu(kind, q) {
         ? { sourceId: "kitsu:" + m.id, sourceType: "series" }
         : {}),
       creator: "Kitsu catalog",
-      cover: a.posterImage?.large || a.posterImage?.original || "",
+      ...kitsuPoster(a.posterImage),
       year: Number(a.startDate?.slice(0, 4)) || 0,
       score: a.averageRating
         ? (Number(a.averageRating) / 10).toFixed(1)

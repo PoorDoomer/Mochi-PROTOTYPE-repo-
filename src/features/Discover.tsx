@@ -8,8 +8,17 @@ import { useApp } from "../core/Store";
 import { catalog } from "../core/catalog";
 import { Loading } from "../components/Loading";
 import { FormatStamp, MediaCard, Empty, kindLabels } from "../components/ui";
-import { cachedSearchApi, searchProvider, addonCatalog } from "../providers";
-import { mangaApi, mangaSources } from "../providers/manga";
+import {
+  cachedSearchApi,
+  clearProviderSearchCaches,
+  searchProvider,
+  addonCatalog,
+} from "../providers";
+import {
+  clearMangaSearchCache,
+  mangaApi,
+  mangaSources,
+} from "../providers/manga";
 import type { Media, MediaKind } from "../core/types";
 
 export function Discover() {
@@ -320,6 +329,8 @@ export function Discover() {
             onSubmit={(e) => {
               e.preventDefault();
               clearAuto();
+              clearProviderSearchCaches();
+              clearMangaSearchCache();
               if (draft.trim() === q) void run();
               else setFilters((f) => ({ ...f, q: draft.trim() }));
             }}

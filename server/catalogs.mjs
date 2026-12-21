@@ -54,6 +54,8 @@ export async function publicCatalog(source, q = "", origin = "") {
         if (!title) return [];
         seen.add(path);
         const img = parent.querySelector('img[property="schema:image"]');
+        const coverWidth = Number(img?.getAttribute("width"));
+        const coverHeight = Number(img?.getAttribute("height"));
         return [
           {
             ...base(
@@ -68,6 +70,12 @@ export async function publicCatalog(source, q = "", origin = "") {
               ? new URL(img.getAttribute("src"), "https://standardebooks.org")
                   .href
               : "",
+            ...(Number.isFinite(coverWidth) &&
+            Number.isFinite(coverHeight) &&
+            coverWidth > 0 &&
+            coverHeight > 0
+              ? { coverWidth, coverHeight }
+              : {}),
             tags: ["Public domain", "EPUB"],
             description:
               "Edited, illustrated public-domain EPUB edition. Check availability in your country.",

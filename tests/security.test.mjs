@@ -127,6 +127,29 @@ test("source fetch rejects redirects and oversized responses", async () => {
         headers: { location: "https://localhost" },
       });
     await assert.rejects(() => remote("https://example.com"));
+    globalThis.fetch = async (url) =>
+      String(url) === "https://example.com/start"
+        ? new Response(null, {
+            status: 302,
+            headers: { location: "https://example.com/final" },
+          })
+        : new Response("same-origin");
+    assert.equal(
+      await remote("https://example.com/start", 12000, "text/plain", {
+        followSameOrigin: true,
+      }),
+      "same-origin",
+    );
+    globalThis.fetch = async () =>
+      new Response(null, {
+        status: 302,
+        headers: { location: "https://evil.example/final" },
+      });
+    await assert.rejects(() =>
+      remote("https://example.com/start", 12000, "text/plain", {
+        followSameOrigin: true,
+      }),
+    );
     globalThis.fetch = async () =>
       new Response("x", { headers: { "content-length": "9000000" } });
     await assert.rejects(() => remote("https://example.com"));

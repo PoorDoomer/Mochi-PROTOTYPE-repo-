@@ -1,0 +1,430 @@
+{
+  "generatedAt": "2026-12-21T14:06:07.133Z",
+  "query": "one",
+  "sources": [
+    {
+      "source": "mangakatana",
+      "search": {
+        "ok": true,
+        "count": 20,
+        "ms": 750
+      },
+      "media": {
+        "id": "mangakatana:onecha.23760",
+        "title": "Onecha."
+      },
+      "detailsMs": 171,
+      "chapters": {
+        "count": 14,
+        "ms": 141
+      },
+      "chapter": {
+        "number": "14",
+        "id": "onecha.23760/c14"
+      },
+      "pages": {
+        "count": 40,
+        "withDimensions": 0,
+        "ms": 142
+      },
+      "image": {
+        "host": "i1.mangakatana.com",
+        "extension": ".jpg"
+      },
+      "meta": {
+        "width": 1100,
+        "height": 1567,
+        "type": "image/jpeg",
+        "ms": 186
+      },
+      "raw": {
+        "bytes": 187554,
+        "type": "image/jpeg",
+        "magic": "ÿØÿþ\u0000\u0010Lavc58",
+        "ms": 300
+      },
+      "webp": {
+        "bytes": 86006,
+        "type": "image/webp",
+        "width": 800,
+        "height": 1140,
+        "magic": "RIFFîO\u0001\u0000WEBP",
+        "ms": 160
+      },
+      "avif": {
+        "bytes": 56711,
+        "type": "image/avif",
+        "width": 800,
+        "height": 1140,
+        "magic": "\u0000\u0000\u0000\u001cftypavif",
+        "ms": 64
+      }
+    },
+    {
+      "source": "mangak",
+      "search": {
+        "ok": true,
+        "count": 24,
+        "ms": 311
+      },
+      "media": {
+        "id": "mangak:titles/r8GJlZ2P-one",
+        "title": "One"
+      },
+      "detailsMs": 328,
+      "chapters": {
+        "count": 27,
+        "ms": 251
+      },
+      "chapter": {
+        "number": "71",
+        "id": "titles/r8GJlZ2P-one/9Yrdo9V2-vol-11-chapter-71-outro-i-m-eighteen"
+      },
+      "pages": {
+        "count": 9,
+        "withDimensions": 9,
+        "ms": 220
+      },
+      "image": {
+        "host": "rx.qvzrc.org",
+        "extension": ".webp"
+      },
+      "meta": {
+        "width": 1200,
+        "height": 929,
+        "type": "image/webp",
+        "ms": 88
+      },
+      "raw": {
+        "bytes": 300144,
+        "type": "image/webp",
+        "magic": "RIFFh\u0004\u0000WEBP",
+        "ms": 72
+      },
+      "webp": {
+        "bytes": 104642,
+        "type": "image/webp",
+        "width": 800,
+        "height": 619,
+        "magic": "RIFFº\u0001\u0000WEBP",
+        "ms": 137
+      },
+      "avif": {
+        "bytes": 48370,
+        "type": "image/avif",
+        "width": 800,
+        "height": 619,
+        "magic": "\u0000\u0000\u0000\u001cftypavif",
+        "ms": 131
+      }
+    },
+    {
+      "source": "asura",
+      "search": {
+        "ok": true,
+        "count": 20,
+        "ms": 123
+      },
+      "media": {
+        "id": "asura:chronicles-of-the-demon-faction-6e0e08db",
+        "title": "Chronicles of the Demon Faction"
+      },
+      "detailsMs": 154,
+      "chapters": {
+        "count": 202,
+        "ms": 66
+      },
+      "chapter": {
+        "number": "202",
+        "id": "chronicles-of-the-demon-faction-6e0e08db/202"
+      },
+      "pages": {
+        "count": 26,
+        "withDimensions": 26,
+        "ms": 40
+      },
+      "image": {
+        "host": "cdn.asurascans.com",
+        "extension": ".webp"
+      },
+      "meta": {
+        "width": 1532,
+        "height": 1024,
+        "type": "image/webp",
+        "ms": 78
+      },
+      "raw": {
+        "bytes": 247088,
+        "type": "image/webp",
+        "magic": "RIFF(Å\u0003\u0000WEBP",
+        "ms": 57
+      },
+      "webp": {
+        "bytes": 74402,
+        "type": "image/webp",
+        "width": 800,
+        "height": 535,
+        "magic": "RIFF\"\u0001\u0000WEBP",
+        "ms": 110
+      },
+      "avif": {
+        "bytes": 41049,
+        "type": "image/avif",
+        "width": 800,
+        "height": 535,
+        "magic": "\u0000\u0000\u0000\u001cftypavif",
+        "ms": 135
+      }
+    },
+    {
+      "source": "mangafreak",
+      "search": {
+        "ok": true,
+        "count": 79,
+        "ms": 104
+      },
+      "media": {
+        "id": "mangafreak:1_2_Love",
+        "title": "1/2 Love!"
+      },
+      "detailsMs": 46,
+      "chapters": {
+        "count": 2,
+        "ms": 43
+      },
+      "chapter": {
+        "number": "2",
+        "id": "Read1_1_2_Love_2"
+      },
+      "pages": {
+        "count": 36,
+        "withDimensions": 0,
+        "ms": 50
+      },
+      "image": {
+        "host": "images.mangafreak.me",
+        "extension": ".jpg"
+      },
+      "meta": {
+        "width": 800,
+        "height": 500,
+        "type": "image/jpeg",
+        "ms": 81
+      },
+      "raw": {
+        "bytes": 68107,
+        "type": "image/jpeg",
+        "magic": "ÿØÿà\u0000\u0010JFIF\u0000\u0001",
+        "ms": 41
+      },
+      "webp": {
+        "bytes": 59988,
+        "type": "image/webp",
+        "width": 800,
+        "height": 500,
+        "magic": "RIFFLê\u0000\u0000WEBP",
+        "ms": 48
+      },
+      "avif": {
+        "bytes": 36481,
+        "type": "image/avif",
+        "width": 800,
+        "height": 500,
+        "magic": "\u0000\u0000\u0000\u001cftypavif",
+        "ms": 78
+      }
+    },
+    {
+      "source": "mangadex",
+      "search": {
+        "ok": true,
+        "count": 24,
+        "ms": 499
+      },
+      "media": {
+        "id": "mangadex:1decb2ea-fd44-4c33-96c2-7cf3419dc7f5",
+        "title": "Psychic Curse // One-shot // Le combat entre Fuko et le Shadoueruda."
+      },
+      "detailsMs": 153,
+      "chapters": {
+        "count": 1,
+        "ms": 334
+      },
+      "chapter": {
+        "number": null,
+        "id": "9434384c-5537-4efb-ae0d-c9b928125a6b"
+      },
+      "pages": {
+        "count": 16,
+        "withDimensions": 0,
+        "ms": 380
+      },
+      "image": {
+        "host": "cmdxd98sb0x3yprd.mangadex.network",
+        "extension": ".jpg"
+      },
+      "meta": {
+        "width": 1000,
+        "height": 1389,
+        "type": "image/jpeg",
+        "ms": 81
+      },
+      "raw": {
+        "bytes": 81674,
+        "type": "image/jpeg",
+        "magic": "ÿØÿà\u0000\u0010JFIF\u0000\u0001",
+        "ms": 40
+      },
+      "webp": {
+        "bytes": 54808,
+        "type": "image/webp",
+        "width": 800,
+        "height": 1111,
+        "magic": "RIFF\u0010Ö\u0000\u0000WEBP",
+        "ms": 86
+      },
+      "avif": {
+        "bytes": 36725,
+        "type": "image/avif",
+        "width": 800,
+        "height": 1111,
+        "magic": "\u0000\u0000\u0000\u001cftypavif",
+        "ms": 96
+      }
+    },
+    {
+      "source": "mangapill",
+      "search": {
+        "ok": true,
+        "count": 50,
+        "ms": 415
+      },
+      "media": {
+        "id": "mangapill:2/one-piece",
+        "title": "One Piece"
+      },
+      "detailsMs": 391,
+      "chapters": {
+        "count": 1218,
+        "ms": 245
+      },
+      "chapter": {
+        "number": "1202",
+        "id": "2-11202000/one-piece-chapter-1202"
+      },
+      "pages": {
+        "count": 20,
+        "withDimensions": 0,
+        "ms": 120
+      },
+      "image": {
+        "host": "cdn.readdetectiveconan.com",
+        "extension": ".jpeg"
+      },
+      "meta": {
+        "width": 784,
+        "height": 1145,
+        "type": "image/jpeg",
+        "ms": 106
+      },
+      "raw": {
+        "bytes": 256058,
+        "type": "image/jpeg",
+        "magic": "ÿØÿà\u0000\u0010JFIF\u0000\u0001",
+        "ms": 77
+      },
+      "webp": {
+        "bytes": 232214,
+        "type": "image/webp",
+        "width": 784,
+        "height": 1145,
+        "magic": "RIFF\u000e\u0003\u0000WEBP",
+        "ms": 131
+      },
+      "avif": {
+        "bytes": 125081,
+        "type": "image/avif",
+        "width": 784,
+        "height": 1145,
+        "magic": "\u0000\u0000\u0000\u001cftypavif",
+        "ms": 133
+      }
+    },
+    {
+      "source": "weebcentral",
+      "search": {
+        "ok": true,
+        "count": 32,
+        "ms": 384
+      },
+      "media": {
+        "id": "weebcentral:01J76XY7E9FNDZ1DBBM6PBJPFK/One-Piece",
+        "title": "One Piece"
+      },
+      "detailsMs": 108,
+      "chapters": {
+        "count": 1202,
+        "ms": 658
+      },
+      "chapter": {
+        "number": "1202",
+        "id": "01MA3RT1N7VXX75SFVJJNGQJ5W"
+      },
+      "pages": {
+        "count": 20,
+        "withDimensions": 0,
+        "ms": 73
+      },
+      "image": {
+        "host": "scans-hot.planeptune.us",
+        "extension": ".png"
+      },
+      "meta": {
+        "width": 784,
+        "height": 1145,
+        "type": "image/jpeg",
+        "ms": 99
+      },
+      "raw": {
+        "bytes": 256058,
+        "type": "image/jpeg",
+        "magic": "ÿØÿà\u0000\u0010JFIF\u0000\u0001",
+        "ms": 66
+      },
+      "webp": {
+        "bytes": 232214,
+        "type": "image/webp",
+        "width": 784,
+        "height": 1145,
+        "magic": "RIFF\u000e\u0003\u0000WEBP",
+        "ms": 110
+      },
+      "avif": {
+        "bytes": 125081,
+        "type": "image/avif",
+        "width": 784,
+        "height": 1145,
+        "magic": "\u0000\u0000\u0000\u001cftypavif",
+        "ms": 124
+      }
+    }
+  ],
+  "providerCoverDimensions": {
+    "kitsu": {
+      "count": 20,
+      "withDimensions": 19,
+      "sample": {
+        "coverWidth": 550,
+        "coverHeight": 780
+      }
+    },
+    "standardebooks": {
+      "count": 12,
+      "withDimensions": 12,
+      "sample": {
+        "coverWidth": 224,
+        "coverHeight": 335
+      }
+    }
+  }
+}

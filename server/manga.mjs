@@ -1,5 +1,6 @@
 import { parseHTML } from "linkedom";
 import { expandedSources, expandedManga } from "./manga-expanded.mjs";
+import { createConcurrencyLimiter } from "./cache.mjs";
 import { remote, safeUrl } from "./security.mjs";
 
 // Independently implemented web adapters for the Source search → details →
@@ -50,7 +51,11 @@ function checkedId(source, id, chapter = false) {
   return id;
 }
 const dex = async (path) =>
-  JSON.parse(await remote("https://api.mangadex.org" + path, 15000));
+  JSON.parse(
+    await remote("https://api.mangadex.org" + path, 15000, "application/json", {
+      userAgent: "Mochi/2.0",
+    }),
+  );
 const html = async (url) =>
   parseHTML(await remote(url, 15000, "text/html")).document;
 const txt = (n) => n?.textContent?.trim() || "";
@@ -481,6 +486,8 @@ export function mangaImageUrl(value) {
       "rx.rzyn.net",
     ].includes(u.hostname) &&
       u.pathname.startsWith("/r/p/")) ||
+    (/^tx\.tvzk[a-z]\.org$/.test(u.hostname) &&
+      u.pathname.startsWith("/r/p/")) ||
     (u.hostname === "cdn.asurascans.com" &&
       /^\/asura-images\/chapters(?:-merged)?\//.test(u.pathname)) ||
     (u.hostname === "images.mangafreak.me" &&
@@ -491,9 +498,13 @@ export function mangaImageUrl(value) {
       /^\/(data|data-saver|covers)\//.test(u.pathname)) ||
     (u.hostname === "cdn.readdetectiveconan.com" &&
       /^\/file\/mangap(?:ill)?\//.test(u.pathname)) ||
-    (["hot.planeptune.us", "official.lowee.us", "scans.lastation.us"].includes(
-      u.hostname,
-    ) &&
+    ([
+      "hot.planeptune.us",
+      "scans-hot.planeptune.us",
+      "scans.planeptune.us",
+      "official.lowee.us",
+      "scans.lastation.us",
+    ].includes(u.hostname) &&
       u.pathname.startsWith("/manga/") &&
       /\.(jpe?g|png|webp)$/i.test(u.pathname));
   if (!allowed)
@@ -511,6 +522,17 @@ const IMAGE_META_PREFIX_BYTES = 192 * 1024;
 const TRANSFORM_CACHE_MAX_BYTES = 24 * 1024 * 1024;
 const TRANSFORM_CACHE_MAX_ENTRIES = 96;
 const TRANSFORM_MAX_WIDTH = 1600;
+function transformLimit(name, fallback, min, max) {
+  if (typeof process === "undefined") return fallback;
+  const value = Number(process.env?.[name]);
+  return Number.isFinite(value)
+    ? Math.max(min, Math.min(max, Math.floor(value)))
+    : fallback;
+}
+const transformLimiter = createConcurrencyLimiter({
+  concurrency: transformLimit("MOCHI_IMAGE_TRANSFORM_CONCURRENCY", 2, 1, 8),
+  maxQueue: transformLimit("MOCHI_IMAGE_TRANSFORM_QUEUE", 8, 0, 32),
+});
 const MANGA_CACHE_LIMIT = 300;
 const MANGA_CACHE_TTL = {
   search: 2 * 60 * 1000,
@@ -732,7 +754,9 @@ function imageRequest(value) {
         ? "https://ww3.mangafreak.me/"
         : value.includes(".mangakatana.com/")
           ? "https://mangakatana.com/"
-          : value.includes("rx.qvzr") || value.includes("rx.rzyn.net/")
+          : value.includes("rx.qvzr") ||
+              value.includes("rx.rzyn.net/") ||
+              /tx\.tvzk[a-z]\.org/.test(value)
             ? "https://mangak.io/"
             : value.includes("cdn.asurascans.com/")
               ? "https://asurascans.com/"
@@ -1016,18 +1040,28 @@ function loadImageEncoder() {
   )
     return Promise.resolve(null);
   if (!sharpLoader) {
-    sharpLoader = (async () => {
+    sharpLoader = Promise.resolve().then(() => {
       try {
-        // Keep the optional native dependency opaque to the worker bundler;
-        // local runtime installs may provide sharp, workers simply fall back.
-        const specifier = ["sh", "arp"].join("");
-        const mod = await import(specifier);
-        const sharp = mod.default || mod;
+        // Workers reject dynamic import specifiers during bundle validation.
+        // Node's local runtime exposes createRequire via getBuiltinModule; edge
+        // runtimes simply return null here and keep the raw pass-through path.
+        if (
+          typeof process === "undefined" ||
+          typeof process.getBuiltinModule !== "function"
+        )
+          return null;
+        const builtin = process.getBuiltinModule("node:module");
+        if (typeof builtin?.createRequire !== "function") return null;
+        const require = builtin.createRequire(
+          import.meta.url || process.cwd() + "/",
+        );
+        const mod = require("sharp");
+        const sharp = mod?.default || mod;
         return typeof sharp === "function" ? sharp : null;
       } catch {
         return null;
       }
-    })();
+    });
   }
   return sharpLoader;
 }
@@ -1068,23 +1102,24 @@ async function transformImage(key, value, width, format) {
   const sharp = await loadImageEncoder();
   if (!sharp) return { fallback: raw };
   try {
-    let pipeline = sharp(raw.bytes, { failOn: "none" }).rotate();
-    if (width)
-      pipeline = pipeline.resize({
-        width,
-        withoutEnlargement: true,
-        fit: "inside",
-      });
-    // Low encoder effort keeps first-read latency low on large noisy pages;
-    // the size difference against slow presets is small for reader widths.
-    const encoded =
-      format === "avif"
-        ? await pipeline
+    const encoded = await transformLimiter.run(async () => {
+      let pipeline = sharp(raw.bytes, { failOn: "none" }).rotate();
+      if (width)
+        pipeline = pipeline.resize({
+          width,
+          withoutEnlargement: true,
+          fit: "inside",
+        });
+      // Low encoder effort keeps first-read latency low on large noisy pages;
+      // the size difference against slow presets is small for reader widths.
+      return format === "avif"
+        ? pipeline
             .avif({ quality: 50, effort: 1 })
             .toBuffer({ resolveWithObject: true })
-        : await pipeline
+        : pipeline
             .webp({ quality: 78, effort: 2 })
             .toBuffer({ resolveWithObject: true });
+    });
     const bytes = new Uint8Array(encoded.data);
     if (!bytes.byteLength) return { fallback: raw };
     return {
@@ -1096,6 +1131,7 @@ async function transformImage(key, value, width, format) {
       },
     };
   } catch {
+    // Queue saturation or an encoder failure falls back to raw bytes.
     return { fallback: raw };
   }
 }
@@ -1226,6 +1262,36 @@ async function fetchMangaImagePrefix(value) {
 }
 
 /** Read and cache page dimensions without downloading the whole image. */
+export const IMAGE_META_BATCH_LIMIT = 16;
+
+/** Read metadata for several pages in parallel with a small server-side pool. */
+export async function cachedMangaImageMetaBatch(values, concurrency = 4) {
+  const results = new Array(values.length);
+  let next = 0;
+  const worker = async () => {
+    while (true) {
+      const index = next++;
+      if (index >= values.length) return;
+      const value = values[index];
+      try {
+        const meta = await cachedMangaImageMeta(value);
+        results[index] = { url: value, ...meta };
+      } catch (e) {
+        results[index] = {
+          url: value,
+          error: e instanceof Error ? e.message : "Image dimensions unavailable.",
+        };
+      }
+    }
+  };
+  const workers = Math.min(
+    Math.max(1, Math.floor(concurrency) || 1),
+    values.length,
+  );
+  await Promise.all(Array.from({ length: workers }, worker));
+  return results;
+}
+
 export async function cachedMangaImageMeta(value) {
   const key = mangaImageUrl(value);
   const hit = imageMetaCache.get(key);
@@ -1267,6 +1333,24 @@ function mangaCacheKey(source, action, p) {
   return JSON.stringify([source, action, entries]);
 }
 
+function enrichPageDimensions(value) {
+  if (!value || !Array.isArray(value.pages)) return value;
+  let changed = false;
+  const pages = value.pages.map((page) => {
+    if (!page || page.width || page.height || typeof page.url !== "string")
+      return page;
+    try {
+      const meta = imageMetaCache.get(mangaImageUrl(page.url));
+      if (meta && meta.expires > Date.now() && meta.width > 0 && meta.height > 0) {
+        changed = true;
+        return { ...page, width: meta.width, height: meta.height };
+      }
+    } catch {}
+    return page;
+  });
+  return changed ? { ...value, pages } : value;
+}
+
 /** Single-flight chapter metadata cache with a short per-action TTL. */
 export async function cachedMangaResource(source, action, p = {}) {
   const ttl = MANGA_CACHE_TTL[action];
@@ -1278,14 +1362,15 @@ export async function cachedMangaResource(source, action, p = {}) {
     if (hit.expires > now) {
       mangaCache.delete(key);
       mangaCache.set(key, hit);
-      return hit.value;
+      return action === "pages" ? enrichPageDimensions(hit.value) : hit.value;
     }
     mangaCache.delete(key);
   }
   const pending = mangaInFlight.get(key);
   if (pending) return pending;
   const task = (async () => {
-    const value = await mangaResource(source, action, p);
+    let value = await mangaResource(source, action, p);
+    if (action === "pages") value = enrichPageDimensions(value);
     if (value && typeof value === "object") {
       mangaCache.delete(key);
       mangaCache.set(key, { value, expires: Date.now() + ttl });

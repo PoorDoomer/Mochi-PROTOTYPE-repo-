@@ -52,7 +52,8 @@
     "source:health": "node scripts/check-source-health.mjs",
     "test:library": "node --test tests/library-delete.test.mjs tests/history-visits.test.mjs tests/rating-personal.test.mjs",
     "browser:library": "node tests/library-browser-check.mjs",
-    "probe:streaming": "node scripts/probe-streaming-live.mjs"
+    "probe:streaming": "node scripts/probe-streaming-live.mjs",
+    "probe:reader:live": "node scripts/probe-reader-live.mjs"
   },
   "dependencies": {
     "@citation-js/core": "^0.9.0",

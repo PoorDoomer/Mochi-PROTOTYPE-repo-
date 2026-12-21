@@ -27,7 +27,7 @@ import {
   mangaPath,
   chapterPath,
   pageProxy,
-  mangaImageMeta,
+  mangaImageMetaBatch,
   chapterKey,
   cachedJson,
   downloadChapter,
@@ -465,45 +465,56 @@ export function MangaReader({
     const queue: number[] = [];
     const failed = new Set<number>();
     const capacity = adaptive.saveData ? 6 : 16;
-    const concurrency = adaptive.constrained || adaptive.saveData ? 2 : 3;
+    const batchSize = adaptive.saveData ? 2 : adaptive.constrained ? 3 : 4;
     let active = 0;
+    let running = false;
     let stopped = false;
     const pump = () => {
-      while (
-        !stopped &&
-        !controller.signal.aborted &&
-        active < concurrency &&
-        queue.length
-      ) {
-        const index = queue.shift()!;
-        active++;
-        void (async () => {
-          const p = pages[index];
-          try {
-            if (!p?.url) throw new Error("missing page");
-            const meta = await mangaImageMeta(p.url, controller.signal);
-            if (stopped || controller.signal.aborted) return;
-            rememberImageDimensions(p.url, meta.width, meta.height);
-            ratioCache.current.set(index, meta.width / meta.height);
-            setRatioVersion((version) => version + 1);
-          } catch {
-            if (!stopped && !controller.signal.aborted) {
+      if (stopped || controller.signal.aborted || running || !queue.length)
+        return;
+      const batch = queue.splice(0, batchSize);
+      const urls = batch.map((index) => pages[index]?.url || "");
+      active = batch.length;
+      running = true;
+      void (async () => {
+        try {
+          const results = await mangaImageMetaBatch(urls, controller.signal);
+          if (stopped || controller.signal.aborted) return;
+          let updated = false;
+          results.forEach((meta, offset) => {
+            const index = batch[offset];
+            const p = pages[index];
+            if (!p?.url) return;
+            if (
+              Number.isFinite(meta.width) &&
+              Number.isFinite(meta.height) &&
+              meta.width! > 0 &&
+              meta.height! > 0
+            ) {
+              rememberImageDimensions(p.url, meta.width!, meta.height!);
+              ratioCache.current.set(index, meta.width! / meta.height!);
+              updated = true;
+            } else {
               failed.add(index);
               metaRequested.current.delete(index);
             }
-          } finally {
-            active--;
-            if (
-              !stopped &&
-              !controller.signal.aborted &&
-              !queue.length &&
-              active === 0
-            )
-              queueMicrotask(collect);
+          });
+          if (updated) setRatioVersion((version) => version + 1);
+        } catch {
+          if (!stopped && !controller.signal.aborted)
+            for (const index of batch) {
+              failed.add(index);
+              metaRequested.current.delete(index);
+            }
+        } finally {
+          active = 0;
+          running = false;
+          if (!stopped && !controller.signal.aborted) {
+            if (!queue.length) queueMicrotask(collect);
             else pump();
           }
-        })();
-      }
+        }
+      })();
     };
     const collect = () => {
       if (stopped || controller.signal.aborted) return;

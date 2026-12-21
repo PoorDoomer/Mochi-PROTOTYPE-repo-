@@ -20,6 +20,7 @@ import { Loading } from "../components/Loading";
 import {
   mangaSources,
   mangaApi,
+  clearMangaSearchCache,
   mangaDetails,
   chapterList,
   mangaPath,
@@ -163,6 +164,7 @@ export function MangaBrowser({
           type="button"
           onClick={() => {
             clearAuto();
+            clearMangaSearchCache();
             void run();
           }}
         >

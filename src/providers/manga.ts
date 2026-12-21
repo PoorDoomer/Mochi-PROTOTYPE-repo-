@@ -124,6 +124,43 @@ export async function mangaImageMeta(
     throw new Error("The source did not return image dimensions.");
   return data;
 }
+export interface MangaImageMetaResult extends Partial<MangaImageMeta> {
+  url: string;
+  error?: string;
+}
+/** Batch dimension lookup; returned entries match the input URL order. */
+export async function mangaImageMetaBatch(
+  urls: string[],
+  signal?: AbortSignal,
+): Promise<MangaImageMetaResult[]> {
+  if (!urls.length) return [];
+  const params = new URLSearchParams();
+  for (const url of urls) params.append("url", url);
+  const data = await api<{ items?: MangaImageMetaResult[] }>(
+    "/image-meta?" + params,
+    { signal },
+  );
+  const items = Array.isArray(data?.items) ? data.items : [];
+  return urls.map((url, index) => {
+    const item = items[index] || {};
+    if (
+      Number.isFinite(item.width) &&
+      Number.isFinite(item.height) &&
+      item.width! > 0 &&
+      item.height! > 0
+    )
+      return {
+        url,
+        width: item.width,
+        height: item.height,
+        type: item.type,
+      };
+    return {
+      url,
+      error: item.error || "Image dimensions unavailable.",
+    };
+  });
+}
 const key = (source: string, id: string) => "manga:" + source + ":" + id;
 export async function cacheJson(id: string, data: unknown) {
   await saveFile(

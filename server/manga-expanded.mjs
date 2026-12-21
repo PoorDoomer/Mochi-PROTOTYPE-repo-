@@ -22,6 +22,10 @@ export const expandedSources = [
 ];
 const html = async (url) =>
   parseHTML(await remote(url, 15000, "text/html")).document;
+const htmlFollowingRedirects = async (url) =>
+  parseHTML(
+    await remote(url, 15000, "text/html", { followSameOrigin: true }),
+  ).document;
 const json = async (url) => JSON.parse(await remote(url, 15000));
 const text = (n) => n?.textContent.trim() || "";
 const attr = (n, key) => n?.getAttribute(key) || "";
@@ -206,7 +210,7 @@ export async function expandedManga(source, action, p = {}) {
           .map((m) =>
             media(
               source,
-              m.slug || m.url?.replace(/^\//, ""),
+              String(m.url || m.slug || "").replace(/^\/+/, "") || m.slug,
               m.name,
               m.cover,
               (m.authors || []).map((a) => a.name).join(", "),
@@ -221,18 +225,28 @@ export async function expandedManga(source, action, p = {}) {
     const id = check(
         p.id,
         action === "pages"
-          ? /^[a-z0-9][a-z0-9-]{0,199}\/[a-z0-9][a-z0-9-]{0,59}$/
-          : /^[a-z0-9][a-z0-9-]{0,199}$/,
+          ? /^[A-Za-z0-9][A-Za-z0-9-]{0,199}(?:\/[A-Za-z0-9][A-Za-z0-9-]{0,199}){1,3}$/
+          : /^(?:titles\/)?[A-Za-z0-9][A-Za-z0-9-]{0,199}(?:\/[A-Za-z0-9][A-Za-z0-9-]{0,199})?$/,
       ),
-      doc = await html(origin + "/" + id);
+      doc = await htmlFollowingRedirects(origin + "/" + id);
     const data = JSON.parse(text(doc.querySelector("script#__NEXT_DATA__")))
       .props?.pageProps;
     if (action === "pages")
       return {
-        pages: (data?.initialChapter?.images || []).map((url, index) => ({
-          url,
-          index,
-        })),
+        pages: (
+          data?.initialChapter?.pages ||
+          data?.initialChapter?.images ||
+          []
+        ).map((page, index) =>
+          typeof page === "string"
+            ? { url: page, index }
+            : {
+                url: page.url,
+                index,
+                ...(page.width ? { width: page.width } : {}),
+                ...(page.height ? { height: page.height } : {}),
+              },
+        ),
       };
     const m = data?.initialManga;
     if (!m) throw Error("This manga edition is unavailable.");
