@@ -100,8 +100,28 @@ try {
   );
   await mkdir("test-results", { recursive: true });
   await page.screenshot({ path: "test-results/android-native-reader.png" });
+  // Hardware Back follows in-app history instead of closing the activity.
+  await page.goto("https://localhost/");
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.getByRole("button", { name: "Sources & addons" }).click();
+  await page.waitForFunction(() => location.pathname === "/sources");
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.getByRole("button", { name: "My library" }).click();
+  await page.waitForFunction(() => location.pathname === "/library");
+  run("shell", "input", "keyevent", "KEYCODE_BACK");
+  await page.waitForFunction(() => location.pathname === "/sources");
+  assert.match(
+    run("shell", "dumpsys", "activity", "activities"),
+    /topResumedActivity=.*org\.mochi\.mobile\/\.MainActivity/,
+  );
+  run("shell", "input", "keyevent", "KEYCODE_BACK");
+  await page.waitForFunction(() => location.pathname === "/");
+  assert.match(
+    run("shell", "dumpsys", "activity", "activities"),
+    /topResumedActivity=.*org\.mochi\.mobile\/\.MainActivity/,
+  );
   console.log(
-    "PASS: Android WebView startup, IndexedDB text import/read, full-page routes, real MangaDex chapter images, page turns and reload/resume.",
+    "PASS: Android WebView startup, IndexedDB text import/read, full-page routes, real MangaDex chapter images, page turns, hardware Back history and reload/resume.",
   );
 } finally {
   await browser.close();
