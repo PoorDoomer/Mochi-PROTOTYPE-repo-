@@ -14,7 +14,11 @@ import { delivery } from "../core/originals";
 import { enqueueMany } from "../core/downloads";
 import { useViewState, withParams } from "../core/navigation";
 import { useApp } from "../core/Store";
-import { preloadMangaReader, titleIntentProps } from "../core/preload";
+import {
+  chapterIntentProps,
+  preloadMangaReader,
+  titleIntentProps,
+} from "../core/preload";
 import { Cover } from "../components/ui";
 import { Loading } from "../components/Loading";
 import {
@@ -481,8 +485,7 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
               {start && (
                 <button
                   className="button primary"
-                  onPointerEnter={() => void preloadMangaReader()}
-                  onFocus={() => void preloadMangaReader()}
+                  {...chapterIntentProps(source, start.id)}
                   onClick={() => openChapter(start)}
                 >
                   <BookOpen size={17} />
@@ -590,8 +593,7 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
           <button
             key={c.id}
             className="chapter-row"
-            onPointerEnter={() => void preloadMangaReader()}
-            onFocus={() => void preloadMangaReader()}
+            {...chapterIntentProps(source, c.id)}
             onClick={() => openChapter(c)}
           >
             <BookOpen size={19} />

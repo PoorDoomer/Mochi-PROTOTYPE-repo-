@@ -20,7 +20,7 @@ import { Loading } from "../components/Loading";
 import { getFiles } from "../core/storage";
 import { createComicAnchor, fingerprintUrl, saveAnchor } from "../core/anchors";
 import {
-  mangaApi,
+  mangaPages,
   mangaDetails,
   chapterWindow,
   differentChapter,
@@ -51,6 +51,7 @@ import {
   pagedPrefetchTargets,
   readerAdaptiveProfile,
   readerConnection,
+  spreadAwareImageWidth,
   stripWindow,
   verticalPrefetchTargets,
 } from "../core/reader-performance";
@@ -249,6 +250,7 @@ export function MangaReader({
   const scrollDirection = useRef<1 | -1>(1);
   const lastScrollY = useRef(0);
   const prefetchedImages = useRef(new Set<string>());
+  const prefetchedChapters = useRef(new Set<string>());
   const adaptive = useMemo(
     () =>
       readerAdaptiveProfile(signals, {
@@ -258,15 +260,22 @@ export function MangaReader({
       }),
     [signals, prefs.mode, prefs.width, prefs.quality],
   );
+  const imageWidth = useMemo(
+    () =>
+      spreadAwareImageWidth(
+        adaptive.imageWidth,
+        prefs.mode === "paged" && !!prefs.spread && wide,
+      ),
+    [adaptive.imageWidth, prefs.mode, prefs.spread, wide],
+  );
   const urls = useMemo(() => {
     if (!pages.length) return [];
     if (source === "mochi") return pages.map((p) => pageProxy(p.url, source));
     if (blobUrls.length === pages.length) return blobUrls;
-    const width = adaptive.imageWidth;
     return pages.map((p) =>
-      pageProxy(p.url, source, width ? { width } : undefined),
+      pageProxy(p.url, source, imageWidth ? { width: imageWidth } : undefined),
     );
-  }, [pages, blobUrls, source, adaptive.imageWidth]);
+  }, [pages, blobUrls, source, imageWidth]);
   const measuredRatio = useCallback((index: number, ratio: number) => {
     ratioCache.current.set(index, ratio);
     const raw = pagesRef.current[index]?.url;
@@ -292,8 +301,18 @@ export function MangaReader({
     const update = () => setSignals(detectReaderSignals());
     const connection = readerConnection();
     connection?.addEventListener?.("change", update);
+    let frame = 0;
+    const resize = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        update();
+      });
+    };
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
+    window.addEventListener("resize", resize);
+    window.addEventListener("orientationchange", resize);
     let reduced: MediaQueryList | undefined;
     try {
       reduced = matchMedia("(prefers-reduced-data: reduce)");
@@ -303,6 +322,9 @@ export function MangaReader({
       connection?.removeEventListener?.("change", update);
       window.removeEventListener("online", update);
       window.removeEventListener("offline", update);
+      window.removeEventListener("resize", resize);
+      window.removeEventListener("orientationchange", resize);
+      if (frame) cancelAnimationFrame(frame);
       reduced?.removeEventListener?.("change", update);
     };
   }, []);
@@ -411,13 +433,10 @@ export function MangaReader({
           throw new Error(
             "This chapter isn’t downloaded on this device. Open a saved chapter from its chapter list.",
           );
-        const d = await mangaApi<{ pages: MangaPage[] }>(
+        const d = await mangaPages(
           source,
-          "pages",
-          {
-            id: chapter,
-            quality: prefs.quality === "original" ? "original" : "saver",
-          },
+          chapter,
+          prefs.quality === "original" ? "original" : "saver",
           c.signal,
         );
         if (!d.pages.length)
@@ -859,6 +878,57 @@ export function MangaReader({
       }
     return { current, nextChapter, previousChapter, editions };
   }, [chapter, chapters]);
+  // Binge-reading warmup: near a chapter edge, prefetch the adjacent chapter's
+  // manifest and first page so continuing feels immediate.
+  useEffect(() => {
+    if (
+      loading ||
+      !pages.length ||
+      !app.online ||
+      source === "mochi" ||
+      adaptive.prefetchDistance <= 0
+    )
+      return;
+    const adjacent =
+      page + step >= pages.length - 2
+        ? nextChapter
+        : page <= 1
+          ? previousChapter
+          : undefined;
+    if (!adjacent) return;
+    const key = [source, adjacent.id, prefs.quality, imageWidth].join(":");
+    if (prefetchedChapters.current.has(key)) return;
+    if (prefetchedChapters.current.size >= 24) prefetchedChapters.current.clear();
+    prefetchedChapters.current.add(key);
+    void mangaPages(source, adjacent.id, prefs.quality)
+      .then((d) => {
+        const first = d.pages[0]?.url;
+        if (first)
+          prefetchImage(
+            pageProxy(
+              first,
+              source,
+              imageWidth ? { width: imageWidth } : undefined,
+            ),
+          );
+      })
+      .catch(() => {
+        prefetchedChapters.current.delete(key);
+      });
+  }, [
+    loading,
+    pages.length,
+    app.online,
+    source,
+    page,
+    step,
+    nextChapter?.id,
+    previousChapter?.id,
+    prefs.quality,
+    imageWidth,
+    adaptive.prefetchDistance,
+    prefetchImage,
+  ]);
   useEffect(() => {
     let active = true;
     if (source === "mochi") {

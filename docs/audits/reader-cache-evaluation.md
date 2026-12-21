@@ -35,13 +35,16 @@ not added in this pass:
 Realistic mobile benchmark (240 pages, 1-3 MB pages, 4x CPU / 4 MB/s throttle;
 `docs/audits/reader-benchmark-realistic-before.json` vs `reader-benchmark.json`):
 
-- Vertical cold: first page 2739 ms -> 1145 ms, jump 5857 ms -> 925 ms,
-  image bytes 41.3 MB -> 8.1 MB, scroll frame rate 18.5 -> 58.6 fps,
+- Vertical cold: first page 2739 ms -> 1594 ms, jump 5857 ms -> 1610 ms,
+  image bytes 41.3 MB -> 7.8 MB, scroll frame rate 18.5 -> 48.6 fps,
   scroll CLS 0.08 -> 0.02.
-- Paged cold: turn P50 502 ms -> 103 ms, P95 1365 ms -> 147 ms,
-  image bytes 27.1 MB -> 4.9 MB, long frames 33 -> 0.
-- Warm vertical: jump 722 ms -> 138 ms, warm image transfer bytes -> 0.
-- Warm paged: turn P50 193 ms -> 58 ms, warm image transfer bytes 0-1 MB.
+- Paged cold: turn P50 502 ms -> 143 ms, P95 1365 ms -> 247 ms,
+  image bytes 27.1 MB -> 4.0 MB, long frames 33 -> 5.
+- Warm vertical: jump 722 ms -> 147 ms, warm image transfer bytes
+  7.2 MB -> 0-1.2 MB (a deferred fingerprint proxy scan can add one raw fetch).
+- Warm paged: turn P50 193 ms -> 63 ms, warm image transfer bytes 0-1 MB.
+- Benchmark timings vary with host load; the structural gains (virtualization,
+  byte reduction, cached revisits) remain stable across runs.
 
 Revisit disk persistence if telemetry shows a high rate of repeat chapter opens
 after local server restarts; the existing variant size/key accounting can be reused

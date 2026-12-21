@@ -1,5 +1,8 @@
 import type { Media } from "./types";
-import { prefetchMangaTitleData } from "../providers/manga";
+import {
+  prefetchMangaChapter,
+  prefetchMangaTitleData,
+} from "../providers/manga";
 
 // Reader screens are lazy routes; loading their chunk on intent (hover, touch
 // or keyboard focus) makes opening a title feel instant without paying for the
@@ -76,6 +79,40 @@ type TitleIntentProps = IntentProps & {
   onPointerLeave?: () => void;
   onPointerCancel?: () => void;
 };
+
+/** Warm the reader chunk and page manifest when a chapter row is hovered. */
+export function chapterIntentProps(
+  source: string,
+  chapter: string,
+): TitleIntentProps {
+  if (!source || !chapter) return {};
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cancel = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  };
+  const warm = () => {
+    cancel();
+    void preloadMangaReader().catch(() => {});
+    void prefetchMangaChapter(source, chapter);
+  };
+  const schedule = () => {
+    if (timer !== undefined) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      warm();
+    }, 80);
+  };
+  return {
+    onPointerEnter: schedule,
+    onPointerLeave: cancel,
+    onPointerCancel: cancel,
+    onFocus: warm,
+    onPointerDown: warm,
+  };
+}
 
 /** Hover/focus intent for a card: debounce sweeps and cancel on leave. */
 export function titleIntentProps(media?: Media | null): TitleIntentProps {

@@ -52,19 +52,14 @@ export function mangaApi<T>(
       signal?.throwIfAborted();
       return { pages: deliveryPages(params.id) } as T;
     });
-  let addon;
-  try {
-    addon = JSON.parse(
-      localStorage.getItem("mochi.workspace") || "{}",
-    ).mangaAddons?.find((a: any) => a.id === source && a.enabled);
-  } catch {}
+  const endpoint = mangaAddonEndpoint(source);
   const path =
-    (addon ? "/manga/custom?" : "/manga?") +
+    (endpoint ? "/manga/custom?" : "/manga?") +
     new URLSearchParams({
       source,
       action,
       ...params,
-      ...(addon ? { endpoint: addon.endpoint } : {}),
+      ...(endpoint ? { endpoint } : {}),
     });
   if (action === "search")
     return mangaSearchCache.load(
@@ -73,6 +68,132 @@ export function mangaApi<T>(
       signal,
     ) as Promise<T>;
   return api<T>(path, { signal });
+}
+const pagesCache = createBoundedCache<{ pages: MangaPage[] }>({
+  ttlMs: 2 * 60 * 1000,
+  limit: 32,
+});
+let workspaceSnapshot: string | undefined;
+let addonEndpoints = new Map<string, string>();
+function mangaAddonEndpoint(source?: string): string | undefined {
+  if (!source) return undefined;
+  try {
+    const raw = localStorage.getItem("mochi.workspace") || "{}";
+    if (raw !== workspaceSnapshot) {
+      workspaceSnapshot = raw;
+      addonEndpoints = new Map();
+      const addons = JSON.parse(raw)?.mangaAddons;
+      if (Array.isArray(addons))
+        for (const addon of addons)
+          if (
+            addon?.enabled &&
+            typeof addon.id === "string" &&
+            typeof addon.endpoint === "string"
+          )
+            addonEndpoints.set(addon.id, addon.endpoint);
+    }
+    return addonEndpoints.get(source);
+  } catch {
+    return undefined;
+  }
+}
+export function clearMangaPagesCache() {
+  pagesCache.clear();
+  workspaceSnapshot = undefined;
+  addonEndpoints = new Map();
+}
+export function readerImageQuality(): "saver" | "original" {
+  try {
+    return JSON.parse(localStorage.getItem("mochi.manga.reader") || "{}")
+      .quality === "original"
+      ? "original"
+      : "saver";
+  } catch {
+    return "saver";
+  }
+}
+/**
+ * Cached page manifest lookup. Hovering a chapter row or nearing the end of a
+ * chapter warms this cache so opening the chapter skips the metadata round trip.
+ */
+function pagesCacheKey(
+  source: string,
+  chapter: string,
+  quality: "saver" | "original",
+) {
+  return (
+    JSON.stringify([source, chapter, quality]) +
+    "|" +
+    (mangaAddonEndpoint(source) || "")
+  );
+}
+function loadMangaPages(
+  source: string,
+  chapter: string,
+  quality: "saver" | "original",
+  signal?: AbortSignal,
+) {
+  const key = pagesCacheKey(source, chapter, quality);
+  return pagesCache
+    .load(
+      key,
+      async (loaderSignal) => {
+        const d = await mangaApi<{ pages: MangaPage[] }>(
+          source,
+          "pages",
+          { id: chapter, quality },
+          loaderSignal,
+        );
+        if (!d.pages?.length)
+          throw new Error(
+            "This edition has no readable pages. Choose another chapter or source.",
+          );
+        return d;
+      },
+      signal,
+    )
+    .then((value) => ({ key, value }));
+}
+/**
+ * Reader-facing manifest lookup. The cached entry is consumed on success so
+ * hover/edge prefetches get one instant open without masking later retries or
+ * stale-chapter recovery.
+ */
+export function mangaPages(
+  source: string,
+  chapter: string,
+  quality: "saver" | "original" = "saver",
+  signal?: AbortSignal,
+): Promise<{ pages: MangaPage[] }> {
+  if (source === "mochi")
+    return Promise.resolve().then(() => {
+      signal?.throwIfAborted();
+      return { pages: deliveryPages(chapter) };
+    });
+  const normalized = quality === "original" ? "original" : "saver";
+  return loadMangaPages(source, chapter, normalized, signal).then(
+    ({ key, value }) => {
+      pagesCache.delete(key);
+      return value;
+    },
+  );
+}
+export function prefetchMangaChapter(source: string, chapter: string) {
+  if (
+    !source ||
+    source === "mochi" ||
+    !chapter ||
+    typeof navigator === "undefined" ||
+    !navigator.onLine
+  )
+    return Promise.resolve();
+  return loadMangaPages(
+    source,
+    chapter,
+    readerImageQuality(),
+  )
+    .then(() => {})
+    .catch(() => {});
 }
 export const mangaPath = (source: string, id: string) =>
   "/manga/title/" + source + "/" + encodeURIComponent(id);
@@ -94,12 +215,8 @@ export const pageProxy = (
   if (options?.width && Number.isFinite(options.width) && options.width > 0)
     params.set("w", String(Math.round(options.width)));
   if (options?.format) params.set("format", options.format);
-  try {
-    const a = JSON.parse(
-      localStorage.getItem("mochi.workspace") || "{}",
-    ).mangaAddons?.find((a: any) => a.id === source && a.enabled);
-    if (a) params.set("endpoint", a.endpoint);
-  } catch {}
+  const endpoint = mangaAddonEndpoint(source);
+  if (endpoint) params.set("endpoint", endpoint);
   return apiOrigin() + "/api/manga/image?" + params;
 };
 export interface MangaImageMeta {

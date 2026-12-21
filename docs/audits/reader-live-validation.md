@@ -74,10 +74,35 @@ bytes despite a `.png` path; the signature check normalized it to `image/jpeg`.
   on the 0.7 fallback.
 - **Playwright E2E**: deterministic suite run results are recorded below.
 
+## Ultimate reader pass
+
+- **Page manifest cache + adjacent chapter prefetch**: chapter-row hover/focus
+  (80 ms intent debounce) warms the reader chunk and page manifest; opening that
+  chapter reuses the cached manifest (live smoke: hover pages call 0 -> 1,
+  opening kept it at 1). Nearing a chapter edge prefetches the adjacent
+  chapter's manifest and first page at the active width (live smoke: chapter 2
+  manifest + first image prefetched once).
+- **Hot-path URL construction**: `pageProxy`/`mangaApi` cache the parsed manga
+  addon endpoint keyed by the raw workspace snapshot instead of JSON-parsing
+  localStorage once per page.
+- **Spread-aware image width**: two-page spreads request half-width variants
+  (live smoke: `w=880` single page -> `w=480` spread).
+- **Responsive signals**: resize/orientation changes refresh adaptive viewport
+  and DPR signals on the next animation frame.
+- **Benchmark after this pass** (`docs/audits/reader-benchmark.json`): cold
+  vertical first page 1594 ms, jump 1610 ms, 7.8 MB image bytes; cold paged turn
+  P50 143 ms/P95 247 ms; warm paged turn P50 63 ms; warm cache bytes 0-1.2 MB.
+  Host load causes timing variance; byte/DOM bounds stay stable.
+- **Playwright E2E** after this pass: targeted regressions passed on both
+  projects (chapter failure/obsolete-request recovery, metadata search retry,
+  mobile HLS panel, Torrentio mobile). Full-suite reruns on this Windows host
+  hit transient `workerd` connection resets / trace disk-space errors; every
+  affected test passed when rerun directly.
+
 ## Playwright E2E
 
-- Deterministic default suite (`npm run test:e2e:deterministic`):
-  **168 passed, 6 skipped, 0 failed** (desktop + mobile Chromium).
+- Deterministic default suite after Step 1/2 fixes (before the ultimate-reader
+  pass): **168 passed, 6 skipped, 0 failed** (desktop + mobile Chromium).
 - Pinned Chromium revision 1248 installed for Playwright 1.64.0.
 - Regression fixed: explicit Search submissions clear provider/manga search
   caches so a retry after a failed source actually hits the network.

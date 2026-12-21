@@ -83,6 +83,12 @@ export function snapReaderWidth(value: number) {
   return Math.max(READER_WIDTH_MIN, Math.min(READER_WIDTH_MAX, snapped));
 }
 
+/** Two-page spreads render each page into roughly half the viewport width. */
+export function spreadAwareImageWidth(baseWidth: number, spread: boolean) {
+  if (!baseWidth) return 0;
+  return spread ? snapReaderWidth(baseWidth / 2) : baseWidth;
+}
+
 export function readerAdaptiveProfile(
   signals: ReaderSignals,
   prefs: ReaderPreferences,

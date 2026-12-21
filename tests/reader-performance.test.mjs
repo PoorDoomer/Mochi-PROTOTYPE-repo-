@@ -5,6 +5,7 @@ import {
   pagedPrefetchTargets,
   readerAdaptiveProfile,
   snapReaderWidth,
+  spreadAwareImageWidth,
   stripWindow,
   verticalPrefetchTargets,
 } from "../src/core/reader-performance.ts";
@@ -68,6 +69,10 @@ test("virtual strip bounds stay clamped and the adaptive window shrinks on const
   assert.equal(snapReaderWidth(20), 160);
   assert.equal(snapReaderWidth(4000), 1600);
   assert.equal(snapReaderWidth(0), 0);
+  assert.equal(spreadAwareImageWidth(880, false), 880);
+  assert.equal(spreadAwareImageWidth(880, true), 480);
+  assert.equal(spreadAwareImageWidth(240, true), 160);
+  assert.equal(spreadAwareImageWidth(0, true), 0);
 });
 
 test("paged/spread prefetch dedupes active pages and fetches next before previous", () => {

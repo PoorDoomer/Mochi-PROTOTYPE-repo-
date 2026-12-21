@@ -136,6 +136,9 @@ export function createBoundedCache<T>({
     load,
     get,
     set,
+    delete(key: string) {
+      entries.delete(key);
+    },
     clear() {
       entries.clear();
       for (const shared of inflight.values()) shared.controller.abort();
