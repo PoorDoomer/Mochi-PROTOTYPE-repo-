@@ -14,6 +14,8 @@ export interface Media {
   alternateTitles?: string[];
   creator: string;
   cover: string;
+  coverWidth?: number;
+  coverHeight?: number;
   year: number;
   score?: string;
   description: string;

@@ -8,9 +8,18 @@ import {
   readLimited,
 } from "./security.mjs";
 import { publicCatalog, bookFile } from "./catalogs.mjs";
+import { createSingleFlightCache } from "./cache.mjs";
 import { integrationApi, opdsAuthorization } from "./integrations.mjs";
 import { portableSnapshot } from "../shared/portable.ts";
 import { validateSnapshot } from "../shared/workspace.ts";
+const catalogCache = createSingleFlightCache({
+  ttlMs: 2 * 60 * 1000,
+  limit: 128,
+});
+const bookSearchCache = createSingleFlightCache({
+  ttlMs: 2 * 60 * 1000,
+  limit: 128,
+});
 export async function enhancedApi(request, env, user) {
   const u = new URL(request.url),
     path = u.pathname;
@@ -147,14 +156,16 @@ export async function enhancedApi(request, env, user) {
       },
     });
   }
-  if (path === "/api/catalogs" && request.method === "GET")
+  if (path === "/api/catalogs" && request.method === "GET") {
+    const source = u.searchParams.get("source");
+    const q = clean(u.searchParams.get("q"), 150);
     return json({
-      items: await publicCatalog(
-        u.searchParams.get("source"),
-        clean(u.searchParams.get("q"), 150),
-        u.origin,
+      items: await catalogCache.get(
+        JSON.stringify([source, q, u.origin]),
+        () => publicCatalog(source, q, u.origin),
       ),
     });
+  }
   if (path === "/api/books/file" && request.method === "GET")
     return bookFile(u.searchParams.get("source"), u.searchParams.get("id"));
   if (path === "/api/papers/fulltext" && request.method === "GET") {
@@ -187,86 +198,91 @@ export async function enhancedApi(request, env, user) {
   }
   if (path === "/api/books/public" && request.method === "GET") {
     const q = clean(u.searchParams.get("q"), 150);
-    let results = [];
-    try {
-      const d = JSON.parse(
-        await remote(
-          "https://gutendex.com/books/?search=" + encodeURIComponent(q),
-          6000,
-        ),
-      );
-      results = (d.results || [])
-        .filter((m) => m.copyright === false)
-        .slice(0, 24)
-        .map((m) => ({
-          id: m.id,
+    const items = await bookSearchCache.get(
+      JSON.stringify([q, u.origin]),
+      async () => {
+        let results = [];
+        try {
+          const d = JSON.parse(
+            await remote(
+              "https://gutendex.com/books/?search=" + encodeURIComponent(q),
+              6000,
+            ),
+          );
+          results = (d.results || [])
+            .filter((m) => m.copyright === false)
+            .slice(0, 24)
+            .map((m) => ({
+              id: m.id,
+              title: m.title,
+              creator: m.authors.map((a) => a.name).join(", "),
+              cover: m.formats["image/jpeg"] || "",
+              tags: m.subjects.slice(0, 8),
+            }));
+        } catch {
+          const { document } = parseHTML(
+            await remote(
+              "https://www.gutenberg.org/ebooks/search.opds/?query=" +
+                encodeURIComponent(q),
+              12000,
+            ),
+          );
+          results = [...document.querySelectorAll("entry")]
+            .slice(0, 24)
+            .flatMap((e) => {
+              const id = e
+                .querySelector("id")
+                ?.textContent?.match(/ebooks\/(\d+)/)?.[1];
+              return id
+                ? [
+                    {
+                      id,
+                      title:
+                        e.querySelector("title")?.textContent || "Untitled",
+                      creator:
+                        e.querySelector("author name")?.textContent ||
+                        "Project Gutenberg",
+                      cover:
+                        "https://www.gutenberg.org/cache/epub/" +
+                        id +
+                        "/pg" +
+                        id +
+                        ".cover.medium.jpg",
+                      tags: ["Public domain in the USA"],
+                    },
+                  ]
+                : [];
+            });
+        }
+        return results.map((m) => ({
+          id: "gutenberg:" + m.id,
           title: m.title,
-          creator: m.authors.map((a) => a.name).join(", "),
-          cover: m.formats["image/jpeg"] || "",
-          tags: m.subjects.slice(0, 8),
+          kind: "book",
+          creator: m.creator,
+          cover: m.cover,
+          year: 0,
+          description:
+            "Project Gutenberg text edition. Public-domain status can differ by country.",
+          tags: m.tags,
+          source: "Project Gutenberg",
+          total: 100,
+          unit: "%",
+          textUrl:
+            u.origin +
+            "/api/opds/file?url=" +
+            encodeURIComponent(
+              "https://www.gutenberg.org/cache/epub/" +
+                m.id +
+                "/pg" +
+                m.id +
+                ".txt",
+            ),
+          fileType: "txt",
+          url: "https://www.gutenberg.org/ebooks/" + m.id,
         }));
-    } catch {
-      const { document } = parseHTML(
-        await remote(
-          "https://www.gutenberg.org/ebooks/search.opds/?query=" +
-            encodeURIComponent(q),
-          12000,
-        ),
-      );
-      results = [...document.querySelectorAll("entry")]
-        .slice(0, 24)
-        .flatMap((e) => {
-          const id = e
-            .querySelector("id")
-            ?.textContent?.match(/ebooks\/(\d+)/)?.[1];
-          return id
-            ? [
-                {
-                  id,
-                  title: e.querySelector("title")?.textContent || "Untitled",
-                  creator:
-                    e.querySelector("author name")?.textContent ||
-                    "Project Gutenberg",
-                  cover:
-                    "https://www.gutenberg.org/cache/epub/" +
-                    id +
-                    "/pg" +
-                    id +
-                    ".cover.medium.jpg",
-                  tags: ["Public domain in the USA"],
-                },
-              ]
-            : [];
-        });
-    }
-    return json({
-      items: results.map((m) => ({
-        id: "gutenberg:" + m.id,
-        title: m.title,
-        kind: "book",
-        creator: m.creator,
-        cover: m.cover,
-        year: 0,
-        description:
-          "Project Gutenberg text edition. Public-domain status can differ by country.",
-        tags: m.tags,
-        source: "Project Gutenberg",
-        total: 100,
-        unit: "%",
-        textUrl:
-          u.origin +
-          "/api/opds/file?url=" +
-          encodeURIComponent(
-            "https://www.gutenberg.org/cache/epub/" +
-              m.id +
-              "/pg" +
-              m.id +
-              ".txt",
-          ),
-        fileType: "txt",
-        url: "https://www.gutenberg.org/ebooks/" + m.id,
-      })),
-    });
+      },
+    );
+    return json({ items });
   }
   if (path === "/api/papers/zotero" && request.method === "GET") {
     const library = u.searchParams.get("library");

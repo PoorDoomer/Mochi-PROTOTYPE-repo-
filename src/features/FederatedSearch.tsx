@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useViewState, withParams } from "../core/navigation";
 import { useApp } from "../core/Store";
-import { api, addonCatalog, searchProvider } from "../providers";
+import { cachedSearchApi, addonCatalog, searchProvider } from "../providers";
 import { mangaApi, mangaSources } from "../providers/manga";
 import { discussionWork } from "../../shared/media-identity";
 import { FormatStamp, kindLabels, Cover, MediaCard } from "../components/ui";
@@ -139,9 +139,9 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
           name: "Gutenberg",
           run: async () =>
             (
-              await api<{ items: Media[] }>(
+              await cachedSearchApi<{ items: Media[] }>(
                 "/books/public?q=" + encodeURIComponent(q),
-                { signal },
+                signal,
               )
             ).items,
         });
@@ -207,9 +207,9 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
             name: source,
             run: async () =>
               (
-                await api<{ items: Media[] }>(
+                await cachedSearchApi<{ items: Media[] }>(
                   "/catalogs?" + new URLSearchParams({ source, q }),
-                  { signal },
+                  signal,
                 )
               ).items,
           });
@@ -627,13 +627,14 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
             </button>
           </div>
           <div className="media-grid home-grid">
-            {starter.map((m) => (
+            {starter.map((m, index) => (
               <MediaCard
                 key={m.id}
                 media={m}
                 entry={entries.get(m.id)}
                 onOpen={app.setSelected}
                 onAdd={app.add}
+                priority={index < 4}
               />
             ))}
           </div>

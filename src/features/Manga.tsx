@@ -14,7 +14,7 @@ import { delivery } from "../core/originals";
 import { enqueueMany } from "../core/downloads";
 import { useViewState, withParams } from "../core/navigation";
 import { useApp } from "../core/Store";
-import { preloadMangaReader } from "../core/preload";
+import { preloadMangaReader, titleIntentProps } from "../core/preload";
 import { Cover } from "../components/ui";
 import { Loading } from "../components/Loading";
 import {
@@ -246,17 +246,18 @@ export function MangaBrowser({
         data-view={layout}
         aria-label="Manga results"
       >
-        {items.map((m) => (
+        {items.map((m, index) => (
           <button
             className="manga-result"
             key={m.sourceId}
             data-title-id={m.id}
             aria-label={"View chapters of " + m.title + " from " + m.source}
+            {...titleIntentProps(m)}
             onClick={() =>
               app.navigate(mangaPath(source, m.sourceId!), { focusTitle: m.id })
             }
           >
-            <Cover media={m} />
+            <Cover media={m} priority={index < 4} />
             <span>
               <strong>{m.title}</strong>
               <small>

@@ -27,6 +27,7 @@ import {
   mangaPath,
   chapterPath,
   pageProxy,
+  mangaImageMeta,
   chapterKey,
   cachedJson,
   downloadChapter,
@@ -39,6 +40,20 @@ import {
 import type { Media } from "../core/types";
 import { ZoomSurface } from "../components/ZoomSurface";
 import { useReadingSession } from "../core/reading";
+import {
+  cachedImageRatio,
+  flushImageRatios,
+  rememberImageDimensions,
+  rememberImageRatio,
+} from "../core/image-ratios";
+import {
+  detectReaderSignals,
+  pagedPrefetchTargets,
+  readerAdaptiveProfile,
+  readerConnection,
+  stripWindow,
+  verticalPrefetchTargets,
+} from "../core/reader-performance";
 type ReaderPrefs = {
   autoLayout?: boolean;
   spread?: boolean;
@@ -86,12 +101,14 @@ const PageImage = memo(function PageImage({
   url,
   index,
   active,
+  priority,
   aspect,
   onRatio,
 }: {
   url: string;
   index: number;
   active: boolean;
+  priority?: boolean;
   aspect?: number;
   onRatio?: (index: number, ratio: number) => void;
 }) {
@@ -100,6 +117,9 @@ const PageImage = memo(function PageImage({
   const [state, setState] = useState<"loading" | "ready" | "error">("loading"),
     [attempt, setAttempt] = useState(0),
     [ratio, setRatio] = useState(aspect || 0.7);
+  useEffect(() => {
+    if (aspect && state === "loading") setRatio(aspect);
+  }, [aspect, state]);
   return (
     <figure
       className="manga-page"
@@ -118,7 +138,7 @@ const PageImage = memo(function PageImage({
             }
             alt={"Manga page " + (index + 1)}
             decoding="async"
-            fetchPriority="high"
+            fetchPriority={priority ? "high" : "low"}
             onLoad={(e) => {
               const image = e.currentTarget;
               const measured =
@@ -183,7 +203,6 @@ const PageSpacer = memo(function PageSpacer({
     />
   );
 });
-const STRIP_WINDOW = 4;
 
 export function MangaReader({
   source,
@@ -202,16 +221,20 @@ export function MangaReader({
     [media, setMedia] = useState<Media>(),
     [chapters, setChapters] = useState<Chapter[]>([]),
     [pages, setPages] = useState<MangaPage[]>([]),
-    [urls, setUrls] = useState<string[]>([]),
+    [blobUrls, setBlobUrls] = useState<string[]>([]),
     [position, setPage] = useState(() => readPosition(source, chapter)),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
     [retry, setRetry] = useState(0),
     [saved, setSaved] = useState(false),
     [downloaded, setDownloaded] = useState(0),
-    [downloading, setDownloading] = useState(false);
+    [downloading, setDownloading] = useState(false),
+    [, setRatioVersion] = useState(0),
+    [signals, setSignals] = useState(detectReaderSignals);
   const automaticLayout = useRef(prefs.autoLayout);
   automaticLayout.current = prefs.autoLayout;
+  const pagesRef = useRef<MangaPage[]>([]);
+  pagesRef.current = pages;
   const [nextSaved, setNextSaved] = useState(false);
   const [zoom, setZoom] = useState(1),
     [wide, setWide] = useState(() => matchMedia("(min-width:700px)").matches);
@@ -221,21 +244,69 @@ export function MangaReader({
   const lastVisible = useRef(0);
   if (pages.length) lastVisible.current = page + step;
   const ratioCache = useRef(new Map<number, number>());
+  const metaRequested = useRef(new Set<number>());
+  const metaCollect = useRef<(() => void) | null>(null);
+  const scrollDirection = useRef<1 | -1>(1);
+  const lastScrollY = useRef(0);
+  const prefetchedImages = useRef(new Set<string>());
+  const adaptive = useMemo(
+    () =>
+      readerAdaptiveProfile(signals, {
+        mode: prefs.mode,
+        width: prefs.width,
+        quality: prefs.quality,
+      }),
+    [signals, prefs.mode, prefs.width, prefs.quality],
+  );
+  const urls = useMemo(() => {
+    if (!pages.length) return [];
+    if (source === "mochi") return pages.map((p) => pageProxy(p.url, source));
+    if (blobUrls.length === pages.length) return blobUrls;
+    const width = adaptive.imageWidth;
+    return pages.map((p) =>
+      pageProxy(p.url, source, width ? { width } : undefined),
+    );
+  }, [pages, blobUrls, source, adaptive.imageWidth]);
   const measuredRatio = useCallback((index: number, ratio: number) => {
     ratioCache.current.set(index, ratio);
+    const raw = pagesRef.current[index]?.url;
+    if (raw && !raw.startsWith("blob:")) rememberImageRatio(raw, ratio);
   }, []);
   const ratioFor = (index: number) => {
     const measured = ratioCache.current.get(index);
     if (measured) return measured;
     const p = pages[index];
-    return p?.width && p?.height ? p.width / p.height : undefined;
+    if (p?.width && p?.height) return p.width / p.height;
+    if (p?.url && !p.url.startsWith("blob:"))
+      return cachedImageRatio(p.url)?.ratio;
+    return undefined;
   };
   const virtualStrip = prefs.mode !== "paged" && urls.length > 0;
-  const stripStart = virtualStrip ? Math.max(0, page - STRIP_WINDOW) : 0;
-  const stripEnd = virtualStrip
-    ? Math.min(urls.length - 1, page + STRIP_WINDOW)
-    : urls.length - 1;
+  const strip = virtualStrip
+    ? stripWindow(page, urls.length, adaptive.windowRadius)
+    : { start: 0, end: Math.max(0, urls.length - 1) };
+  const stripStart = strip.start;
+  const stripEnd = virtualStrip ? strip.end : urls.length - 1;
   useReadingSession(!loading && pages.length ? media : undefined);
+  useEffect(() => {
+    const update = () => setSignals(detectReaderSignals());
+    const connection = readerConnection();
+    connection?.addEventListener?.("change", update);
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    let reduced: MediaQueryList | undefined;
+    try {
+      reduced = matchMedia("(prefers-reduced-data: reduce)");
+      reduced.addEventListener?.("change", update);
+    } catch {}
+    return () => {
+      connection?.removeEventListener?.("change", update);
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+      reduced?.removeEventListener?.("change", update);
+    };
+  }, []);
+  useEffect(() => () => flushImageRatios(), []);
   useEffect(() => {
     const m = matchMedia("(min-width:700px)"),
       f = () => setWide(m.matches);
@@ -293,8 +364,9 @@ export function MangaReader({
     setLoading(true);
     setError("");
     setPages([]);
-    setUrls([]);
+    setBlobUrls([]);
     ratioCache.current.clear();
+    metaRequested.current.clear();
     resume.current = false;
     jumpTarget.current = null;
     async function load() {
@@ -327,7 +399,7 @@ export function MangaReader({
               return;
             }
             setPages(offline.pages);
-            setUrls(created);
+            setBlobUrls(created);
             setSaved(true);
             setPage(
               Math.min(readPosition(source, chapter), created.length - 1),
@@ -354,7 +426,7 @@ export function MangaReader({
           );
         if (c.signal.aborted) return;
         setPages(d.pages);
-        setUrls(d.pages.map((p) => pageProxy(p.url, source)));
+        setBlobUrls([]);
         setSaved(source === "mochi");
         setPage(Math.min(readPosition(source, chapter), d.pages.length - 1));
       } catch (e) {
@@ -374,6 +446,119 @@ export function MangaReader({
     if (loading || !pages.length) return;
     savePosition(source, chapter, page);
   }, [page, source, chapter, pages.length, loading]);
+  // Ask the server for cached image dimensions only for nearby pages whose
+  // ratio we have never measured. The worker queue lives for the chapter and
+  // is topped up as the reader moves, so fast page turns do not abort metadata
+  // that is already ahead of the current page.
+  useEffect(() => {
+    if (
+      loading ||
+      !pages.length ||
+      source === "mochi" ||
+      blobUrls.length ||
+      !navigator.onLine
+    ) {
+      metaCollect.current = null;
+      return;
+    }
+    const controller = new AbortController();
+    const queue: number[] = [];
+    const failed = new Set<number>();
+    const capacity = adaptive.saveData ? 6 : 16;
+    const concurrency = adaptive.constrained || adaptive.saveData ? 2 : 3;
+    let active = 0;
+    let stopped = false;
+    const pump = () => {
+      while (
+        !stopped &&
+        !controller.signal.aborted &&
+        active < concurrency &&
+        queue.length
+      ) {
+        const index = queue.shift()!;
+        active++;
+        void (async () => {
+          const p = pages[index];
+          try {
+            if (!p?.url) throw new Error("missing page");
+            const meta = await mangaImageMeta(p.url, controller.signal);
+            if (stopped || controller.signal.aborted) return;
+            rememberImageDimensions(p.url, meta.width, meta.height);
+            ratioCache.current.set(index, meta.width / meta.height);
+            setRatioVersion((version) => version + 1);
+          } catch {
+            if (!stopped && !controller.signal.aborted) {
+              failed.add(index);
+              metaRequested.current.delete(index);
+            }
+          } finally {
+            active--;
+            if (
+              !stopped &&
+              !controller.signal.aborted &&
+              !queue.length &&
+              active === 0
+            )
+              queueMicrotask(collect);
+            else pump();
+          }
+        })();
+      }
+    };
+    const collect = () => {
+      if (stopped || controller.signal.aborted) return;
+      const current = pageRef.current;
+      const radius = Math.max(adaptive.activeRadius, 2);
+      const priority: number[] = [];
+      const add = (index: number) => {
+        if (index >= 0 && index < pages.length && !priority.includes(index))
+          priority.push(index);
+      };
+      for (let offset = 0; offset <= radius; offset++) {
+        add(current - offset);
+        if (offset) add(current + offset);
+      }
+      const ahead = adaptive.windowRadius + 6;
+      for (
+        let i = current + radius + 1;
+        i <= Math.min(pages.length - 1, current + ahead);
+        i++
+      )
+        add(i);
+      for (const index of priority) {
+        if (queue.length + active >= capacity) break;
+        if (failed.has(index)) continue;
+        const p = pages[index];
+        if (!p?.url || (p.width && p.height)) continue;
+        if (cachedImageRatio(p.url) || metaRequested.current.has(index))
+          continue;
+        metaRequested.current.add(index);
+        queue.push(index);
+      }
+      pump();
+    };
+    metaCollect.current = collect;
+    collect();
+    return () => {
+      stopped = true;
+      controller.abort();
+      if (metaCollect.current === collect) metaCollect.current = null;
+      metaRequested.current.clear();
+      queue.length = 0;
+    };
+  }, [
+    loading,
+    pages,
+    source,
+    blobUrls.length,
+    adaptive.activeRadius,
+    adaptive.windowRadius,
+    adaptive.constrained,
+    adaptive.saveData,
+  ]);
+  useEffect(() => {
+    metaCollect.current?.();
+  }, [page]);
   const openedChapter = useRef("");
   // Record once after a playable chapter loads, including a direct link.
   useEffect(() => {
@@ -407,7 +592,13 @@ export function MangaReader({
   // so a re-collected edition can find the page again by content. The scan is
   // deferred to idle time and cancelled when the reader moves on, so it never
   // competes with image decoding or hashes pages the reader only scrolled past.
-  const pageUrl = urls[page];
+  // Fingerprints must hash the original bytes, independent of the reader's
+  // adaptive width/format, so anchors stay stable across devices and settings.
+  const pageRaw = pages[page]?.url;
+  const pageUrl =
+    source === "mochi" || !pageRaw || pageRaw.startsWith("blob:")
+      ? urls[page]
+      : pageProxy(pageRaw, source);
   useEffect(() => {
     if (!media || !pageUrl) return;
     let cancelled = false;
@@ -503,6 +694,11 @@ export function MangaReader({
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
+        const y = window.scrollY;
+        if (Math.abs(y - lastScrollY.current) > 2) {
+          scrollDirection.current = y > lastScrollY.current ? 1 : -1;
+          lastScrollY.current = y;
+        }
         if (!resume.current) return;
         const element = document
           .elementFromPoint(innerWidth / 2, innerHeight * 0.2)
@@ -593,14 +789,49 @@ export function MangaReader({
       });
     }
   }, [prefs.mode, loading, urls.length]);
-  // Prefetch only the next page. The vertical window keeps at most seven images mounted.
+  const prefetchImage = useCallback((url?: string) => {
+    if (!url || url.startsWith("blob:")) return;
+    const cache = prefetchedImages.current;
+    if (cache.has(url)) return;
+    if (cache.size >= 48) cache.clear();
+    cache.add(url);
+    const image = new Image();
+    image.fetchPriority = "low";
+    image.src = url;
+    if (typeof image.decode === "function")
+      void image.decode().catch(() => {});
+  }, []);
+  // Prefetch next/previous spreads when paged, or the pages just past the
+  // mounted window in the current scroll direction for vertical/webtoon.
   useEffect(() => {
-    if (prefs.mode === "paged" && urls[page + step]) {
-      const im = new Image();
-      im.fetchPriority = "low";
-      im.src = urls[page + step];
-    }
-  }, [page, step, urls, prefs.mode]);
+    if (loading || !urls.length || adaptive.prefetchDistance <= 0) return;
+    const targets =
+      prefs.mode === "paged"
+        ? pagedPrefetchTargets(
+            page,
+            step,
+            urls.length,
+            adaptive.prefetchDistance,
+          )
+        : verticalPrefetchTargets(
+            stripStart,
+            stripEnd,
+            urls.length,
+            scrollDirection.current,
+            adaptive.prefetchDistance,
+          );
+    for (const index of targets) prefetchImage(urls[index]);
+  }, [
+    page,
+    step,
+    urls,
+    prefs.mode,
+    loading,
+    adaptive.prefetchDistance,
+    stripStart,
+    stripEnd,
+    prefetchImage,
+  ]);
   const { current, nextChapter, previousChapter, editions } = useMemo(() => {
     const index = chapters.findIndex((c) => c.id === chapter);
     const current = chapters[index];
@@ -1111,6 +1342,9 @@ export function MangaReader({
                   url={urls[page]}
                   index={page}
                   active
+                  priority
+                  aspect={ratioFor(page)}
+                  onRatio={measuredRatio}
                 />
                 {prefs.spread && wide && urls[page + 1] && (
                   <PageImage
@@ -1118,6 +1352,8 @@ export function MangaReader({
                     url={urls[page + 1]}
                     index={page + 1}
                     active
+                    aspect={ratioFor(page + 1)}
+                    onRatio={measuredRatio}
                   />
                 )}
               </div>
@@ -1138,9 +1374,8 @@ export function MangaReader({
                   key={chapter + ":" + i + ":" + u}
                   url={u}
                   index={i}
-                  active={
-                    Math.abs(page - i) <= (prefs.mode === "webtoon" ? 1 : 3)
-                  }
+                  active={Math.abs(page - i) <= adaptive.activeRadius}
+                  priority={i === page}
                   aspect={ratioFor(i)}
                   onRatio={measuredRatio}
                 />

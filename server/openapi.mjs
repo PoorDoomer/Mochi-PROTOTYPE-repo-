@@ -270,12 +270,56 @@ export const openapi = {
             required: true,
             schema: { type: "string", format: "uri" },
           },
+          {
+            name: "w",
+            in: "query",
+            schema: { type: "integer", minimum: 160, maximum: 1600 },
+          },
+          {
+            name: "format",
+            in: "query",
+            schema: { enum: ["auto", "webp", "avif"] },
+          },
         ],
         responses: {
           200: {
-            description: "Page image (maximum 12 MB)",
+            description:
+              "Page image (maximum 12 MB), optionally transcoded to WebP/AVIF",
             content: {
               "image/jpeg": { schema: { type: "string", format: "binary" } },
+              "image/webp": { schema: { type: "string", format: "binary" } },
+              "image/avif": { schema: { type: "string", format: "binary" } },
+            },
+          },
+          400: response("Unavailable page or rejected source host"),
+        },
+      },
+    },
+    "/api/image-meta": {
+      get: {
+        summary: "Read and cache pixel dimensions for an installed source image",
+        parameters: [
+          {
+            name: "url",
+            in: "query",
+            required: true,
+            schema: { type: "string", format: "uri" },
+          },
+        ],
+        responses: {
+          200: {
+            description: "Image dimensions",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    width: { type: "integer" },
+                    height: { type: "integer" },
+                    type: { type: "string" },
+                  },
+                },
+              },
             },
           },
           400: response("Unavailable page or rejected source host"),

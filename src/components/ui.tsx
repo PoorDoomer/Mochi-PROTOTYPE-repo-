@@ -17,7 +17,7 @@ import { useFocusScope } from "../core/focus";
 import type { Media, Entry, Rating } from "../core/types";
 import { RatingStars } from "./EntryActions";
 import { useApp } from "../core/Store";
-import { preloadIntent } from "../core/preload";
+import { preloadIntent, titleIntentProps } from "../core/preload";
 import { Mascot } from "./Mascot";
 export function Modal({
   title,
@@ -63,14 +63,26 @@ export function Modal({
     </div>
   );
 }
-export function Cover({ media }: { media: Media }) {
-  return <CoverArt key={media.id + "@" + media.cover} media={media} />;
+export function Cover({
+  media,
+  priority = false,
+}: {
+  media: Media;
+  priority?: boolean;
+}) {
+  return (
+    <CoverArt key={media.id + "@" + media.cover} media={media} priority={priority} />
+  );
 }
 
-function CoverArt({ media }: { media: Media }) {
+function CoverArt({ media, priority }: { media: Media; priority: boolean }) {
   const [attempt, setAttempt] = useState(0);
   const [urls] = useState(() => coverCandidates(media.cover, apiOrigin));
   const src = urls[attempt];
+  const width =
+    media.coverWidth && media.coverWidth > 0 ? media.coverWidth : 300;
+  const height =
+    media.coverHeight && media.coverHeight > 0 ? media.coverHeight : 450;
   return (
     <div className={"cover fallback " + media.kind}>
       {src ? (
@@ -80,7 +92,10 @@ function CoverArt({ media }: { media: Media }) {
           referrerPolicy="no-referrer"
           src={src}
           alt={media.title + " cover"}
-          loading="lazy"
+          width={width}
+          height={height}
+          loading={priority ? "eager" : "lazy"}
+          fetchPriority={priority ? "high" : "low"}
           decoding="async"
           onLoad={(e) => {
             e.currentTarget.dataset.ready = "true";
@@ -128,6 +143,7 @@ export function MediaCard({
   onOpen,
   onAdd,
   onRate,
+  priority = false,
 }: {
   media: Media;
   entry?: Entry;
@@ -135,6 +151,7 @@ export function MediaCard({
   onAdd?: (m: Media) => void;
   /** Personal 1-5 stars; `media.score` stays the catalogue score on the cover. */
   onRate?: (rating: Rating | null) => void;
+  priority?: boolean;
 }) {
   const app = useApp();
   const action = actionLabel(media, entry);
@@ -142,6 +159,7 @@ export function MediaCard({
     entry && media.total > 0
       ? Math.max(0, Math.min(100, (entry.progress / media.total) * 100))
       : 0;
+  const intent = titleIntentProps(media);
   return (
     <article className="media-card">
       <button
@@ -149,8 +167,9 @@ export function MediaCard({
         data-title-id={media.id}
         onClick={() => onOpen(media)}
         aria-label={"Open " + media.title}
+        {...intent}
       >
-        <Cover media={media} />
+        <Cover media={media} priority={priority} />
         {media.score && (
           <span className="score">
             <Star size={11} fill="currentColor" />
@@ -169,6 +188,7 @@ export function MediaCard({
           className="text-button card-title"
           title={media.title}
           onClick={() => onOpen(media)}
+          {...intent}
         >
           {media.title}
         </button>

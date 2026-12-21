@@ -13,6 +13,7 @@ import { openDatabase } from "./sqlite.mjs";
 import { createAuth } from "./auth.mjs";
 import worker from "../index.mjs";
 import { json } from "../security.mjs";
+import { staticHeaders } from "../static.mjs";
 import { createMonitoring, monitoringEnabled } from "../monitoring.mjs";
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const brotli = promisify(brotliCompress),
@@ -60,9 +61,9 @@ function addStaticEncoding(file, entry, encoding, buffer) {
 const mime = {
   ".webp": "image/webp",
   ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript",
-  ".mjs": "text/javascript",
-  ".css": "text/css",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml",
   ".jpg": "image/jpeg",
   ".png": "image/png",
@@ -290,26 +291,9 @@ export async function startLocal({
               }
               body = encoded;
             }
-            const hashedAsset =
-              /^\/assets\/.*-[a-z\d_-]{8,}\.[a-z\d]+$/i.test(name);
-            const cacheControl =
-              type.startsWith("text/html") ||
-              name === "/sw.js" ||
-              name.endsWith(".zip")
-                ? "no-cache"
-                : hashedAsset
-                  ? "public, max-age=31536000, immutable"
-                  : "public, max-age=86400";
             response = new Response(body, {
               headers: {
-                "Content-Type": type,
-                "Cache-Control": cacheControl,
-                "Content-Length": String(body.byteLength),
-                "X-Content-Type-Options": "nosniff",
-                "X-Frame-Options": "SAMEORIGIN",
-                "Referrer-Policy": "strict-origin-when-cross-origin",
-                "Content-Security-Policy":
-                  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' blob: https:; media-src 'self' blob: https:; frame-src 'self' blob: https:; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
+                ...staticHeaders(name, type, { length: body.byteLength }),
                 ...(compressible ? { Vary: "Accept-Encoding" } : {}),
                 ...(encoding ? { "Content-Encoding": encoding } : {}),
               },

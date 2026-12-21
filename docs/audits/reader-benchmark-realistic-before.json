@@ -1,0 +1,634 @@
+{
+  "profile": "realistic",
+  "conditions": "Realistic 240-page chapter; 1-3 MB generated JPEG pages with varying aspect ratios; no source width/height metadata; mobile 390x844 @2x; 4x CPU slowdown; 4 MB/s, 50 ms latency network; metadata, raw image proxy streaming and browser HTTP cache run end to end against a local server with stubbed upstream fetches; service workers blocked.",
+  "pages": 240,
+  "turns": 12,
+  "samples": 2,
+  "environment": {
+    "node": "v26.12.1",
+    "platform": "win32",
+    "chromium": "159.0.8154.6"
+  },
+  "imageFixtures": [
+    {
+      "index": 0,
+      "width": 1000,
+      "height": 1600,
+      "type": "image/jpeg",
+      "bytes": 1322113
+    },
+    {
+      "index": 1,
+      "width": 1400,
+      "height": 2000,
+      "type": "image/jpeg",
+      "bytes": 2174040
+    },
+    {
+      "index": 2,
+      "width": 1600,
+      "height": 2100,
+      "type": "image/jpeg",
+      "bytes": 2400217
+    }
+  ],
+  "upstreamFetches": 59,
+  "upstreamImageFetches": 56,
+  "upstreamMetadataFetches": 3,
+  "vertical": [
+    {
+      "sample": 0,
+      "cold": {
+        "firstPageMs": 2738.6,
+        "firstDecodeMs": 26,
+        "cls": 0.0178,
+        "lcpMs": 2644,
+        "lcpElement": "img[alt=\"Manga page 1\"]",
+        "longTaskCount": 4,
+        "longTaskMs": 519,
+        "mountedPages": 5,
+        "loadedImages": 5,
+        "spacers": 235,
+        "scrollHeight": 137907,
+        "imageRequestsInitial": 5,
+        "imageTransferBytesInitial": 7219683,
+        "imageEncodedBytesInitial": 8540596,
+        "scroll": {
+          "scrollMs": 2916.9,
+          "scrollY": 5809,
+          "mountedPages": 9,
+          "loadedImages": 13,
+          "spacers": 231,
+          "readerObservers": 8,
+          "scrollHeight": 137951,
+          "cls": 0.08151775393807245,
+          "lcpMs": 4520,
+          "lcpElement": "img[alt=\"Manga page 5\"]",
+          "longTaskCount": 12,
+          "longTaskMs": 1349,
+          "imageRequests": 12,
+          "imageTransferBytes": 14439366,
+          "imageEncodedBytes": 19255232
+        },
+        "frames": {
+          "frames": 67,
+          "durationMs": 3614.6,
+          "fps": 18.54,
+          "p95FrameMs": 166.7,
+          "maxFrameMs": 183.3,
+          "longFrames": 17
+        },
+        "jump": {
+          "jumpMs": 5856.7,
+          "decodeMs": 88.6,
+          "title": "Your mangaChapter 1 · 201 / 240",
+          "mountedPages": 9,
+          "loadedImages": 9,
+          "spacers": 231,
+          "readerObservers": 10
+        },
+        "finalCls": 0.2679,
+        "finalLcpMs": 7532,
+        "finalLongTaskCount": 16,
+        "finalLongTaskMs": 1626,
+        "imageRequests": 30,
+        "imageTransferBytes": 41280890,
+        "imageEncodedBytes": 53311339
+      },
+      "warm": {
+        "firstPageMs": 2489.9,
+        "firstDecodeMs": 7.7,
+        "cls": 0.0178,
+        "lcpMs": 2448,
+        "lcpElement": "img[alt=\"Manga page 1\"]",
+        "longTaskCount": 2,
+        "longTaskMs": 227,
+        "mountedPages": 5,
+        "loadedImages": 5,
+        "spacers": 235,
+        "scrollHeight": 137907,
+        "imageRequestsInitial": 5,
+        "imageTransferBytesInitial": 7219683,
+        "imageEncodedBytesInitial": 8540596,
+        "scroll": null,
+        "frames": null,
+        "jump": {
+          "jumpMs": 721.7,
+          "decodeMs": 139.5,
+          "title": "Your mangaChapter 1 · 201 / 240",
+          "mountedPages": 9,
+          "loadedImages": 7,
+          "spacers": 231,
+          "readerObservers": 2
+        },
+        "finalCls": 0.0465,
+        "finalLcpMs": 3644,
+        "finalLongTaskCount": 4,
+        "finalLongTaskMs": 444,
+        "imageRequests": 13,
+        "imageTransferBytes": 7219683,
+        "imageEncodedBytes": 25133770
+      }
+    },
+    {
+      "sample": 1,
+      "cold": {
+        "firstPageMs": 2465.7,
+        "firstDecodeMs": 11.9,
+        "cls": 0.0178,
+        "lcpMs": 2424,
+        "lcpElement": "img[alt=\"Manga page 1\"]",
+        "longTaskCount": 3,
+        "longTaskMs": 333,
+        "mountedPages": 5,
+        "loadedImages": 5,
+        "spacers": 235,
+        "scrollHeight": 137907,
+        "imageRequestsInitial": 5,
+        "imageTransferBytesInitial": 7219683,
+        "imageEncodedBytesInitial": 8540596,
+        "scroll": {
+          "scrollMs": 5533.9,
+          "scrollY": 5787,
+          "mountedPages": 9,
+          "loadedImages": 7,
+          "spacers": 231,
+          "readerObservers": 8,
+          "scrollHeight": 137927,
+          "cls": 0.054277799759145644,
+          "lcpMs": 4328,
+          "lcpElement": "img[alt=\"Manga page 5\"]",
+          "longTaskCount": 10,
+          "longTaskMs": 1040,
+          "imageRequests": 16,
+          "imageTransferBytes": 24911493,
+          "imageEncodedBytes": 29725859
+        },
+        "frames": {
+          "frames": 67,
+          "durationMs": 5958.5,
+          "fps": 11.24,
+          "p95FrameMs": 233.3,
+          "maxFrameMs": 600,
+          "longFrames": 32
+        },
+        "jump": {
+          "jumpMs": 3636.3,
+          "decodeMs": 109.8,
+          "title": "Your mangaChapter 1 · 201 / 240",
+          "mountedPages": 9,
+          "loadedImages": 14,
+          "spacers": 231,
+          "readerObservers": 10
+        },
+        "finalCls": 0.083,
+        "finalLcpMs": 4328,
+        "finalLongTaskCount": 11,
+        "finalLongTaskMs": 1231,
+        "imageRequests": 26,
+        "imageTransferBytes": 39106550,
+        "imageEncodedBytes": 49815186
+      },
+      "warm": {
+        "firstPageMs": 1508.9,
+        "firstDecodeMs": 81.1,
+        "cls": 0.0178,
+        "lcpMs": 1400,
+        "lcpElement": "img[alt=\"Manga page 1\"]",
+        "longTaskCount": 5,
+        "longTaskMs": 638,
+        "mountedPages": 5,
+        "loadedImages": 4,
+        "spacers": 235,
+        "scrollHeight": 137862,
+        "imageRequestsInitial": 5,
+        "imageTransferBytesInitial": 0,
+        "imageEncodedBytesInitial": 8540596,
+        "scroll": null,
+        "frames": null,
+        "jump": {
+          "jumpMs": 312.2,
+          "decodeMs": 72.7,
+          "title": "Your mangaChapter 1 · 201 / 240",
+          "mountedPages": 9,
+          "loadedImages": 7,
+          "spacers": 231,
+          "readerObservers": 2
+        },
+        "finalCls": 0.0465,
+        "finalLcpMs": 2224,
+        "finalLongTaskCount": 6,
+        "finalLongTaskMs": 694,
+        "imageRequests": 13,
+        "imageTransferBytes": 0,
+        "imageEncodedBytes": 25133770
+      }
+    }
+  ],
+  "paged": [
+    {
+      "sample": 0,
+      "cold": {
+        "firstPageMs": 1737.4,
+        "firstDecodeMs": 26.1,
+        "cls": 0.022,
+        "lcpMs": 1720,
+        "lcpElement": "img[alt=\"Manga page 1\"]",
+        "longTaskCount": 2,
+        "longTaskMs": 292,
+        "mountedPages": 1,
+        "loadedImages": 1,
+        "turns": 12,
+        "turnP50Ms": 420.5,
+        "turnP95Ms": 1193.8,
+        "turnMaxMs": 1193.8,
+        "turnDecodeP50Ms": 110.5,
+        "frames": {
+          "frames": 280,
+          "durationMs": 6827.9,
+          "fps": 41.01,
+          "p95FrameMs": 66.7,
+          "maxFrameMs": 283.3,
+          "longFrames": 17
+        },
+        "mountedAfterTurns": 1,
+        "longTasksAfterTurns": 3,
+        "longTaskMsAfterTurns": 360,
+        "clsAfterTurns": 0.3394,
+        "lcpMsAfterTurns": 2292,
+        "imageRequests": 26,
+        "imageTransferBytes": 24911493,
+        "imageEncodedBytes": 49815186
+      },
+      "warm": {
+        "firstPageMs": 708,
+        "firstDecodeMs": 1.9,
+        "cls": 0.022,
+        "lcpMs": 696,
+        "lcpElement": "img[alt=\"Manga page 1\"]",
+        "longTaskCount": 2,
+        "longTaskMs": 213,
+        "mountedPages": 1,
+        "loadedImages": 1,
+        "turns": 12,
+        "turnP50Ms": 79,
+        "turnP95Ms": 108.1,
+        "turnMaxMs": 108.1,
+        "turnDecodeP50Ms": 37.4,
+        "frames": {
+          "frames": 63,
+          "durationMs": 1241.1,
+          "fps": 50.76,
+          "p95FrameMs": 49.9,
+          "maxFrameMs": 50.1,
+          "longFrames": 1
+        },
+        "mountedAfterTurns": 1,
+        "longTasksAfterTurns": 2,
+        "longTaskMsAfterTurns": 213,
+        "clsAfterTurns": 0.3394,
+        "lcpMsAfterTurns": 1436,
+        "imageRequests": 27,
+        "imageTransferBytes": 0,
+        "imageEncodedBytes": 51989226
+      }
+    },
+    {
+      "sample": 1,
+      "cold": {
+        "firstPageMs": 2144.4,
+        "firstDecodeMs": 56.4,
+        "cls": 0.022,
+        "lcpMs": 2116,
+        "lcpElement": "img[alt=\"Manga page 1\"]",
+        "longTaskCount": 2,
+        "longTaskMs": 544,
+        "mountedPages": 1,
+        "loadedImages": 1,
+        "turns": 12,
+        "turnP50Ms": 501.6,
+        "turnP95Ms": 1364.7,
+        "turnMaxMs": 1364.7,
+        "turnDecodeP50Ms": 96.7,
+        "frames": {
+          "frames": 136,
+          "durationMs": 6821.2,
+          "fps": 19.94,
+          "p95FrameMs": 200,
+          "maxFrameMs": 549.9,
+          "longFrames": 33
+        },
+        "mountedAfterTurns": 1,
+        "longTasksAfterTurns": 2,
+        "longTaskMsAfterTurns": 544,
+        "clsAfterTurns": 0.3394,
+        "lcpMsAfterTurns": 2648,
+        "imageRequests": 24,
+        "imageTransferBytes": 27085833,
+        "imageEncodedBytes": 43692639
+      },
+      "warm": {
+        "firstPageMs": 1727.8,
+        "firstDecodeMs": 3.2,
+        "cls": 0.022,
+        "lcpMs": 1652,
+        "lcpElement": "img[alt=\"Manga page 1\"]",
+        "longTaskCount": 4,
+        "longTaskMs": 731,
+        "mountedPages": 1,
+        "loadedImages": 1,
+        "turns": 12,
+        "turnP50Ms": 192.5,
+        "turnP95Ms": 309.2,
+        "turnMaxMs": 309.2,
+        "turnDecodeP50Ms": 67.3,
+        "frames": {
+          "frames": 56,
+          "durationMs": 2552.7,
+          "fps": 21.94,
+          "p95FrameMs": 166.6,
+          "maxFrameMs": 250,
+          "longFrames": 14
+        },
+        "mountedAfterTurns": 1,
+        "longTasksAfterTurns": 5,
+        "longTaskMsAfterTurns": 795,
+        "clsAfterTurns": 0.3378,
+        "lcpMsAfterTurns": 2324,
+        "imageRequests": 26,
+        "imageTransferBytes": 0,
+        "imageEncodedBytes": 47188792
+      }
+    }
+  ],
+  "summary": {
+    "vertical": {
+      "cold": {
+        "firstPageMs": {
+          "p50": 2738.6,
+          "p95": 2738.6
+        },
+        "firstDecodeMs": {
+          "p50": 26,
+          "p95": 26
+        },
+        "cls": {
+          "p50": 0.02,
+          "p95": 0.02
+        },
+        "lcpMs": {
+          "p50": 2644,
+          "p95": 2644
+        },
+        "mountedPages": {
+          "p50": 5,
+          "p95": 5
+        },
+        "loadedImages": {
+          "p50": 5,
+          "p95": 5
+        },
+        "spacers": {
+          "p50": 235,
+          "p95": 235
+        },
+        "longTaskCount": {
+          "p50": 4,
+          "p95": 4
+        },
+        "scroll.cls": {
+          "p50": 0.08,
+          "p95": 0.08
+        },
+        "frames.fps": {
+          "p50": 18.54,
+          "p95": 18.54
+        },
+        "frames.p95FrameMs": {
+          "p50": 233.3,
+          "p95": 233.3
+        },
+        "frames.longFrames": {
+          "p50": 32,
+          "p95": 32
+        },
+        "jump.jumpMs": {
+          "p50": 5856.7,
+          "p95": 5856.7
+        },
+        "jump.decodeMs": {
+          "p50": 109.8,
+          "p95": 109.8
+        },
+        "finalCls": {
+          "p50": 0.27,
+          "p95": 0.27
+        },
+        "imageRequests": {
+          "p50": 30,
+          "p95": 30
+        },
+        "imageTransferBytes": {
+          "p50": 41280890,
+          "p95": 41280890
+        }
+      },
+      "warm": {
+        "firstPageMs": {
+          "p50": 2489.9,
+          "p95": 2489.9
+        },
+        "firstDecodeMs": {
+          "p50": 81.1,
+          "p95": 81.1
+        },
+        "cls": {
+          "p50": 0.02,
+          "p95": 0.02
+        },
+        "lcpMs": {
+          "p50": 2448,
+          "p95": 2448
+        },
+        "mountedPages": {
+          "p50": 5,
+          "p95": 5
+        },
+        "loadedImages": {
+          "p50": 5,
+          "p95": 5
+        },
+        "spacers": {
+          "p50": 235,
+          "p95": 235
+        },
+        "longTaskCount": {
+          "p50": 5,
+          "p95": 5
+        },
+        "scroll.cls": {
+          "p50": null,
+          "p95": null
+        },
+        "frames.fps": {
+          "p50": null,
+          "p95": null
+        },
+        "frames.p95FrameMs": {
+          "p50": null,
+          "p95": null
+        },
+        "frames.longFrames": {
+          "p50": null,
+          "p95": null
+        },
+        "jump.jumpMs": {
+          "p50": 721.7,
+          "p95": 721.7
+        },
+        "jump.decodeMs": {
+          "p50": 139.5,
+          "p95": 139.5
+        },
+        "finalCls": {
+          "p50": 0.05,
+          "p95": 0.05
+        },
+        "imageRequests": {
+          "p50": 13,
+          "p95": 13
+        },
+        "imageTransferBytes": {
+          "p50": 7219683,
+          "p95": 7219683
+        }
+      }
+    },
+    "paged": {
+      "cold": {
+        "firstPageMs": {
+          "p50": 2144.4,
+          "p95": 2144.4
+        },
+        "firstDecodeMs": {
+          "p50": 56.4,
+          "p95": 56.4
+        },
+        "cls": {
+          "p50": 0.02,
+          "p95": 0.02
+        },
+        "lcpMs": {
+          "p50": 2116,
+          "p95": 2116
+        },
+        "turnP50Ms": {
+          "p50": 501.6,
+          "p95": 501.6
+        },
+        "turnP95Ms": {
+          "p50": 1364.7,
+          "p95": 1364.7
+        },
+        "turnDecodeP50Ms": {
+          "p50": 110.5,
+          "p95": 110.5
+        },
+        "frames.fps": {
+          "p50": 41.01,
+          "p95": 41.01
+        },
+        "frames.p95FrameMs": {
+          "p50": 200,
+          "p95": 200
+        },
+        "frames.longFrames": {
+          "p50": 33,
+          "p95": 33
+        },
+        "mountedPages": {
+          "p50": 1,
+          "p95": 1
+        },
+        "longTasksAfterTurns": {
+          "p50": 3,
+          "p95": 3
+        },
+        "clsAfterTurns": {
+          "p50": 0.34,
+          "p95": 0.34
+        },
+        "imageRequests": {
+          "p50": 26,
+          "p95": 26
+        },
+        "imageTransferBytes": {
+          "p50": 27085833,
+          "p95": 27085833
+        }
+      },
+      "warm": {
+        "firstPageMs": {
+          "p50": 1727.8,
+          "p95": 1727.8
+        },
+        "firstDecodeMs": {
+          "p50": 3.2,
+          "p95": 3.2
+        },
+        "cls": {
+          "p50": 0.02,
+          "p95": 0.02
+        },
+        "lcpMs": {
+          "p50": 1652,
+          "p95": 1652
+        },
+        "turnP50Ms": {
+          "p50": 192.5,
+          "p95": 192.5
+        },
+        "turnP95Ms": {
+          "p50": 309.2,
+          "p95": 309.2
+        },
+        "turnDecodeP50Ms": {
+          "p50": 67.3,
+          "p95": 67.3
+        },
+        "frames.fps": {
+          "p50": 50.76,
+          "p95": 50.76
+        },
+        "frames.p95FrameMs": {
+          "p50": 166.6,
+          "p95": 166.6
+        },
+        "frames.longFrames": {
+          "p50": 14,
+          "p95": 14
+        },
+        "mountedPages": {
+          "p50": 1,
+          "p95": 1
+        },
+        "longTasksAfterTurns": {
+          "p50": 5,
+          "p95": 5
+        },
+        "clsAfterTurns": {
+          "p50": 0.34,
+          "p95": 0.34
+        },
+        "imageRequests": {
+          "p50": 27,
+          "p95": 27
+        },
+        "imageTransferBytes": {
+          "p50": 0,
+          "p95": 0
+        }
+      }
+    }
+  }
+}

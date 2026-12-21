@@ -1,5 +1,6 @@
 import type { Media, Addon } from "../core/types";
 import { communityRequest, connectCommunity } from "../core/community";
+import { createBoundedCache } from "../core/cache";
 import { apiOrigin } from "../core/platform";
 import { catalogItems, streamTarget, TORRENTIO_ID } from "./stremio";
 import { torrentioBrowserStreams } from "./torrentioTransport";
@@ -396,42 +397,79 @@ export async function api<T>(
   }
   return data as T;
 }
+const providerSearchCache = createBoundedCache<{ items: Media[] }>({
+  ttlMs: 2 * 60 * 1000,
+  limit: 64,
+});
+const searchApiCache = createBoundedCache<unknown>({
+  ttlMs: 2 * 60 * 1000,
+  limit: 96,
+});
+const addonCatalogCache = createBoundedCache<Media[]>({
+  ttlMs: 2 * 60 * 1000,
+  limit: 64,
+});
+/** Shared TTL/dedupe wrapper for federated GET search endpoints. */
+export function cachedSearchApi<T>(path: string, signal?: AbortSignal) {
+  return searchApiCache.load(
+    path,
+    (loaderSignal) => api<T>(path, { signal: loaderSignal }),
+    signal,
+  ) as Promise<T>;
+}
+export function clearProviderSearchCaches() {
+  providerSearchCache.clear();
+  searchApiCache.clear();
+  addonCatalogCache.clear();
+}
 export const searchProvider = (
   kind: string,
   query: string,
   signal?: AbortSignal,
-) =>
-  api<{ items: Media[] }>(
+) => {
+  const path =
     "/search?kind=" +
-      encodeURIComponent(kind) +
-      "&q=" +
-      encodeURIComponent(query),
-    { signal },
+    encodeURIComponent(kind) +
+    "&q=" +
+    encodeURIComponent(query);
+  return providerSearchCache.load(
+    path,
+    (loaderSignal) =>
+      api<{ items: Media[] }>(path, { signal: loaderSignal }),
+    signal,
   );
+};
 export async function installAddon(endpoint: string): Promise<Addon> {
   return api<Addon>("/addons/manifest", {
     method: "POST",
     body: JSON.stringify({ endpoint }),
   });
 }
-export async function addonCatalog(
+export function addonCatalog(
   addon: Addon,
   cat: Addon["catalogs"][number],
   query = "",
   signal?: AbortSignal,
 ): Promise<Media[]> {
-  const data = await api<{ metas: unknown }>("/addons/resource", {
-    method: "POST",
+  const key = JSON.stringify([addon.endpoint, cat.type, cat.id, query]);
+  return addonCatalogCache.load(
+    key,
+    async (loaderSignal) => {
+      const data = await api<{ metas: unknown }>("/addons/resource", {
+        method: "POST",
+        signal: loaderSignal,
+        body: JSON.stringify({
+          endpoint: addon.endpoint,
+          resource: "catalog",
+          type: cat.type,
+          id: cat.id,
+          extra: query ? "search=" + encodeURIComponent(query) : "",
+        }),
+      });
+      return catalogItems(data.metas, addon, cat.type);
+    },
     signal,
-    body: JSON.stringify({
-      endpoint: addon.endpoint,
-      resource: "catalog",
-      type: cat.type,
-      id: cat.id,
-      extra: query ? "search=" + encodeURIComponent(query) : "",
-    }),
-  });
-  return catalogItems(data.metas, addon, cat.type);
+  );
 }
 /** 
  * The IMDb id a stream addon accepts for one MAL anime catalogue id.

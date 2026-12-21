@@ -8,15 +8,22 @@ import {
   SourceHttpError,
 } from "./security.mjs";
 import { pair, deviceRoute, deviceIdentity } from "./pairing.mjs";
-import { search, manifest, resource, animeMapping } from "./providers.mjs";
+import {
+  cachedSearch,
+  manifest,
+  resource,
+  animeMapping,
+} from "./providers.mjs";
 import { streamIdMapping } from "./stream-ids.mjs";
 import { openapi } from "./openapi.mjs";
 import { openCinemaManifest, openCinema } from "./open-cinema.mjs";
 import { assetBytes } from "./assets.mjs";
+import { staticHeaders } from "./static.mjs";
 import {
   mangaSources,
   cachedMangaResource,
   cachedMangaImage,
+  cachedMangaImageMeta,
 } from "./manga.mjs";
 import { customMangaApi, customMangaImage } from "./manga-addons.mjs";
 import { readDiscussion, postComment, changeComment } from "./discussions.mjs";
@@ -49,6 +56,7 @@ const publicRoutes = new Set([
   "/api/community/settings",
   "/api/manga",
   "/api/manga/image",
+  "/api/image-meta",
 ]);
 // A Capacitor origin identifies the transport, never a signed-in account.
 // Only guest resources belong here. Pairing has a separate bearer-token policy.
@@ -136,7 +144,13 @@ async function api(request, env) {
           u.searchParams.get("endpoint"),
           u.searchParams.get("url"),
         )
-      : cachedMangaImage(u.searchParams.get("url"));
+      : cachedMangaImage(u.searchParams.get("url"), {
+          width: u.searchParams.get("w") || "",
+          format: u.searchParams.get("format") || "",
+          accept: request.headers.get("accept") || "",
+        });
+  if (path === "/api/image-meta" && request.method === "GET")
+    return json(await cachedMangaImageMeta(u.searchParams.get("url")));
   if (request.method !== "GET") {
     const origin = request.headers.get("origin");
     if (
@@ -208,7 +222,7 @@ async function api(request, env) {
     });
   if (path === "/api/search") {
     return json({
-      items: await search(
+      items: await cachedSearch(
         u.searchParams.get("kind") || "anime",
         clean(u.searchParams.get("q"), 150),
       ),
@@ -600,27 +614,13 @@ async function handleRequest(request, env) {
       )
         asset = assets["/index.html"];
       if (!asset) return new Response("Not found", { status: 404 });
-      const bytes = assetBytes(
-        asset === assets["/index.html"] ? "/index.html" : u.pathname,
-        asset.body,
-      );
+      const assetPath =
+        asset === assets["/index.html"] ? "/index.html" : u.pathname;
+      const bytes = assetBytes(assetPath, asset.body);
       return new Response(bytes, {
-        headers: {
-          "Content-Type": asset.type,
-          "Cache-Control":
-            u.pathname === "/sw.js" ||
-            u.pathname.endsWith(".zip") ||
-            asset.type.startsWith("text/html")
-              ? "no-cache"
-              : /^\/assets\/.*-[a-z\d_-]{8,}\.(js|css)$/i.test(u.pathname)
-                ? "public, max-age=31536000, immutable"
-                : "public, max-age=86400",
-          "X-Content-Type-Options": "nosniff",
-          "X-Frame-Options": "SAMEORIGIN",
-          "Referrer-Policy": "strict-origin-when-cross-origin",
-            "Content-Security-Policy":
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' blob: https:; media-src 'self' blob: https:; frame-src 'self' blob: https:; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
-        },
+        headers: staticHeaders(assetPath, asset.type, {
+          length: bytes.byteLength,
+        }),
       });
     } catch (e) {
       const response = json(

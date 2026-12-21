@@ -1,5 +1,6 @@
 import { delivery, deliveryPages, deliveryChapters } from "../core/originals";
 import { api } from "./index";
+import { createBoundedCache } from "../core/cache";
 import { apiOrigin } from "../core/platform";
 import {
   getFile,
@@ -33,6 +34,13 @@ export interface MangaPage {
   width?: number;
   height?: number;
 }
+const mangaSearchCache = createBoundedCache<unknown>({
+  ttlMs: 2 * 60 * 1000,
+  limit: 64,
+});
+export function clearMangaSearchCache() {
+  mangaSearchCache.clear();
+}
 export function mangaApi<T>(
   source: string,
   action: string,
@@ -50,16 +58,21 @@ export function mangaApi<T>(
       localStorage.getItem("mochi.workspace") || "{}",
     ).mangaAddons?.find((a: any) => a.id === source && a.enabled);
   } catch {}
-  return api<T>(
+  const path =
     (addon ? "/manga/custom?" : "/manga?") +
-      new URLSearchParams({
-        source,
-        action,
-        ...params,
-        ...(addon ? { endpoint: addon.endpoint } : {}),
-      }),
-    { signal },
-  );
+    new URLSearchParams({
+      source,
+      action,
+      ...params,
+      ...(addon ? { endpoint: addon.endpoint } : {}),
+    });
+  if (action === "search")
+    return mangaSearchCache.load(
+      path,
+      (loaderSignal) => api<T>(path, { signal: loaderSignal }),
+      signal,
+    ) as Promise<T>;
+  return api<T>(path, { signal });
 }
 export const mangaPath = (source: string, id: string) =>
   "/manga/title/" + source + "/" + encodeURIComponent(id);
@@ -70,10 +83,17 @@ export const chapterPath = (source: string, id: string, chapter: string) =>
   encodeURIComponent(id) +
   "/" +
   encodeURIComponent(chapter);
-export const pageProxy = (url: string, source?: string) => {
+export const pageProxy = (
+  url: string,
+  source?: string,
+  options?: { width?: number; format?: "webp" | "avif" | "auto" },
+) => {
   if (source === "mochi" && /^\/assets\/delivery-[1-6]\.svg$/.test(url))
     return url;
   const params = new URLSearchParams({ url });
+  if (options?.width && Number.isFinite(options.width) && options.width > 0)
+    params.set("w", String(Math.round(options.width)));
+  if (options?.format) params.set("format", options.format);
   try {
     const a = JSON.parse(
       localStorage.getItem("mochi.workspace") || "{}",
@@ -82,6 +102,28 @@ export const pageProxy = (url: string, source?: string) => {
   } catch {}
   return apiOrigin() + "/api/manga/image?" + params;
 };
+export interface MangaImageMeta {
+  width: number;
+  height: number;
+  type?: string;
+}
+export async function mangaImageMeta(
+  url: string,
+  signal?: AbortSignal,
+): Promise<MangaImageMeta> {
+  const data = await api<MangaImageMeta>(
+    "/image-meta?url=" + encodeURIComponent(url),
+    { signal },
+  );
+  if (
+    !Number.isFinite(data?.width) ||
+    !Number.isFinite(data?.height) ||
+    data.width <= 0 ||
+    data.height <= 0
+  )
+    throw new Error("The source did not return image dimensions.");
+  return data;
+}
 const key = (source: string, id: string) => "manga:" + source + ":" + id;
 export async function cacheJson(id: string, data: unknown) {
   await saveFile(
@@ -98,6 +140,17 @@ export async function cachedJson<T>(id: string): Promise<T | undefined> {
     return;
   }
 }
+const detailsCache = createBoundedCache<Media>({
+  ttlMs: 2 * 60 * 1000,
+  limit: 64,
+});
+const chaptersCache = createBoundedCache<{
+  chapters: Chapter[];
+  next: number | null;
+}>({
+  ttlMs: 2 * 60 * 1000,
+  limit: 64,
+});
 export async function mangaDetails(
   source: string,
   id: string,
@@ -106,19 +159,25 @@ export async function mangaDetails(
   if (source === "mochi" && id === delivery.sourceId) return delivery;
   const k = key(source, id) + ":details";
   if (!navigator.onLine) {
-    const m = await cachedJson<Media>(k);
+    const m = (await cachedJson<Media>(k)) || detailsCache.get(k);
     if (m) return m;
     throw new Error("This title has not been saved on this device yet.");
   }
   try {
-    const { media } = await mangaApi<{ media: Media }>(
-      source,
-      "details",
-      { id },
+    return await detailsCache.load(
+      k,
+      async (loaderSignal) => {
+        const { media } = await mangaApi<{ media: Media }>(
+          source,
+          "details",
+          { id },
+          loaderSignal,
+        );
+        await cacheJson(k, media).catch(() => {});
+        return media;
+      },
       signal,
     );
-    await cacheJson(k, media).catch(() => {});
-    return media;
   } catch (e) {
     if (signal?.aborted) throw e;
     const m = await cachedJson<Media>(k);
@@ -140,27 +199,48 @@ export async function chapterList(
     };
   const k = key(source, id) + ":chapters:" + language + ":" + offset;
   if (!navigator.onLine) {
-    const c = await cachedJson<{ chapters: Chapter[]; next: number | null }>(k);
+    const c =
+      (await cachedJson<{ chapters: Chapter[]; next: number | null }>(k)) ||
+      chaptersCache.get(k);
     if (c) return c;
     throw new Error(
       "Open this chapter list once online to keep it available offline.",
     );
   }
   try {
-    const d = await mangaApi<{ chapters: Chapter[]; next: number | null }>(
-      source,
-      "chapters",
-      { id, language, offset: String(offset) },
+    return await chaptersCache.load(
+      k,
+      async (loaderSignal) => {
+        const d = await mangaApi<{
+          chapters: Chapter[];
+          next: number | null;
+        }>(source, "chapters", { id, language, offset: String(offset) }, loaderSignal);
+        await cacheJson(k, d).catch(() => {});
+        return d;
+      },
       signal,
     );
-    await cacheJson(k, d).catch(() => {});
-    return d;
   } catch (e) {
     if (signal?.aborted) throw e;
     const c = await cachedJson<{ chapters: Chapter[]; next: number | null }>(k);
     if (c) return c;
     throw e;
   }
+}
+/** Warm in-memory title metadata and first chapter page for hover intent. */
+export async function prefetchMangaTitleData(source: string, id: string) {
+  if (
+    !source ||
+    !id ||
+    source === "mochi" ||
+    typeof navigator === "undefined" ||
+    !navigator.onLine
+  )
+    return;
+  await Promise.allSettled([
+    mangaDetails(source, id),
+    chapterList(source, id, preferredLanguage(source, id), 0),
+  ]);
 }
 export const chapterKey = (source: string, chapter: string) =>
   key(source, chapter) + ":download";

@@ -1,4 +1,12 @@
 import { remote, safeUrl } from "./security.mjs";
+import { createSingleFlightCache } from "./cache.mjs";
+const searchCache = createSingleFlightCache({
+  ttlMs: 2 * 60 * 1000,
+  limit: 128,
+});
+export function cachedSearch(kind, q) {
+  return searchCache.get(JSON.stringify([kind, q]), () => search(kind, q));
+}
 export async function search(kind, q) {
   const encoded = encodeURIComponent(q);
   if (kind === "anime" || kind === "manga") {

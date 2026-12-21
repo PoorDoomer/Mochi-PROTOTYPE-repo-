@@ -505,6 +505,12 @@ export function mangaImageUrl(value) {
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 const IMAGE_CACHE_MAX_BYTES = 32 * 1024 * 1024;
 const IMAGE_CACHE_MAX_ENTRIES = 128;
+const IMAGE_META_CACHE_LIMIT = 1024;
+const IMAGE_META_TTL = 30 * 60 * 1000;
+const IMAGE_META_PREFIX_BYTES = 192 * 1024;
+const TRANSFORM_CACHE_MAX_BYTES = 24 * 1024 * 1024;
+const TRANSFORM_CACHE_MAX_ENTRIES = 96;
+const TRANSFORM_MAX_WIDTH = 1600;
 const MANGA_CACHE_LIMIT = 300;
 const MANGA_CACHE_TTL = {
   search: 2 * 60 * 1000,
@@ -515,8 +521,180 @@ const MANGA_CACHE_TTL = {
 const imageCache = new Map();
 let imageCacheBytes = 0;
 const imageInFlight = new Map();
+const imageMetaCache = new Map();
+const imageMetaInFlight = new Map();
+const transformCache = new Map();
+let transformCacheBytes = 0;
+const transformInFlight = new Map();
 const mangaCache = new Map();
 const mangaInFlight = new Map();
+
+const be16 = (bytes, offset) => (bytes[offset] << 8) | bytes[offset + 1];
+const le16 = (bytes, offset) => bytes[offset] | (bytes[offset + 1] << 8);
+const be32 = (bytes, offset) =>
+  ((bytes[offset] << 24) |
+    (bytes[offset + 1] << 16) |
+    (bytes[offset + 2] << 8) |
+    bytes[offset + 3]) >>>
+  0;
+const le24 = (bytes, offset) =>
+  bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16);
+const le32 = (bytes, offset) =>
+  (bytes[offset] |
+    (bytes[offset + 1] << 8) |
+    (bytes[offset + 2] << 16) |
+    (bytes[offset + 3] << 24)) >>>
+  0;
+
+function startsWithAscii(bytes, offset, text) {
+  if (bytes.length < offset + text.length) return false;
+  for (let i = 0; i < text.length; i++)
+    if (bytes[offset + i] !== text.charCodeAt(i)) return false;
+  return true;
+}
+
+/**
+ * Read pixel dimensions from the leading bytes of PNG, JPEG, WebP, GIF or
+ * AVIF data. Returns null when the buffer is too short or not understood.
+ */
+export function imageDimensions(bytes) {
+  if (!bytes || bytes.length < 4) return null;
+  if (
+    bytes.length >= 24 &&
+    bytes[0] === 137 &&
+    bytes[1] === 80 &&
+    bytes[2] === 78 &&
+    bytes[3] === 71 &&
+    startsWithAscii(bytes, 12, "IHDR")
+  ) {
+    const width = be32(bytes, 16),
+      height = be32(bytes, 20);
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+  if (bytes[0] === 255 && bytes[1] === 216) {
+    let offset = 2;
+    while (offset + 4 <= bytes.length) {
+      if (bytes[offset] !== 0xff) {
+        offset++;
+        continue;
+      }
+      while (offset < bytes.length && bytes[offset] === 0xff) offset++;
+      if (offset >= bytes.length) return null;
+      const marker = bytes[offset++];
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7))
+        continue;
+      if (marker === 0xd9 || marker === 0xda) return null;
+      if (offset + 2 > bytes.length) return null;
+      const length = be16(bytes, offset);
+      if (length < 2) return null;
+      const isSof =
+        (marker >= 0xc0 && marker <= 0xc3) ||
+        (marker >= 0xc5 && marker <= 0xc7) ||
+        (marker >= 0xc9 && marker <= 0xcb) ||
+        (marker >= 0xcd && marker <= 0xcf);
+      if (isSof) {
+        if (offset + 7 > bytes.length) return null;
+        const height = be16(bytes, offset + 3),
+          width = be16(bytes, offset + 5);
+        return width > 0 && height > 0 ? { width, height } : null;
+      }
+      offset += length;
+    }
+    return null;
+  }
+  if (
+    bytes.length >= 10 &&
+    (startsWithAscii(bytes, 0, "GIF87a") || startsWithAscii(bytes, 0, "GIF89a"))
+  ) {
+    const width = le16(bytes, 6),
+      height = le16(bytes, 8);
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+  if (
+    bytes.length >= 30 &&
+    startsWithAscii(bytes, 0, "RIFF") &&
+    startsWithAscii(bytes, 8, "WEBP")
+  ) {
+    if (startsWithAscii(bytes, 12, "VP8X")) {
+      const width = 1 + le24(bytes, 24),
+        height = 1 + le24(bytes, 27);
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+    if (
+      startsWithAscii(bytes, 12, "VP8 ") &&
+      bytes.length >= 30 &&
+      bytes[23] === 0x9d &&
+      bytes[24] === 0x01 &&
+      bytes[25] === 0x2a
+    ) {
+      const width = le16(bytes, 26) & 0x3fff,
+        height = le16(bytes, 28) & 0x3fff;
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+    if (
+      startsWithAscii(bytes, 12, "VP8L") &&
+      bytes.length >= 25 &&
+      bytes[20] === 0x2f
+    ) {
+      const bits = le32(bytes, 21);
+      const width = (bits & 0x3fff) + 1,
+        height = ((bits >>> 14) & 0x3fff) + 1;
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+    return null;
+  }
+  if (
+    bytes.length >= 12 &&
+    startsWithAscii(bytes, 4, "ftyp") &&
+    (startsWithAscii(bytes, 8, "avif") ||
+      startsWithAscii(bytes, 8, "avis") ||
+      startsWithAscii(bytes, 8, "mif1"))
+  ) {
+    const limit = Math.min(bytes.length, 64 * 1024);
+    for (let i = 4; i + 16 <= limit; i++) {
+      if (!startsWithAscii(bytes, i, "ispe")) continue;
+      const width = be32(bytes, i + 8),
+        height = be32(bytes, i + 12);
+      if (width > 0 && height > 0 && width < 100000 && height < 100000)
+        return { width, height };
+    }
+    return null;
+  }
+  return null;
+}
+
+export function normalizeImageWidth(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.max(160, Math.min(TRANSFORM_MAX_WIDTH, Math.round(n / 80) * 80));
+}
+
+export function negotiateImageFormat(explicit, accept) {
+  if (explicit === "webp" || explicit === "avif") return explicit;
+  if (explicit && explicit !== "auto") return "";
+  const header = String(accept || "");
+  if (/\bimage\/avif\b/i.test(header)) return "avif";
+  if (
+    /\bimage\/webp\b/i.test(header) ||
+    /\bimage\/\*/i.test(header) ||
+    /\*\/\*/i.test(header)
+  )
+    return "webp";
+  return "";
+}
+
+function rememberImageMeta(key, meta) {
+  if (!meta?.width || !meta?.height) return;
+  imageMetaCache.delete(key);
+  imageMetaCache.set(key, {
+    width: meta.width,
+    height: meta.height,
+    type: meta.type || "image/*",
+    expires: Date.now() + IMAGE_META_TTL,
+  });
+  while (imageMetaCache.size > IMAGE_META_CACHE_LIMIT)
+    imageMetaCache.delete(imageMetaCache.keys().next().value);
+}
 
 function imageType(head, declared) {
   if (head.length >= 3 && head[0] === 255 && head[1] === 216 && head[2] === 255)
@@ -544,10 +722,8 @@ function imageType(head, declared) {
   return "";
 }
 
-// Read just enough of the upstream body to validate the signature, then hand
-// the reader back so the rest can stream to the browser while it arrives.
-async function openMangaImage(value) {
-  const r = await fetch(mangaImageUrl(value), {
+function imageRequest(value) {
+  return fetch(mangaImageUrl(value), {
     redirect: "manual",
     signal: AbortSignal.timeout(15000),
     headers: {
@@ -567,6 +743,24 @@ async function openMangaImage(value) {
                   : "https://mangapill.com/",
     },
   });
+}
+
+function concatPrefix(chunks, size) {
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    if (offset >= size) break;
+    const take = Math.min(chunk.length, size - offset);
+    bytes.set(chunk.subarray(0, take), offset);
+    offset += take;
+  }
+  return bytes;
+}
+
+// Read just enough of the upstream body to validate the signature, then hand
+// the reader back so the rest can stream to the browser while it arrives.
+async function openMangaImage(value) {
+  const r = await imageRequest(value);
   if (!r.ok)
     throw new Error(
       "This page is unavailable. Retry or choose another edition.",
@@ -593,14 +787,7 @@ async function openMangaImage(value) {
     await reader.cancel().catch(() => {});
     throw e;
   }
-  const head = new Uint8Array(Math.min(prefixSize, 12));
-  let offset = 0;
-  for (const chunk of prefix) {
-    const take = Math.min(chunk.length, head.length - offset);
-    if (take > 0) head.set(chunk.subarray(0, take), offset);
-    offset += take;
-    if (offset >= head.length) break;
-  }
+  const head = concatPrefix(prefix, Math.min(prefixSize, 12));
   const type = imageType(head, r.headers.get("content-type"));
   if (!type) {
     await reader.cancel().catch(() => {});
@@ -609,12 +796,13 @@ async function openMangaImage(value) {
   return { type, prefix, prefixSize, reader, done };
 }
 
-function imageHeaders(type, length) {
+function imageHeaders(type, length, extra = {}) {
   return {
     "Content-Type": type,
     "Cache-Control": "public, max-age=86400",
     "X-Content-Type-Options": "nosniff",
     ...(length === undefined ? {} : { "Content-Length": String(length) }),
+    ...extra,
   };
 }
 
@@ -681,7 +869,10 @@ function finishShared(shared) {
   shared.finalized = true;
   tailShared(shared);
   const { key, type, bytes } = shared;
-  if (!bytes || bytes.byteLength > IMAGE_CACHE_MAX_BYTES) return;
+  if (!bytes) return;
+  const dims = imageDimensions(bytes);
+  if (dims) rememberImageMeta(key, { ...dims, type });
+  if (bytes.byteLength > IMAGE_CACHE_MAX_BYTES) return;
   const previous = imageCache.get(key);
   if (previous) {
     imageCacheBytes -= previous.bytes.byteLength;
@@ -756,65 +947,317 @@ function streamShared(shared) {
   return new Response(body, { headers: imageHeaders(shared.type) });
 }
 
-/**
- * Cached proxy used by the API route. A bounded byte LRU serves repeated page
- * requests instantly; concurrent requests for the same URL share one upstream
- * stream, and each gets its own streaming response as chunks arrive.
- */
-export async function cachedMangaImage(value) {
-  const key = mangaImageUrl(value);
+function imageShared(key, value) {
+  let shared = imageInFlight.get(key);
+  if (shared) return shared;
+  shared = {
+    key,
+    chunks: [],
+    size: 0,
+    type: "",
+    bytes: null,
+    ready: null,
+    pump: null,
+    reader: null,
+    done: false,
+    error: null,
+    finalized: false,
+    waiters: new Set(),
+  };
+  imageInFlight.set(key, shared);
+  shared.ready = (async () => {
+    let opened;
+    try {
+      opened = await openMangaImage(value);
+    } catch (e) {
+      if (imageInFlight.get(key) === shared) imageInFlight.delete(key);
+      notifyShared(shared);
+      throw e;
+    }
+    shared.type = opened.type;
+    shared.reader = opened.reader;
+    shared.chunks.push(...opened.prefix);
+    shared.size = opened.prefixSize;
+    shared.done = opened.done;
+    if (opened.done) {
+      finishShared(shared);
+      if (imageInFlight.get(key) === shared) imageInFlight.delete(key);
+    } else shared.pump = pumpShared(shared);
+  })();
+  shared.ready.catch(() => {});
+  return shared;
+}
+
+async function ensureSharedDone(key, value) {
   const hit = imageCache.get(key);
   if (hit) {
     imageCache.delete(key);
     imageCache.set(key, hit);
-    return new Response(hit.bytes, {
-      headers: imageHeaders(hit.type, hit.bytes.byteLength),
-    });
+    return hit;
   }
-  let shared = imageInFlight.get(key);
-  if (!shared) {
-    shared = {
-      key,
-      chunks: [],
-      size: 0,
-      type: "",
-      bytes: null,
-      ready: null,
-      reader: null,
-      done: false,
-      error: null,
-      finalized: false,
-      waiters: new Set(),
-    };
-    imageInFlight.set(key, shared);
-    shared.ready = (async () => {
-      let opened;
-      try {
-        opened = await openMangaImage(value);
-      } catch (e) {
-        if (imageInFlight.get(key) === shared) imageInFlight.delete(key);
-        notifyShared(shared);
-        throw e;
-      }
-      shared.type = opened.type;
-      shared.reader = opened.reader;
-      shared.chunks.push(...opened.prefix);
-      shared.size = opened.prefixSize;
-      shared.done = opened.done;
-      if (opened.done) {
-        finishShared(shared);
-        if (imageInFlight.get(key) === shared) imageInFlight.delete(key);
-      } else void pumpShared(shared);
-    })();
-    shared.ready.catch(() => {});
-  }
+  const shared = imageShared(key, value);
   try {
     await shared.ready;
   } catch (e) {
     if (imageInFlight.get(key) === shared) imageInFlight.delete(key);
     throw e;
   }
-  return streamShared(shared);
+  if (shared.pump) await shared.pump;
+  if (shared.error) throw shared.error;
+  if (!shared.bytes) throw new Error("The page could not be read.");
+  return { type: shared.type, bytes: shared.bytes };
+}
+
+let sharpLoader = null;
+function loadImageEncoder() {
+  if (
+    typeof process !== "undefined" &&
+    process.env?.MOCHI_DISABLE_IMAGE_TRANSFORM === "1"
+  )
+    return Promise.resolve(null);
+  if (!sharpLoader) {
+    sharpLoader = (async () => {
+      try {
+        // Keep the optional native dependency opaque to the worker bundler;
+        // local runtime installs may provide sharp, workers simply fall back.
+        const specifier = ["sh", "arp"].join("");
+        const mod = await import(specifier);
+        const sharp = mod.default || mod;
+        return typeof sharp === "function" ? sharp : null;
+      } catch {
+        return null;
+      }
+    })();
+  }
+  return sharpLoader;
+}
+
+function rememberVariant(key, variant) {
+  const previous = transformCache.get(key);
+  if (previous) {
+    transformCacheBytes -= previous.bytes.byteLength;
+    transformCache.delete(key);
+  }
+  while (
+    transformCache.size &&
+    (transformCacheBytes + variant.bytes.byteLength >
+      TRANSFORM_CACHE_MAX_BYTES ||
+      transformCache.size >= TRANSFORM_CACHE_MAX_ENTRIES)
+  ) {
+    const [oldestKey, oldest] = transformCache.entries().next().value;
+    transformCache.delete(oldestKey);
+    transformCacheBytes -= oldest.bytes.byteLength;
+  }
+  transformCache.set(key, variant);
+  transformCacheBytes += variant.bytes.byteLength;
+}
+
+function transformHeaders(variant, autoFormat) {
+  return imageHeaders(variant.type, variant.bytes.byteLength, {
+    ...(autoFormat ? { Vary: "Accept" } : {}),
+    "X-Image-Width": String(variant.width),
+    "X-Image-Height": String(variant.height),
+  });
+}
+
+async function transformImage(key, value, width, format) {
+  const raw = await ensureSharedDone(key, value);
+  const dims = imageDimensions(raw.bytes);
+  if (dims) rememberImageMeta(key, { ...dims, type: raw.type });
+  if (!format) return { fallback: raw };
+  const sharp = await loadImageEncoder();
+  if (!sharp) return { fallback: raw };
+  try {
+    let pipeline = sharp(raw.bytes, { failOn: "none" }).rotate();
+    if (width)
+      pipeline = pipeline.resize({
+        width,
+        withoutEnlargement: true,
+        fit: "inside",
+      });
+    // Low encoder effort keeps first-read latency low on large noisy pages;
+    // the size difference against slow presets is small for reader widths.
+    const encoded =
+      format === "avif"
+        ? await pipeline
+            .avif({ quality: 50, effort: 1 })
+            .toBuffer({ resolveWithObject: true })
+        : await pipeline
+            .webp({ quality: 78, effort: 2 })
+            .toBuffer({ resolveWithObject: true });
+    const bytes = new Uint8Array(encoded.data);
+    if (!bytes.byteLength) return { fallback: raw };
+    return {
+      variant: {
+        bytes,
+        type: format === "avif" ? "image/avif" : "image/webp",
+        width: encoded.info.width || width || dims?.width || 0,
+        height: encoded.info.height || dims?.height || 0,
+      },
+    };
+  } catch {
+    return { fallback: raw };
+  }
+}
+
+/**
+ * Cached proxy used by the API route. A bounded byte LRU serves repeated page
+ * requests instantly; concurrent requests for the same URL share one upstream
+ * stream, and each gets its own streaming response as chunks arrive. When a
+ * width or output format is requested the buffered page is resized/transcoded
+ * with an optional native encoder and cached separately; without an encoder
+ * the original bytes are returned unchanged.
+ */
+export async function cachedMangaImage(value, options = {}) {
+  const key = mangaImageUrl(value);
+  const width = normalizeImageWidth(options.width);
+  const explicitFormat =
+    options.format === "webp" || options.format === "avif"
+      ? options.format
+      : "";
+  const format =
+    explicitFormat || negotiateImageFormat(options.format || "auto", options.accept);
+  if (!width && !format) {
+    const hit = imageCache.get(key);
+    if (hit) {
+      imageCache.delete(key);
+      imageCache.set(key, hit);
+      return new Response(hit.bytes, {
+        headers: imageHeaders(hit.type, hit.bytes.byteLength),
+      });
+    }
+    const shared = imageShared(key, value);
+    try {
+      await shared.ready;
+    } catch (e) {
+      if (imageInFlight.get(key) === shared) imageInFlight.delete(key);
+      throw e;
+    }
+    return streamShared(shared);
+  }
+  const autoFormat = !explicitFormat;
+  const variantKey = key + "|" + (format || "raw") + "|" + width;
+  const cached = transformCache.get(variantKey);
+  if (cached) {
+    transformCache.delete(variantKey);
+    transformCache.set(variantKey, cached);
+    return new Response(cached.bytes, {
+      headers: transformHeaders(cached, autoFormat),
+    });
+  }
+  let pending = transformInFlight.get(variantKey);
+  if (!pending) {
+    pending = (async () => {
+      const outcome = await transformImage(key, value, width, format);
+      if (outcome.variant) rememberVariant(variantKey, outcome.variant);
+      return outcome;
+    })();
+    transformInFlight.set(variantKey, pending);
+  }
+  let outcome;
+  try {
+    outcome = await pending;
+  } finally {
+    if (transformInFlight.get(variantKey) === pending)
+      transformInFlight.delete(variantKey);
+  }
+  if (outcome.variant)
+    return new Response(outcome.variant.bytes, {
+      headers: transformHeaders(outcome.variant, autoFormat),
+    });
+  const raw = outcome.fallback;
+  return new Response(raw.bytes, {
+    headers: imageHeaders(raw.type, raw.bytes.byteLength, {
+      ...(autoFormat ? { Vary: "Accept" } : {}),
+    }),
+  });
+}
+
+async function fetchMangaImagePrefix(value) {
+  const r = await imageRequest(value);
+  if (!r.ok)
+    throw new Error(
+      "This page is unavailable. Retry or choose another edition.",
+    );
+  if (!r.body) throw new Error("The source returned a non-image page.");
+  const reader = r.body.getReader(),
+    chunks = [];
+  let size = 0,
+    done = false,
+    type = "",
+    dims = null;
+  try {
+    while (size < IMAGE_META_PREFIX_BYTES && !done) {
+      const step = await reader.read();
+      if (step.done) {
+        done = true;
+        break;
+      }
+      if (!step.value?.length) continue;
+      chunks.push(step.value);
+      size += step.value.length;
+      if (size > MAX_IMAGE_BYTES)
+        throw new Error("Page exceeds the 12 MB image limit.");
+      const snapshot = concatPrefix(chunks, Math.min(size, IMAGE_META_PREFIX_BYTES));
+      if (!type && snapshot.length >= 12) {
+        type = imageType(snapshot.subarray(0, 12), r.headers.get("content-type"));
+        if (!type) throw new Error("The source returned a non-image page.");
+      }
+      if (type) {
+        dims = imageDimensions(snapshot);
+        if (dims) break;
+      }
+    }
+    if (!type || !dims) {
+      const snapshot = concatPrefix(chunks, Math.min(size, IMAGE_META_PREFIX_BYTES));
+      if (!type && snapshot.length >= 12)
+        type = imageType(snapshot.subarray(0, 12), r.headers.get("content-type"));
+      if (!type) throw new Error("The source returned a non-image page.");
+      dims = imageDimensions(snapshot);
+    }
+  } catch (e) {
+    await reader.cancel().catch(() => {});
+    throw e;
+  }
+  await reader.cancel().catch(() => {});
+  if (!dims)
+    throw new Error("The source image dimensions could not be read.");
+  return { width: dims.width, height: dims.height, type };
+}
+
+/** Read and cache page dimensions without downloading the whole image. */
+export async function cachedMangaImageMeta(value) {
+  const key = mangaImageUrl(value);
+  const hit = imageMetaCache.get(key);
+  if (hit) {
+    if (hit.expires > Date.now()) {
+      imageMetaCache.delete(key);
+      imageMetaCache.set(key, hit);
+      return { width: hit.width, height: hit.height, type: hit.type };
+    }
+    imageMetaCache.delete(key);
+  }
+  const cached = imageCache.get(key);
+  if (cached) {
+    const dims = imageDimensions(cached.bytes);
+    if (dims) {
+      rememberImageMeta(key, { ...dims, type: cached.type });
+      return { width: dims.width, height: dims.height, type: cached.type };
+    }
+  }
+  const pending = imageMetaInFlight.get(key);
+  if (pending) return pending;
+  const task = (async () => {
+    const meta = await fetchMangaImagePrefix(value);
+    rememberImageMeta(key, meta);
+    return { width: meta.width, height: meta.height, type: meta.type };
+  })();
+  imageMetaInFlight.set(key, task);
+  try {
+    return await task;
+  } finally {
+    if (imageMetaInFlight.get(key) === task) imageMetaInFlight.delete(key);
+  }
 }
 
 function mangaCacheKey(source, action, p) {
@@ -857,4 +1300,18 @@ export async function cachedMangaResource(source, action, p = {}) {
   } finally {
     if (mangaInFlight.get(key) === task) mangaInFlight.delete(key);
   }
+}
+
+export function resetMangaCachesForTests() {
+  imageCache.clear();
+  imageCacheBytes = 0;
+  imageInFlight.clear();
+  imageMetaCache.clear();
+  imageMetaInFlight.clear();
+  transformCache.clear();
+  transformCacheBytes = 0;
+  transformInFlight.clear();
+  mangaCache.clear();
+  mangaInFlight.clear();
+  sharpLoader = null;
 }

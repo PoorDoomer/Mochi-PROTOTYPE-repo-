@@ -8,7 +8,7 @@ import { useApp } from "../core/Store";
 import { catalog } from "../core/catalog";
 import { Loading } from "../components/Loading";
 import { FormatStamp, MediaCard, Empty, kindLabels } from "../components/ui";
-import { api, searchProvider, addonCatalog } from "../providers";
+import { cachedSearchApi, searchProvider, addonCatalog } from "../providers";
 import { mangaApi, mangaSources } from "../providers/manga";
 import type { Media, MediaKind } from "../core/types";
 
@@ -144,9 +144,9 @@ export function Discover() {
         ).items;
       } else if (kind === "book" && source === "builtin") {
         results = (
-          await api<{ items: Media[] }>(
+          await cachedSearchApi<{ items: Media[] }>(
             "/books/public?q=" + encodeURIComponent(q),
-            { signal },
+            signal,
           )
         ).items;
       } else if (
@@ -154,13 +154,13 @@ export function Discover() {
         ["standardebooks", "archive", "europepmc", "openalex"].includes(source)
       ) {
         results = (
-          await api<{ items: Media[] }>(
+          await cachedSearchApi<{ items: Media[] }>(
             "/catalogs?" +
               new URLSearchParams({
                 source: source === "builtin" ? "arxiv" : source,
                 q,
               }),
-            { signal },
+            signal,
           )
         ).items;
       } else if (source !== "builtin" && source !== "metadata") {
@@ -432,13 +432,14 @@ export function Discover() {
             <Loading label="Mochi is gathering a fresh shelf…" />
           ) : items.length ? (
             <div className="media-grid library-grid">
-              {ordered.map((m) => (
+              {ordered.map((m, index) => (
                 <MediaCard
                   key={m.id + "@" + m.source}
                   media={m}
                   entry={byId.get(m.id)}
                   onOpen={app.setSelected}
                   onAdd={app.add}
+                  priority={index < 4}
                 />
               ))}
             </div>
