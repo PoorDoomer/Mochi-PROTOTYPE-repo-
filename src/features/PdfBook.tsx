@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Minus, Plus } from "lucide-react";
 import { useApp } from "../core/Store";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import {
@@ -190,9 +191,9 @@ export function PdfBook({
           </div>
         </div>
       )}
-      <div className="filter-bar">
-        <label>
-          PDF page
+      <div className="filter-bar pdf-toolbar">
+        <label className="pdf-page-field">
+          <span>PDF page</span>
           <input
             aria-label="PDF page"
             type="number"
@@ -213,27 +214,37 @@ export function PdfBook({
             }
           />
         </label>
-        <span>of {doc?.numPages || "…"}</span>
-        <button
-          className="button"
-          aria-label="Zoom PDF out"
-          disabled={scale <= 0.5}
-          onClick={() => setScale((s) => Math.max(0.5, s - 0.25))}
-        >
-          −
-        </button>
-        <span>{Math.round(scale * 100)}%</span>
-        <button
-          className="button"
-          aria-label="Zoom PDF in"
-          disabled={scale >= 3}
-          onClick={() => setScale((s) => Math.min(3, s + 0.25))}
-        >
-          +
-        </button>
+        <span className="pdf-page-total">of {doc?.numPages || "…"}</span>
+        <div className="pdf-zoom" role="group" aria-label="PDF zoom">
+          <button
+            className="icon-button"
+            aria-label="Zoom PDF out"
+            disabled={scale <= 0.5}
+            onClick={() => setScale((s) => Math.max(0.5, s - 0.25))}
+          >
+            <Minus size={16} />
+          </button>
+          <span>{Math.round(scale * 100)}%</span>
+          <button
+            className="icon-button"
+            aria-label="Zoom PDF in"
+            disabled={scale >= 3}
+            onClick={() => setScale((s) => Math.min(3, s + 0.25))}
+          >
+            <Plus size={16} />
+          </button>
+        </div>
       </div>
-      {loading && <p role="status">Preparing paper… ✿</p>}
-      {error && <p role="alert">{error}</p>}
+      {loading && (
+        <p className="pdf-loading" role="status">
+          Preparing paper…
+        </p>
+      )}
+      {error && (
+        <p className="pdf-error" role="alert">
+          {error}
+        </p>
+      )}
       <div
         className="pdf-canvas-scroll"
         tabIndex={0}
@@ -242,7 +253,7 @@ export function PdfBook({
       >
         <canvas ref={canvas} aria-label={"PDF page " + (page + 1)} />
       </div>
-      <details>
+      <details className="pdf-text-details">
         <summary>Selectable page text</summary>
         <p className="pdf-selectable-text">{text}</p>
       </details>

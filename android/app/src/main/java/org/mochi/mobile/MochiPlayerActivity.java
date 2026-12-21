@@ -1,18 +1,35 @@
 package org.mochi.mobile;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.Intent;
+import android.app.Dialog;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.GestureDetector;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
-import android.widget.Button;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
+import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -23,107 +40,471 @@ import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
-import androidx.media3.common.Tracks;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.TrackSelectionParameters;
+import androidx.media3.common.Tracks;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 import java.util.ArrayList;
 import java.util.Locale;
 
-/** Only opens a selected loopback file from MochiStreamPlugin. */
+/** Plays a selected loopback file from MochiStreamPlugin with a custom in-app transport. */
 public class MochiPlayerActivity extends Activity {
+    private static final int TEXT = 0xfff7f2f6;
+    private static final int MUTED = 0xffb9aebf;
+    private static final int PINK = 0xfff2adce;
+    private static final int HIDE_DELAY_MS = 3800;
+    private static final int SEEK_STEP_MS = 10000;
+    private static final int SEEK_BAR_STEPS = 1000;
+
+    private interface Picker {
+        void pick(int index);
+    }
+
     private ExoPlayer player;
     private PlayerView view;
+    private FrameLayout controls;
+    private LinearLayout topBar;
+    private LinearLayout bottomBar;
+    private LinearLayout message;
+    private TextView titleView;
     private TextView status;
-    private Button retry, audio, subtitles, speedButton;
+    private TextView currentTime;
+    private TextView durationView;
+    private TextView seekHint;
+    private TextView speedButton;
+    private TextView retry;
+    private ImageButton playPause;
+    private ImageButton rewindButton;
+    private ImageButton forwardButton;
+    private ImageButton audioButton;
+    private ImageButton subtitlesButton;
+    private SeekBar seekBar;
+    private ProgressBar spinner;
+    private GestureDetector gestures;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable hideHintRunnable = () -> {
+        if (seekHint != null)
+            seekHint.animate().alpha(0f).setDuration(180)
+                .withEndAction(() -> { if (seekHint != null) seekHint.setVisibility(View.GONE); })
+                .start();
+    };
+    private final Runnable hideRunnable = this::hideControls;
+    private final Runnable tickRunnable = new Runnable() {
+        @Override public void run() {
+            updateTransport();
+            handler.postDelayed(this, 500);
+        }
+    };
+    private boolean controlsVisible = true;
+    private boolean dragging;
+    private boolean failed;
     private double position, duration;
     private boolean resumePlay;
     private TrackSelectionParameters selection;
     private float speed = 1f;
-    private AlertDialog chooser;
+    private Dialog chooser;
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    private Button action(String name, View.OnClickListener onClick) {
-        Button button = new Button(this);
-        button.setAllCaps(false);
-        button.setMinWidth(0);
-        button.setMinimumWidth(0);
-        button.setPadding(dp(11),0,dp(11),0);
-        button.setMinHeight(dp(48));
-        button.setTextSize(14);
-        button.setText(name);
-        button.setTextColor(0xffffd9eb);
-        button.setBackgroundResource(android.R.drawable.list_selector_background);
-        button.setOnClickListener(onClick);
+    private Drawable rounded(int fill, int strokeColor, int strokeDp, float radiusDp) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(fill);
+        if (strokeDp > 0) shape.setStroke(dp(strokeDp), strokeColor);
+        shape.setCornerRadius(radiusDp * getResources().getDisplayMetrics().density);
+        return shape;
+    }
+
+    private Drawable ripple(int fill, int strokeColor, float radiusDp, int rippleColor) {
+        return new RippleDrawable(
+            ColorStateList.valueOf(rippleColor),
+            rounded(fill, strokeColor, fill == 0 ? 0 : 1, radiusDp),
+            null
+        );
+    }
+
+    private TextView label(String text, float sizeSp, int color, boolean bold) {
+        TextView textView = new TextView(this);
+        textView.setText(text);
+        textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
+        textView.setTextColor(color);
+        if (bold) textView.setTypeface(null, Typeface.BOLD);
+        return textView;
+    }
+
+    private ImageButton iconButton(int iconRes, String description, int iconColor, boolean accent, View.OnClickListener click) {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(iconRes);
+        button.setColorFilter(iconColor);
+        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        button.setPadding(dp(11), dp(11), dp(11), dp(11));
+        button.setBackground(
+            accent
+                ? ripple(PINK, 0, 999, 0x5524141B)
+                : ripple(0x66201c27, 0x33ffffff, 999, 0x44ffffff)
+        );
+        button.setContentDescription(description);
+        button.setOnClickListener(click);
+        return button;
+    }
+
+    private TextView pillButton(String text, String description, View.OnClickListener click) {
+        TextView button = label(text, 13, TEXT, true);
+        button.setGravity(Gravity.CENTER);
+        button.setMinWidth(dp(52));
+        button.setPadding(dp(13), dp(9), dp(13), dp(9));
+        button.setBackground(ripple(0x66201c27, 0x33ffffff, 999, 0x44ffffff));
+        button.setContentDescription(description);
+        button.setOnClickListener(click);
         return button;
     }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        position = state == null ? getIntent().getDoubleExtra("resume",0) : state.getDouble("position",0);
-        resumePlay = state == null || state.getBoolean("playing",true);
-        speed = state == null ? 1f : state.getFloat("speed",1f);
-        FrameLayout root = new FrameLayout(this);
+        position = state == null ? getIntent().getDoubleExtra("resume", 0) : state.getDouble("position", 0);
+        resumePlay = state == null || state.getBoolean("playing", true);
+        speed = state == null ? 1f : state.getFloat("speed", 1f);
+        getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        buildUi();
+        showControls();
+    }
+
+    private void buildUi() {
+        final FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
+
         view = new PlayerView(this);
-        view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
-        view.setShowNextButton(false);
-        view.setShowPreviousButton(false);
-        root.addView(view,new FrameLayout.LayoutParams(-1,-1));
+        view.setUseController(false);
+        view.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        view.setShutterBackgroundColor(Color.BLACK);
+        view.setKeepContentOnPlayerReset(true);
+        view.setFocusable(true);
+        root.addView(view, new FrameLayout.LayoutParams(-1, -1));
 
-        LinearLayout bar = new LinearLayout(this);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{0xf0221824,0xb8221824,0x00221824}));
-        bar.setPadding(dp(4),0,dp(4),dp(16));
-        bar.addView(action("‹ Back",v -> finish()));
-        TextView title = new TextView(this);
-        title.setText(getIntent().getStringExtra("title"));
-        title.setTextColor(Color.WHITE);
-        title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        bar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        audio = action("Audio", v -> choose(C.TRACK_TYPE_AUDIO));
-        subtitles = action("Subtitles", v -> choose(C.TRACK_TYPE_TEXT));
-        speedButton = action(speedLabel(speed), v -> chooseSpeed());
-        bar.addView(speedButton);
-        bar.addView(audio);
-        bar.addView(subtitles);
-        root.addView(bar,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
-        view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
-            bar.setVisibility(visibility);
-            setSystemBarsVisible(visibility == View.VISIBLE);
+        controls = new FrameLayout(this);
+        GradientDrawable scrim = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] {0xd90d0c12, 0x590d0c12, 0x000d0c12, 0x000d0c12, 0x800d0c12, 0xe60d0c12}
+        );
+        controls.setBackground(scrim);
+
+        topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(dp(12), dp(8), dp(12), dp(8));
+
+        ImageButton back = iconButton(R.drawable.ic_player_back, "Back to Mochi", TEXT, false, v -> finish());
+        topBar.addView(back, new LinearLayout.LayoutParams(dp(42), dp(42)));
+
+        titleView = label(getIntent().getStringExtra("title"), 15, TEXT, true);
+        if (TextUtils.isEmpty(titleView.getText())) titleView.setText("Mochi");
+        titleView.setSingleLine(true);
+        titleView.setEllipsize(TextUtils.TruncateAt.END);
+        titleView.setPadding(dp(10), 0, dp(8), 0);
+        topBar.addView(titleView, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        speedButton = pillButton(speedLabel(speed), "Playback speed", v -> chooseSpeed());
+        LinearLayout.LayoutParams speedLp = new LinearLayout.LayoutParams(-2, dp(42));
+        speedLp.setMargins(dp(4), 0, dp(6), 0);
+        topBar.addView(speedButton, speedLp);
+
+        audioButton = iconButton(R.drawable.ic_player_audio, "Audio tracks", TEXT, false, v -> choose(C.TRACK_TYPE_AUDIO));
+        LinearLayout.LayoutParams audioLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        audioLp.setMargins(dp(2), 0, dp(6), 0);
+        topBar.addView(audioButton, audioLp);
+
+        subtitlesButton = iconButton(R.drawable.ic_player_subtitles, "Subtitles", TEXT, false, v -> choose(C.TRACK_TYPE_TEXT));
+        topBar.addView(subtitlesButton, new LinearLayout.LayoutParams(dp(42), dp(42)));
+
+        controls.addView(topBar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+
+        bottomBar = new LinearLayout(this);
+        bottomBar.setOrientation(LinearLayout.VERTICAL);
+        bottomBar.setGravity(Gravity.CENTER_HORIZONTAL);
+        bottomBar.setPadding(dp(16), dp(6), dp(16), dp(12));
+
+        LinearLayout seekRow = new LinearLayout(this);
+        seekRow.setOrientation(LinearLayout.HORIZONTAL);
+        seekRow.setGravity(Gravity.CENTER_VERTICAL);
+        currentTime = label("0:00", 12, MUTED, false);
+        currentTime.setGravity(Gravity.CENTER);
+        currentTime.setMinWidth(dp(52));
+        seekRow.addView(currentTime, new LinearLayout.LayoutParams(dp(52), -2));
+
+        seekBar = new SeekBar(this);
+        seekBar.setMax(SEEK_BAR_STEPS);
+        seekBar.setProgressTintList(ColorStateList.valueOf(PINK));
+        seekBar.setThumbTintList(ColorStateList.valueOf(PINK));
+        seekBar.setProgressBackgroundTintList(ColorStateList.valueOf(0x55ffffff));
+        seekBar.setSplitTrack(false);
+        seekBar.setPadding(0, 0, 0, 0);
+        seekBar.setContentDescription("Seek video");
+        seekBar.setEnabled(false);
+        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (!fromUser || player == null) return;
+                long total = player.getDuration();
+                if (total != C.TIME_UNSET && total > 0)
+                    currentTime.setText(formatTime(total * progress / SEEK_BAR_STEPS));
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {
+                dragging = true;
+                handler.removeCallbacks(hideRunnable);
+            }
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                dragging = false;
+                if (player != null) {
+                    long total = player.getDuration();
+                    if (total != C.TIME_UNSET && total > 0)
+                        player.seekTo(total * bar.getProgress() / SEEK_BAR_STEPS);
+                }
+                showControls();
+            }
         });
+        LinearLayout.LayoutParams seekLp = new LinearLayout.LayoutParams(0, dp(34), 1f);
+        seekLp.setMargins(dp(8), 0, dp(8), 0);
+        seekRow.addView(seekBar, seekLp);
 
-        LinearLayout message = new LinearLayout(this);
+        durationView = label("--:--", 12, MUTED, false);
+        durationView.setGravity(Gravity.CENTER);
+        durationView.setMinWidth(dp(52));
+        seekRow.addView(durationView, new LinearLayout.LayoutParams(dp(52), -2));
+        bottomBar.addView(seekRow, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout transport = new LinearLayout(this);
+        transport.setOrientation(LinearLayout.HORIZONTAL);
+        transport.setGravity(Gravity.CENTER);
+        transport.setPadding(0, dp(4), 0, 0);
+
+        rewindButton = iconButton(R.drawable.ic_player_rewind, "Rewind 10 seconds", TEXT, false, v -> seekBy(-SEEK_STEP_MS));
+        transport.addView(rewindButton, new LinearLayout.LayoutParams(dp(46), dp(46)));
+
+        playPause = iconButton(R.drawable.ic_player_play, "Play", 0xff21141b, true, v -> togglePlay());
+        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(dp(58), dp(58));
+        playLp.setMargins(dp(22), 0, dp(22), 0);
+        transport.addView(playPause, playLp);
+
+        forwardButton = iconButton(R.drawable.ic_player_forward, "Forward 10 seconds", TEXT, false, v -> seekBy(SEEK_STEP_MS));
+        transport.addView(forwardButton, new LinearLayout.LayoutParams(dp(46), dp(46)));
+        bottomBar.addView(transport, new LinearLayout.LayoutParams(-2, -2));
+
+        controls.addView(bottomBar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+
+        seekHint = label("", 15, TEXT, true);
+        seekHint.setPadding(dp(16), dp(9), dp(16), dp(9));
+        seekHint.setBackground(rounded(0xcc221e2b, 0x33ffffff, 1, 999));
+        seekHint.setVisibility(View.GONE);
+        controls.addView(seekHint, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+
+        root.addView(controls, new FrameLayout.LayoutParams(-1, -1));
+
+        message = new LinearLayout(this);
         message.setOrientation(LinearLayout.VERTICAL);
         message.setGravity(Gravity.CENTER);
-        status = new TextView(this);
-        status.setTextColor(Color.WHITE);
-        status.setPadding(dp(16),dp(8),dp(16),dp(8));
-        status.setBackgroundColor(0xe0231927);
-        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        message.addView(status);
-        retry = action("Retry playback",v -> {
-            if(player != null) { notice("",false); player.prepare(); player.play(); }
-        });
-        message.addView(retry);
-        notice("",false);
-        root.addView(message,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
-        setContentView(root);
-        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-        setSystemBarsVisible(false);
-        ViewCompat.setOnApplyWindowInsetsListener(root,(v,insets)->{
-            androidx.core.graphics.Insets bars=insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            bar.setPadding(dp(4)+bars.left,bars.top,dp(4)+bars.right,dp(16));
+        message.setPadding(dp(22), dp(20), dp(22), dp(18));
+        message.setBackground(rounded(0xdd1c1824, 0x33ffffff, 1, 22));
+        message.setVisibility(View.GONE);
+
+        spinner = new ProgressBar(this, null, android.R.attr.progressBarStyle);
+        spinner.setIndeterminate(true);
+        spinner.setIndeterminateTintList(ColorStateList.valueOf(PINK));
+        LinearLayout.LayoutParams spinnerLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        spinnerLp.gravity = Gravity.CENTER_HORIZONTAL;
+        message.addView(spinner, spinnerLp);
+
+        status = label("", 13, TEXT, false);
+        status.setGravity(Gravity.CENTER);
+        status.setMaxWidth(dp(280));
+        status.setPadding(0, dp(10), 0, 0);
+        status.setVisibility(View.GONE);
+        message.addView(status, new LinearLayout.LayoutParams(-2, -2));
+
+        retry = pillButton("Retry playback", "Retry playback", v -> retryPlayback());
+        retry.setPadding(dp(18), dp(11), dp(18), dp(11));
+        retry.setTextColor(0xff21141b);
+        retry.setBackground(ripple(PINK, 0, 999, 0x5524141B));
+        LinearLayout.LayoutParams retryLp = new LinearLayout.LayoutParams(-2, -2);
+        retryLp.gravity = Gravity.CENTER_HORIZONTAL;
+        retryLp.topMargin = dp(14);
+        retry.setVisibility(View.GONE);
+        message.addView(retry, retryLp);
+
+        FrameLayout.LayoutParams messageLp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
+        messageLp.setMargins(dp(24), 0, dp(24), 0);
+        root.addView(message, messageLp);
+
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            Insets bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+            );
+            topBar.setPadding(dp(12) + bars.left, dp(8) + bars.top, dp(12) + bars.right, dp(8));
+            bottomBar.setPadding(dp(16) + bars.left, dp(6), dp(16) + bars.right, dp(10) + bars.bottom);
             return insets;
         });
+
+        gestures = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDown(MotionEvent e) { return true; }
+            @Override public boolean onSingleTapConfirmed(MotionEvent e) {
+                if (controlsVisible) hideControls();
+                else showControls();
+                return true;
+            }
+            @Override public boolean onDoubleTap(MotionEvent e) {
+                boolean forward = e.getX() >= view.getWidth() / 2f;
+                seekBy(forward ? SEEK_STEP_MS : -SEEK_STEP_MS);
+                return true;
+            }
+        });
+        view.setOnTouchListener((v, event) -> gestures.onTouchEvent(event));
+
+        setContentView(root);
+    }
+
+    private String speedLabel(float value) {
+        String number = value == Math.round(value)
+            ? String.valueOf((int) value)
+            : String.valueOf(value);
+        return number + "\u00d7";
+    }
+
+    private String formatTime(long ms) {
+        if (ms < 0 || ms == C.TIME_UNSET) return "--:--";
+        long total = ms / 1000;
+        long hours = total / 3600, minutes = (total % 3600) / 60, seconds = total % 60;
+        return hours > 0
+            ? String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+            : String.format(Locale.US, "%d:%02d", minutes, seconds);
+    }
+
+    private void togglePlay() {
+        if (player == null) return;
+        if (player.getPlaybackState() == Player.STATE_ENDED) {
+            player.seekTo(0);
+            player.play();
+        } else if (player.isPlaying()) {
+            player.pause();
+        } else {
+            if (player.getPlaybackState() == Player.STATE_IDLE) player.prepare();
+            player.play();
+        }
+        showControls();
+    }
+
+    private void seekBy(long deltaMs) {
+        if (player == null) return;
+        long duration = player.getDuration();
+        long current = player.getCurrentPosition();
+        long target = Math.max(0, current + deltaMs);
+        if (duration != C.TIME_UNSET && duration > 0) target = Math.min(duration, target);
+        player.seekTo(target);
+        if (seekHint != null) {
+            handler.removeCallbacks(hideHintRunnable);
+            seekHint.setText((deltaMs < 0 ? "\u2212" : "+") + (Math.abs(deltaMs) / 1000) + "s");
+            seekHint.setVisibility(View.VISIBLE);
+            seekHint.animate().cancel();
+            seekHint.setAlpha(0f);
+            seekHint.animate().alpha(1f).setDuration(120).start();
+            handler.postDelayed(hideHintRunnable, 700);
+        }
+        showControls();
+    }
+
+    private void updatePlayPause() {
+        if (playPause == null) return;
+        boolean playing = player != null && player.isPlaying();
+        playPause.setImageResource(playing ? R.drawable.ic_player_pause : R.drawable.ic_player_play);
+        playPause.setContentDescription(playing ? "Pause" : "Play");
+    }
+
+    private void updateTransport() {
+        if (player == null || seekBar == null) {
+            updatePlayPause();
+            return;
+        }
+        long total = player.getDuration();
+        boolean known = total != C.TIME_UNSET && total > 0;
+        if (known) duration = total / 1000.0;
+        seekBar.setEnabled(known);
+        if (!dragging && known) {
+            long current = player.getCurrentPosition();
+            seekBar.setProgress((int) Math.max(0, Math.min(SEEK_BAR_STEPS, Math.round(current * (double) SEEK_BAR_STEPS / total))));
+            currentTime.setText(formatTime(current));
+            durationView.setText(formatTime(total));
+        } else if (!known && !dragging) {
+            currentTime.setText(formatTime(player.getCurrentPosition()));
+            durationView.setText("--:--");
+        }
+        updatePlayPause();
+    }
+
+    private void showBuffering(boolean buffering) {
+        if (spinner == null) return;
+        spinner.setVisibility(buffering && !failed ? View.VISIBLE : View.GONE);
+        refreshMessage();
+    }
+
+    private void refreshMessage() {
+        if (message == null) return;
+        boolean visible = spinner.getVisibility() == View.VISIBLE
+            || status.getVisibility() == View.VISIBLE
+            || retry.getVisibility() == View.VISIBLE;
+        message.setVisibility(visible ? View.VISIBLE : View.GONE);
+    }
+
+    private void notice(String text, boolean isError) {
+        if (isError) failed = true;
+        status.setText(text);
+        status.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+        retry.setVisibility(isError ? View.VISIBLE : View.GONE);
+        if (!isError && text.isEmpty()) failed = false;
+        refreshMessage();
+        if (isError) showControls();
+    }
+
+    private void retryPlayback() {
+        if (player == null) return;
+        failed = false;
+        notice("", false);
+        showBuffering(true);
+        player.prepare();
+        player.play();
+        showControls();
+    }
+
+    private void scheduleHide() {
+        handler.removeCallbacks(hideRunnable);
+        if (controlsVisible && !failed && chooser == null && player != null && player.isPlaying())
+            handler.postDelayed(hideRunnable, HIDE_DELAY_MS);
+    }
+
+    private void showControls() {
+        if (controls == null) return;
+        controlsVisible = true;
+        handler.removeCallbacks(hideRunnable);
+        controls.animate().cancel();
+        controls.setVisibility(View.VISIBLE);
+        controls.animate().alpha(1f).setDuration(160).start();
+        setSystemBarsVisible(true);
+        scheduleHide();
+    }
+
+    private void hideControls() {
+        if (controls == null || failed || chooser != null) return;
+        controlsVisible = false;
+        handler.removeCallbacks(hideRunnable);
+        controls.animate().cancel();
+        controls.animate().alpha(0f).setDuration(200).withEndAction(() -> {
+            if (!controlsVisible && controls != null) controls.setVisibility(View.INVISIBLE);
+        }).start();
+        setSystemBarsVisible(false);
     }
 
     private void setSystemBarsVisible(boolean visible) {
@@ -134,34 +515,96 @@ public class MochiPlayerActivity extends Activity {
         else controller.hide(WindowInsetsCompat.Type.systemBars());
     }
 
-    private String speedLabel(float value) {
-        return value == 1f ? "1×" : String.format(Locale.US, "%.2g×", value);
+    private LinearLayout dialogPanel(Dialog dialog, String title) {
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(20), dp(18), dp(20), dp(12));
+        panel.setBackground(rounded(0xff221e2b, 0xff3a3345, 1, 24));
+        TextView heading = label(title, 18, TEXT, true);
+        heading.setPadding(dp(4), 0, dp(4), dp(10));
+        panel.addView(heading, new LinearLayout.LayoutParams(-1, -2));
+        dialog.setContentView(panel);
+        return panel;
+    }
+
+    private void styleDialogWindow(Dialog dialog) {
+        Window window = dialog.getWindow();
+        if (window == null) return;
+        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        WindowManager.LayoutParams params = window.getAttributes();
+        params.dimAmount = 0.62f;
+        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        window.setAttributes(params);
+        window.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.92f), ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    private void showChooser(String title, String[] labels, int selected, Picker picker) {
+        if (chooser != null) chooser.dismiss();
+        chooser = new Dialog(this);
+        LinearLayout panel = dialogPanel(chooser, title);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            boolean active = i == selected;
+            TextView item = label((active ? "\u2713  " : "") + labels[i], 15, active ? PINK : TEXT, active);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(dp(14), dp(13), dp(14), dp(13));
+            item.setBackground(ripple(active ? 0x22f2adce : 0x00000000, 0, 14, 0x33ffffff));
+            item.setOnClickListener(v -> {
+                chooser.dismiss();
+                picker.pick(index);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.setMargins(0, dp(2), 0, dp(2));
+            list.addView(item, lp);
+        }
+        scroll.addView(list, new LinearLayout.LayoutParams(-1, -2));
+        panel.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
+        chooser.setOnDismissListener(d -> {
+            chooser = null;
+            scheduleHide();
+        });
+        chooser.show();
+        styleDialogWindow(chooser);
+    }
+
+    private void showMessage(String title, String text) {
+        if (chooser != null) chooser.dismiss();
+        chooser = new Dialog(this);
+        LinearLayout panel = dialogPanel(chooser, title);
+        TextView body = label(text, 14, MUTED, false);
+        body.setLineSpacing(0, 1.35f);
+        body.setPadding(dp(4), 0, dp(4), dp(14));
+        panel.addView(body, new LinearLayout.LayoutParams(-1, -2));
+        TextView close = label("Close", 14, PINK, true);
+        close.setGravity(Gravity.CENTER);
+        close.setPadding(dp(14), dp(12), dp(14), dp(12));
+        close.setBackground(ripple(0x22f2adce, 0, 999, 0x33ffffff));
+        close.setOnClickListener(v -> chooser.dismiss());
+        panel.addView(close, new LinearLayout.LayoutParams(-1, -2));
+        chooser.setOnDismissListener(d -> {
+            chooser = null;
+            scheduleHide();
+        });
+        chooser.show();
+        styleDialogWindow(chooser);
     }
 
     private void chooseSpeed() {
         if (player == null || chooser != null) return;
-        final float[] speeds = new float[]{0.75f, 1f, 1.25f, 1.5f, 2f};
-        String[] labels = new String[]{"0.75×", "1× (Normal)", "1.25×", "1.5×", "2×"};
+        final float[] speeds = new float[] {0.75f, 1f, 1.25f, 1.5f, 2f};
+        String[] labels = new String[] {"0.75\u00d7", "1\u00d7 (Normal)", "1.25\u00d7", "1.5\u00d7", "2\u00d7"};
         int selected = 1;
-        for (int i = 0; i < speeds.length; i++) if (Math.abs(speeds[i] - speed) < 0.05f) selected = i;
-        chooser = new AlertDialog.Builder(this)
-            .setTitle("Playback speed")
-            .setSingleChoiceItems(labels, selected, (d, index) -> {
-                speed = speeds[index];
-                if (player != null) player.setPlaybackSpeed(speed);
-                if (speedButton != null) speedButton.setText(speedLabel(speed));
-                d.dismiss();
-            })
-            .setNegativeButton("Close", null)
-            .create();
-        chooser.setOnDismissListener(d -> chooser = null);
-        chooser.show();
-    }
-
-    private void notice(String text, boolean failed) {
-        status.setText(text);
-        status.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
-        retry.setVisibility(failed ? View.VISIBLE : View.GONE);
+        for (int i = 0; i < speeds.length; i++)
+            if (Math.abs(speeds[i] - speed) < 0.05f) selected = i;
+        showChooser("Playback speed", labels, selected, index -> {
+            speed = speeds[index];
+            if (player != null) player.setPlaybackSpeed(speed);
+            if (speedButton != null) speedButton.setText(speedLabel(speed));
+        });
     }
 
     private void choose(int type) {
@@ -173,103 +616,159 @@ public class MochiPlayerActivity extends Activity {
         int selected = 0, unsupported = 0;
         for (Tracks.Group group : player.getCurrentTracks().getGroups()) {
             if (group.getType() != type) continue;
-            for (int i=0; i<group.length; i++) {
-                if (!group.isTrackSupported(i)) { unsupported++; continue; }
-                Format f = group.getTrackFormat(i);
-                String name = f.language == null ? "" : Locale.forLanguageTag(f.language).getDisplayLanguage();
-                if (f.label != null && !f.label.equalsIgnoreCase(name)) name += (name.isEmpty() ? "" : " · ") + f.label;
+            for (int i = 0; i < group.length; i++) {
+                if (!group.isTrackSupported(i)) {
+                    unsupported++;
+                    continue;
+                }
+                Format format = group.getTrackFormat(i);
+                String name = format.language == null
+                    ? ""
+                    : Locale.forLanguageTag(format.language).getDisplayLanguage();
+                if (format.label != null && !format.label.equalsIgnoreCase(name))
+                    name += (name.isEmpty() ? "" : " \u00b7 ") + format.label;
                 if (name.isEmpty()) name = "Track " + labels.size();
-                if (sound && f.channelCount > 0) name += " · " + f.channelCount + " ch";
+                if (sound && format.channelCount > 0)
+                    name += " \u00b7 " + format.channelCount + " ch";
                 if (group.isTrackSelected(i)) selected = labels.size();
                 labels.add(name);
-                tracks.add(new TrackSelectionOverride(group.getMediaTrackGroup(),i));
+                tracks.add(new TrackSelectionOverride(group.getMediaTrackGroup(), i));
             }
         }
-        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
-            .setTitle(sound ? "Audio" : "Subtitles")
-            .setNegativeButton("Close",null);
         if (tracks.isEmpty()) {
-            dialog.setMessage(unsupported > 0
-                ? "This device cannot decode the available tracks. Choose a different release."
-                : "No tracks available yet. Wait for the file to load or choose another release.");
-        } else {
-            dialog.setSingleChoiceItems(labels.toArray(new String[0]),selected,(d,index)->{
-                if (player != null) {
-                    TrackSelectionParameters.Builder builder = player.getTrackSelectionParameters()
-                        .buildUpon().clearOverridesOfType(type).setTrackTypeDisabled(type,!sound && index == 0);
-                    if (index > 0) builder.setOverrideForType(tracks.get(index-1));
-                    player.setTrackSelectionParameters(builder.build());
-                }
-                d.dismiss();
-            });
+            showMessage(
+                sound ? "Audio" : "Subtitles",
+                unsupported > 0
+                    ? "This device cannot decode the available tracks. Choose a different release."
+                    : "No tracks available yet. Wait for the file to load or choose another release."
+            );
+            return;
         }
-        chooser = dialog.create();
-        chooser.setOnDismissListener(d -> chooser = null);
-        chooser.show();
+        showChooser(sound ? "Audio" : "Subtitles", labels.toArray(new String[0]), selected, index -> {
+            if (player == null) return;
+            TrackSelectionParameters.Builder builder = player.getTrackSelectionParameters()
+                .buildUpon()
+                .clearOverridesOfType(type)
+                .setTrackTypeDisabled(type, !sound && index == 0);
+            if (index > 0) builder.setOverrideForType(tracks.get(index - 1));
+            player.setTrackSelectionParameters(builder.build());
+        });
     }
 
     @Override protected void onStart() {
         super.onStart();
+        String token = getIntent().getStringExtra("token");
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
-            .setConnectTimeoutMs(15000).setReadTimeoutMs(35000)
-            .setDefaultRequestProperties(java.util.Collections.singletonMap("x-mochi-native-token",getIntent().getStringExtra("token")));
+            .setConnectTimeoutMs(15000)
+            .setReadTimeoutMs(35000)
+            .setDefaultRequestProperties(
+                java.util.Collections.singletonMap("x-mochi-native-token", token == null ? "" : token)
+            );
         player = new ExoPlayer.Builder(this)
-            .setAudioAttributes(AudioAttributes.DEFAULT,true)
+            .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
-            .setMediaSourceFactory(new DefaultMediaSourceFactory(http)).build();
+            .setMediaSourceFactory(new DefaultMediaSourceFactory(http))
+            .build();
         if (selection != null) player.setTrackSelectionParameters(selection);
         player.setPlaybackSpeed(speed);
         view.setPlayer(player);
-        player.addListener(new Player.Listener(){
+        failed = false;
+        notice("", false);
+        showBuffering(true);
+        updatePlayPause();
+        player.addListener(new Player.Listener() {
             @Override public void onPlayerError(PlaybackException error) {
-                notice("Could not play this file. Retry or change source. " + error.getErrorCodeName(),true);
-                view.showController();
+                showBuffering(false);
+                notice("Could not play this file. Retry or change source. " + error.getErrorCodeName(), true);
             }
             @Override public void onTracksChanged(Tracks tracks) {
-                boolean unsupported = tracks.containsType(C.TRACK_TYPE_AUDIO) && !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO);
-                audio.setText(unsupported ? "Audio unavailable" : "Audio");
-                audio.setContentDescription(unsupported ? "Audio unavailable. Choose another release." : "Choose audio track");
-                subtitles.setContentDescription("Choose subtitles");
+                boolean unsupported = tracks.containsType(C.TRACK_TYPE_AUDIO)
+                    && !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO);
+                if (audioButton != null) {
+                    audioButton.setAlpha(unsupported ? 0.45f : 1f);
+                    audioButton.setContentDescription(
+                        unsupported
+                            ? "Audio unavailable. Choose another release."
+                            : "Choose audio track"
+                    );
+                }
+                if (subtitlesButton != null)
+                    subtitlesButton.setContentDescription("Choose subtitles");
             }
             @Override public void onPlaybackStateChanged(int state) {
-                if(state==Player.STATE_READY) notice("",false);
+                if (state == Player.STATE_READY) {
+                    showBuffering(false);
+                    if (!failed) notice("", false);
+                } else if (state == Player.STATE_BUFFERING) {
+                    showBuffering(true);
+                } else if (state == Player.STATE_ENDED) {
+                    showBuffering(false);
+                    showControls();
+                }
+                updatePlayPause();
             }
-            @Override public void onIsPlayingChanged(boolean playing) { view.setKeepScreenOn(playing); }
+            @Override public void onIsPlayingChanged(boolean playing) {
+                view.setKeepScreenOn(playing);
+                updatePlayPause();
+                if (playing) scheduleHide();
+                else handler.removeCallbacks(hideRunnable);
+            }
         });
-        player.setMediaItem(MediaItem.fromUri(getIntent().getStringExtra("url")),(long)(position*1000));
+        player.setMediaItem(
+            MediaItem.fromUri(getIntent().getStringExtra("url")),
+            (long) (position * 1000)
+        );
         player.prepare();
         player.setPlayWhenReady(resumePlay);
+        handler.removeCallbacks(tickRunnable);
+        handler.post(tickRunnable);
+        updateTransport();
+        showControls();
     }
 
     private void snapshot() {
         if (player == null) return;
-        position = player.getCurrentPosition()/1000.0;
-        long d = player.getDuration();
-        if(d!=C.TIME_UNSET && d>0) duration=d/1000.0;
+        position = player.getCurrentPosition() / 1000.0;
+        long durationMs = player.getDuration();
+        if (durationMs != C.TIME_UNSET && durationMs > 0) duration = durationMs / 1000.0;
         resumePlay = player.getPlayWhenReady();
         selection = player.getTrackSelectionParameters();
         speed = player.getPlaybackParameters().speed;
     }
+
     @Override protected void onStop() {
         snapshot();
+        handler.removeCallbacks(tickRunnable);
+        handler.removeCallbacks(hideRunnable);
+        handler.removeCallbacks(hideHintRunnable);
         if (chooser != null) chooser.dismiss();
         view.setPlayer(null);
-        if (player != null) { player.release(); player=null; }
+        if (player != null) {
+            player.release();
+            player = null;
+        }
         super.onStop();
     }
+
     @Override protected void onSaveInstanceState(Bundle state) {
         snapshot();
-        state.putDouble("position",position);
-        state.putBoolean("playing",resumePlay);
-        state.putFloat("speed",speed);
+        state.putDouble("position", position);
+        state.putBoolean("playing", resumePlay);
+        state.putFloat("speed", speed);
         super.onSaveInstanceState(state);
     }
+
+    @Override protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
     @Override public void finish() {
         snapshot();
-        Intent result=new Intent();
-        result.putExtra("seconds",position);
-        result.putExtra("duration",duration);
-        setResult(RESULT_OK,result);
+        android.content.Intent result = new android.content.Intent();
+        result.putExtra("seconds", position);
+        result.putExtra("duration", duration);
+        setResult(RESULT_OK, result);
         super.finish();
     }
 }

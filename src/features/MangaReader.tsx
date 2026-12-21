@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   Download,
   Maximize,
   Settings2,
@@ -15,7 +17,6 @@ import { pageAnchor } from "../core/journeys";
 import { useApp } from "../core/Store";
 import { MediaComments } from "../components/MediaComments";
 import { chapterScope } from "../../shared/media-identity";
-import { Mascot } from "../components/Mascot";
 import { Loading } from "../components/Loading";
 import { getFiles } from "../core/storage";
 import { createComicAnchor, fingerprintUrl, saveAnchor } from "../core/anchors";
@@ -123,7 +124,7 @@ const PageImage = memo(function PageImage({
   }, [aspect, state]);
   return (
     <figure
-      className="manga-page"
+      className={"manga-page" + (state === "ready" ? " is-ready" : "")}
       data-page={index}
       style={{ aspectRatio: ratio }}
     >
@@ -152,16 +153,18 @@ const PageImage = memo(function PageImage({
               }
               // A successful load already gives the browser a renderable image.
               // Some engines reject a second decode() after a cached retry.
+              if (image.naturalWidth > 0 && typeof image.decode === "function")
+                void image.decode().catch(() => {});
               setState(image.naturalWidth > 0 ? "ready" : "error");
             }}
             onError={() => setState("error")}
           />
           {state === "loading" && (
             <div className="page-placeholder" role="status">
-              <span className="page-mascot" aria-hidden="true">
-                <Mascot />
+              <span className="page-skeleton" aria-hidden="true" />
+              <span className="page-placeholder-label">
+                Preparing page {index + 1}…
               </span>
-              <span>Preparing page {index + 1}…</span>
             </div>
           )}
           {state === "error" && (
@@ -819,14 +822,15 @@ export function MangaReader({
       });
     }
   }, [prefs.mode, loading, urls.length]);
-  const prefetchImage = useCallback((url?: string) => {
+  const prefetchImage = useCallback((url?: string, urgent = false) => {
     if (!url || url.startsWith("blob:")) return;
     const cache = prefetchedImages.current;
     if (cache.has(url)) return;
     if (cache.size >= 48) cache.clear();
     cache.add(url);
     const image = new Image();
-    image.fetchPriority = "low";
+    // The immediate next page should win bandwidth over distant look-ahead.
+    image.fetchPriority = urgent ? "high" : "low";
     image.src = url;
     if (typeof image.decode === "function")
       void image.decode().catch(() => {});
@@ -850,7 +854,7 @@ export function MangaReader({
             scrollDirection.current,
             adaptive.prefetchDistance,
           );
-    for (const index of targets) prefetchImage(urls[index]);
+    targets.forEach((index, i) => prefetchImage(urls[index], i === 0));
   }, [
     page,
     step,
@@ -975,6 +979,9 @@ export function MangaReader({
     }
   }
   const touch = useRef<{ x: number; y: number } | null>(null);
+  const progress = pages.length
+    ? Math.min(100, Math.round((Math.min(pages.length, page + step) / pages.length) * 100))
+    : 0;
   return (
     <main
       id="main-content"
@@ -1055,6 +1062,7 @@ export function MangaReader({
           </button>
         </div>
         <select
+          className="chapter-select"
           aria-label="Choose chapter"
           value={chapter}
           onChange={(e) =>
@@ -1097,246 +1105,284 @@ export function MangaReader({
         >
           <Maximize size={20} />
         </button>
+        <div className="reader-progress" aria-hidden="true">
+          <span style={{ width: progress + "%" }} />
+        </div>
       </header>
       {settings && (
-        <aside className="manga-settings" aria-label="Reader settings panel">
-          <div className="row">
-            <h2>Make this corner yours ♡</h2>
-            <button
-              className="icon-button"
-              aria-label="Close reader settings"
-              onClick={() => setSettings(false)}
-            >
-              <X size={20} />
-            </button>
-          </div>
-          {urls.length > 1 && (
-            <details className="page-map">
-              <summary>
-                Jump to a page · {page + 1} / {urls.length}
-              </summary>
+        <>
+          <div
+            className="reader-sheet-backdrop"
+            aria-hidden="true"
+            onClick={() => setSettings(false)}
+          />
+          <aside className="manga-settings" aria-label="Reader settings panel">
+            <div className="sheet-head">
               <div>
-                {urls.map((url, i) => (
-                  <button
-                    key={i}
-                    aria-label={"Jump to page " + (i + 1)}
-                    aria-current={i === page ? "page" : undefined}
-                    onClick={() => {
-                      const n = pageAnchor(i, pages.length, step);
-                      pageRef.current = n;
-                      setPage(n);
-                      setSettings(false);
-                      if (prefs.mode !== "paged") scrollPage(n);
-                    }}
-                  >
-                    {saved && (
-                      <img src={url} alt="" loading="lazy" decoding="async" />
-                    )}
-                    {i + 1}
-                  </button>
-                ))}
+                <h2>Reader settings</h2>
+                <p>Make this corner yours</p>
               </div>
-            </details>
-          )}
-          <label>
-            Reading mode
-            <select
-              aria-label="Reading mode"
-              value={prefs.autoLayout ? "auto" : prefs.mode}
-              onChange={(e) =>
-                setPrefs((v) => ({
-                  ...v,
-                  autoLayout: e.target.value === "auto",
-                  mode:
-                    e.target.value === "auto"
-                      ? media?.format === "manhwa"
-                        ? "webtoon"
-                        : "paged"
-                      : (e.target.value as ReaderPrefs["mode"]),
-                  ...(e.target.value === "webtoon" ||
-                  (e.target.value === "auto" && media?.format === "manhwa")
-                    ? { direction: "ltr", fit: "width" }
-                    : {}),
-                }))
-              }
-            >
-              <option value="auto">
-                Automatic · manga pages / manhwa strips
-              </option>
-              <option value="paged">One page at a time</option>
-              <option value="vertical">
-                Continuous vertical scroll · spaced pages
-              </option>
-              <option value="webtoon">
-                Webtoon / manhwa · seamless long strips
-              </option>
-            </select>
-          </label>
-          <label>
-            Reading direction
-            <select
-              aria-label="Reading direction"
-              value={prefs.direction}
-              onChange={(e) =>
-                setPrefs((v) => ({
-                  ...v,
-                  autoLayout: false,
-                  direction: e.target.value as ReaderPrefs["direction"],
-                }))
-              }
-            >
-              <option value="rtl">Right to left · manga</option>
-              <option value="ltr">Left to right · comics</option>
-            </select>
-          </label>
-          <label className="row">
-            <input
-              type="checkbox"
-              checked={!!prefs.spread}
-              onChange={(e) =>
-                setPrefs((p) => ({ ...p, spread: e.target.checked }))
-              }
-            />{" "}
-            Double-page spreads on wide screens
-          </label>
-          {editions.length > 1 && (
-            <label>
-              Translation group
-              <select
-                aria-label="Translation group"
-                value={chapter}
-                onChange={(e) =>
-                  app.navigate(chapterPath(source, id, e.target.value))
-                }
+              <button
+                className="icon-button"
+                aria-label="Close reader settings"
+                onClick={() => setSettings(false)}
               >
-                {editions.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.group || "Uncredited"} · {c.language}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <p>
-            Pinch or double-tap to zoom. Drag a zoomed page to pan. Swipe or use
-            the arrow keys to turn pages.
-          </p>
-          <label>
-            Page fit
-            <select
-              aria-label="Page fit"
-              value={prefs.fit}
-              onChange={(e) =>
-                setPrefs((v) => ({
-                  ...v,
-                  autoLayout: false,
-                  fit: e.target.value as ReaderPrefs["fit"],
-                }))
-              }
-            >
-              <option value="height">Fit to screen</option>
-              <option value="width">Fit width</option>
-            </select>
-          </label>
-          <label>
-            Image quality
-            <select
-              aria-label="Image quality"
-              value={prefs.quality}
-              disabled={saved}
-              onChange={(e) =>
-                setPrefs((v) => ({
-                  ...v,
-                  quality: e.target.value as ReaderPrefs["quality"],
-                }))
-              }
-            >
-              <option value="saver">Data saver · faster loading</option>
-              <option value="original">Original quality</option>
-            </select>
-          </label>
-          <label>
-            Reading background
-            <select
-              aria-label="Reading background"
-              value={prefs.background}
-              onChange={(e) =>
-                setPrefs((v) => ({
-                  ...v,
-                  background: e.target.value as ReaderPrefs["background"],
-                }))
-              }
-            >
-              <option value="ink">Ink · dark</option>
-              <option value="paper">Paper · light</option>
-            </select>
-          </label>
-          <label>
-            Maximum page width
-            <input
-              type="range"
-              min="400"
-              max="1400"
-              step="50"
-              value={prefs.width}
-              onChange={(e) =>
-                setPrefs((v) => ({ ...v, width: Number(e.target.value) }))
-              }
-            />
-          </label>
-          <p>
-            ← / → turn pages. Space goes forward. Tap the page to tuck the
-            controls away.
-          </p>
-          <button
-            className="button"
-            disabled={saved || downloading || !pages.length}
-            onClick={() => void save()}
-          >
-            {saved ? (
-              <>
-                <Check size={16} />
-                Saved offline
-              </>
-            ) : (
-              <>
-                <Download size={16} />
-                {downloading
-                  ? "Saving " + downloaded + " / " + pages.length
-                  : "Download chapter"}
-              </>
-            )}
-          </button>
-          {downloading && (
-            <button
-              className="button"
-              onClick={() => abortDownload.current?.abort()}
-            >
-              Cancel download
-            </button>
-          )}
-          <button
-            className="text-link"
-            onClick={() =>
-              app.navigate(
-                "/manga/search/" + encodeURIComponent(media?.title || ""),
-              )
-            }
-          >
-            Find another source / edition
-          </button>
-          {!saved && (
-            <button
-              className="text-link"
-              onClick={() => {
-                setRetry((v) => v + 1);
-                setSettings(false);
-              }}
-            >
-              Refresh chapter image links
-            </button>
-          )}
-        </aside>
+                <X size={20} />
+              </button>
+            </div>
+            <div className="sheet-scroll">
+              <section className="settings-group">
+                <h3>Layout</h3>
+                <div className="settings-grid">
+                  <label>
+                    Reading mode
+                    <select
+                      aria-label="Reading mode"
+                      value={prefs.autoLayout ? "auto" : prefs.mode}
+                      onChange={(e) =>
+                        setPrefs((v) => ({
+                          ...v,
+                          autoLayout: e.target.value === "auto",
+                          mode:
+                            e.target.value === "auto"
+                              ? media?.format === "manhwa"
+                                ? "webtoon"
+                                : "paged"
+                              : (e.target.value as ReaderPrefs["mode"]),
+                          ...(e.target.value === "webtoon" ||
+                          (e.target.value === "auto" &&
+                            media?.format === "manhwa")
+                            ? { direction: "ltr", fit: "width" }
+                            : {}),
+                        }))
+                      }
+                    >
+                      <option value="auto">
+                        Automatic · pages or strips
+                      </option>
+                      <option value="paged">One page at a time</option>
+                      <option value="vertical">
+                        Continuous scroll · spaced
+                      </option>
+                      <option value="webtoon">
+                        Webtoon · seamless long strip
+                      </option>
+                    </select>
+                  </label>
+                  <label>
+                    Reading direction
+                    <select
+                      aria-label="Reading direction"
+                      value={prefs.direction}
+                      onChange={(e) =>
+                        setPrefs((v) => ({
+                          ...v,
+                          autoLayout: false,
+                          direction: e.target.value as ReaderPrefs["direction"],
+                        }))
+                      }
+                    >
+                      <option value="rtl">Right to left · manga</option>
+                      <option value="ltr">Left to right · comics</option>
+                    </select>
+                  </label>
+                  <label>
+                    Page fit
+                    <select
+                      aria-label="Page fit"
+                      value={prefs.fit}
+                      onChange={(e) =>
+                        setPrefs((v) => ({
+                          ...v,
+                          autoLayout: false,
+                          fit: e.target.value as ReaderPrefs["fit"],
+                        }))
+                      }
+                    >
+                      <option value="height">Fit to screen</option>
+                      <option value="width">Fit width</option>
+                    </select>
+                  </label>
+                  <label>
+                    Reading background
+                    <select
+                      aria-label="Reading background"
+                      value={prefs.background}
+                      onChange={(e) =>
+                        setPrefs((v) => ({
+                          ...v,
+                          background: e.target.value as ReaderPrefs["background"],
+                        }))
+                      }
+                    >
+                      <option value="ink">Ink · dark</option>
+                      <option value="paper">Paper · light</option>
+                    </select>
+                  </label>
+                </div>
+                {editions.length > 1 && (
+                  <label className="settings-wide">
+                    Translation group
+                    <select
+                      aria-label="Translation group"
+                      value={chapter}
+                      onChange={(e) =>
+                        app.navigate(chapterPath(source, id, e.target.value))
+                      }
+                    >
+                      {editions.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.group || "Uncredited"} · {c.language}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <label className="settings-toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={!!prefs.spread}
+                    onChange={(e) =>
+                      setPrefs((p) => ({ ...p, spread: e.target.checked }))
+                    }
+                  />
+                  <span>Double-page spreads on wide screens</span>
+                </label>
+                <label className="settings-range">
+                  <span>
+                    Maximum page width
+                    <output>{prefs.width}px</output>
+                  </span>
+                  <input
+                    type="range"
+                    min="400"
+                    max="1400"
+                    step="50"
+                    value={prefs.width}
+                    onChange={(e) =>
+                      setPrefs((v) => ({ ...v, width: Number(e.target.value) }))
+                    }
+                  />
+                </label>
+              </section>
+              <section className="settings-group">
+                <h3>Quality</h3>
+                <label>
+                  Image quality
+                  <select
+                    aria-label="Image quality"
+                    value={prefs.quality}
+                    disabled={saved}
+                    onChange={(e) =>
+                      setPrefs((v) => ({
+                        ...v,
+                        quality: e.target.value as ReaderPrefs["quality"],
+                      }))
+                    }
+                  >
+                    <option value="saver">Data saver · faster loading</option>
+                    <option value="original">Original quality</option>
+                  </select>
+                </label>
+              </section>
+              {urls.length > 1 && (
+                <section className="settings-group">
+                  <details className="page-map">
+                    <summary>
+                      Jump to a page · {page + 1} / {urls.length}
+                    </summary>
+                    <div>
+                      {urls.map((url, i) => (
+                        <button
+                          key={i}
+                          aria-label={"Jump to page " + (i + 1)}
+                          aria-current={i === page ? "page" : undefined}
+                          onClick={() => {
+                            const n = pageAnchor(i, pages.length, step);
+                            pageRef.current = n;
+                            setPage(n);
+                            setSettings(false);
+                            if (prefs.mode !== "paged") scrollPage(n);
+                          }}
+                        >
+                          {saved && urls.length <= 120 && (
+                            <img
+                              src={url}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                            />
+                          )}
+                          {i + 1}
+                        </button>
+                      ))}
+                    </div>
+                  </details>
+                </section>
+              )}
+              <section className="settings-group settings-actions-group">
+                <div className="settings-actions">
+                  <button
+                    className="button primary reader-download"
+                    disabled={saved || downloading || !pages.length}
+                    onClick={() => void save()}
+                  >
+                    {saved ? (
+                      <>
+                        <Check size={16} />
+                        Saved offline
+                      </>
+                    ) : (
+                      <>
+                        <Download size={16} />
+                        {downloading
+                          ? "Saving " + downloaded + " / " + pages.length
+                          : "Download chapter"}
+                      </>
+                    )}
+                  </button>
+                  {downloading && (
+                    <button
+                      className="button"
+                      onClick={() => abortDownload.current?.abort()}
+                    >
+                      Cancel download
+                    </button>
+                  )}
+                </div>
+                <div className="settings-links">
+                  <button
+                    className="text-link"
+                    onClick={() =>
+                      app.navigate(
+                        "/manga/search/" +
+                          encodeURIComponent(media?.title || ""),
+                      )
+                    }
+                  >
+                    Find another source / edition
+                  </button>
+                  {!saved && (
+                    <button
+                      className="text-link"
+                      onClick={() => {
+                        setRetry((v) => v + 1);
+                        setSettings(false);
+                      }}
+                    >
+                      Refresh chapter image links
+                    </button>
+                  )}
+                </div>
+              </section>
+              <p className="settings-hint">
+                Pinch or double-tap to zoom. Drag a zoomed page to pan. Swipe or
+                use the arrow keys to turn pages — ← / → change page, Space goes
+                forward, tap the page to tuck controls away.
+              </p>
+            </div>
+          </aside>
+        </>
       )}
       {loading && (
         <div className="reader-loading">
@@ -1519,60 +1565,73 @@ export function MangaReader({
             Previous chapter
           </button>
         )}
-        <button
-          className="icon-button"
-          aria-label="Previous page"
-          disabled={loading || !pages.length || page === 0}
-          onClick={() => move(-1)}
-        >
-          {prefs.direction === "rtl" ? (
-            <ChevronRight size={22} />
-          ) : (
-            <ChevronLeft size={22} />
-          )}
-        </button>
-        <label className="reader-page-slider">
-          <span>
-            Page {page + 1}
-            {step === 2 && page + 1 < pages.length
-              ? "–" + (page + 2)
-              : ""} of {pages.length || "…"}
-          </span>
-          <input
-            aria-label="Go to manga page"
-            type="range"
-            min="1"
-            step={step}
-            max={pageAnchor(pages.length - 1, pages.length, step) + 1}
-            value={Math.min(page + 1, pages.length || 1)}
-            disabled={loading || !pages.length}
-            onChange={(e) => {
-              const n = pageAnchor(
-                Number(e.target.value) - 1,
-                pages.length,
-                step,
-              );
-              pageRef.current = n;
-              setPage(n);
-              if (prefs.mode !== "paged") scrollPage(n);
-            }}
-          />
-        </label>
-        <button
-          className="icon-button"
-          aria-label="Next page"
-          disabled={loading || !pages.length || end}
-          onClick={() => move(1)}
-        >
-          {prefs.direction === "rtl" ? (
-            <ChevronLeft size={22} />
-          ) : (
-            <ChevronRight size={22} />
-          )}
-        </button>
+        <div className="reader-nav">
+          <button
+            className="icon-button"
+            aria-label="Previous page"
+            disabled={loading || !pages.length || page === 0}
+            onClick={() => move(-1)}
+          >
+            {prefs.direction === "rtl" ? (
+              <ChevronRight size={22} />
+            ) : (
+              <ChevronLeft size={22} />
+            )}
+          </button>
+          <label className="reader-page-slider">
+            <span>
+              Page {page + 1}
+              {step === 2 && page + 1 < pages.length
+                ? "–" + (page + 2)
+                : ""}{" "}
+              <small>/ {pages.length || "…"}</small>
+            </span>
+            <input
+              aria-label="Go to manga page"
+              type="range"
+              min="1"
+              step={step}
+              max={pageAnchor(pages.length - 1, pages.length, step) + 1}
+              value={Math.min(page + 1, pages.length || 1)}
+              style={
+                {
+                  "--reader-progress":
+                    ((Math.min(page + 1, pages.length || 1) - 1) /
+                      Math.max(1, pages.length - 1)) *
+                      100 +
+                    "%",
+                } as React.CSSProperties
+              }
+              disabled={loading || !pages.length}
+              onChange={(e) => {
+                const n = pageAnchor(
+                  Number(e.target.value) - 1,
+                  pages.length,
+                  step,
+                );
+                pageRef.current = n;
+                setPage(n);
+                if (prefs.mode !== "paged") scrollPage(n);
+              }}
+            />
+          </label>
+          <button
+            className="icon-button"
+            aria-label="Next page"
+            disabled={loading || !pages.length || end}
+            onClick={() => move(1)}
+          >
+            {prefs.direction === "rtl" ? (
+              <ChevronLeft size={22} />
+            ) : (
+              <ChevronRight size={22} />
+            )}
+          </button>
+        </div>
         {nextChapter && (
           <button
             className="button next-chapter"
+            aria-label="Next chapter"
             disabled={!app.online && !nextSaved}
             title={
               !app.online && !nextSaved
@@ -1583,7 +1642,12 @@ export function MangaReader({
               app.navigate(chapterPath(source, id, nextChapter.id))
             }
           >
-            Next chapter
+            <span>Next chapter</span>
+            {prefs.direction === "rtl" ? (
+              <ChevronsLeft size={16} />
+            ) : (
+              <ChevronsRight size={16} />
+            )}
           </button>
         )}
       </footer>

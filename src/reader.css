@@ -1,0 +1,1820 @@
+/* Reader / viewer interface
+   Shared chrome for manga, books, PDF, comics and video; scoped overrides only. */
+
+/* ---------- Manga reader theme tokens ---------- */
+.manga-reader.ink {
+  --bg: #0f0e13;
+  --surface: #1b1922;
+  --sidebar: #131118;
+  --line: #353040;
+  --border: #353040;
+  --text: #f7f2f6;
+  --muted: #b9aebf;
+  --pink: #f4a9cc;
+  --pink-light: #2c2330;
+  --accent: #f4a9cc;
+  --accent-dark: #f4a9cc;
+  --tint: #2c2330;
+  --reader-glass: rgba(15, 14, 19, 0.78);
+  --reader-panel: #1b1922;
+  --reader-border: rgba(255, 255, 255, 0.12);
+  --reader-hairline: rgba(255, 255, 255, 0.09);
+  --reader-chip: rgba(255, 255, 255, 0.08);
+  --reader-chip-active: rgba(244, 169, 204, 0.22);
+  --reader-shimmer: rgba(255, 255, 255, 0.09);
+  --reader-active-bg: #f4a9cc;
+  --reader-active-fg: #22141b;
+  color-scheme: dark;
+  background: #0f0e13;
+}
+.manga-reader.paper {
+  --bg: #f2ede5;
+  --surface: #fffaf3;
+  --sidebar: #f7f2ea;
+  --line: #e4d9d3;
+  --border: #e4d9d3;
+  --text: #352b30;
+  --muted: #75646c;
+  --pink: #964067;
+  --pink-light: #f5e6ed;
+  --accent: #964067;
+  --accent-dark: #7c3354;
+  --tint: #f5e6ed;
+  --reader-glass: rgba(255, 250, 243, 0.86);
+  --reader-panel: #fffaf3;
+  --reader-border: rgba(53, 43, 48, 0.14);
+  --reader-hairline: rgba(53, 43, 48, 0.1);
+  --reader-chip: rgba(53, 43, 48, 0.06);
+  --reader-chip-active: rgba(150, 64, 103, 0.13);
+  --reader-shimmer: rgba(53, 43, 48, 0.08);
+  --reader-active-bg: #964067;
+  --reader-active-fg: #ffffff;
+  color-scheme: light;
+  background: #f2ede5;
+}
+
+/* ---------- Shared reader header ---------- */
+.manga-reader .immersive-header,
+.file-reader .immersive-header {
+  min-height: 0;
+  gap: 8px;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
+  background: var(--reader-glass, rgba(255, 250, 243, 0.86));
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+  backdrop-filter: blur(22px) saturate(1.25);
+  border-bottom: 1px solid var(--reader-border, var(--line));
+  box-shadow: none;
+  z-index: 52;
+  transition:
+    transform var(--motion-normal) var(--ease-ui),
+    opacity var(--motion-normal) var(--ease-ui),
+    visibility var(--motion-normal);
+}
+.immersive-reader .reader-title {
+  flex: 1;
+  min-width: 0;
+}
+.immersive-reader .reader-title h1 {
+  margin: 0;
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.25;
+  font-weight: 750;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.immersive-reader .reader-title span {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.immersive-reader .immersive-header .icon-button {
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
+  min-height: 42px;
+  padding: 0;
+  border-radius: 12px;
+  color: var(--text);
+  background: transparent;
+}
+.immersive-reader .immersive-header .icon-button:hover {
+  background: var(--reader-chip, var(--tint));
+}
+.immersive-reader .immersive-header .icon-button[aria-expanded="true"] {
+  background: var(--reader-chip-active, var(--tint));
+  color: var(--pink, var(--accent-dark));
+}
+.immersive-reader .reader-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.immersive-reader .reader-progress span {
+  display: block;
+  height: 100%;
+  border-radius: 0 2px 2px 0;
+  background: linear-gradient(90deg, var(--pink, var(--accent)), #f7c7dc);
+  transition: width 220ms var(--ease-ui);
+}
+
+/* ---------- Manga header controls ---------- */
+.manga-reader .immersive-header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding-top: calc(8px + env(safe-area-inset-top, 0px));
+}
+.manga-reader .layout-quick {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-chip);
+}
+.manga-reader .layout-quick button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.manga-reader .layout-quick button:hover {
+  color: var(--text);
+  background: transparent;
+  filter: none;
+}
+.manga-reader .layout-quick button[aria-pressed="true"] {
+  background: var(--reader-active-bg);
+  color: var(--reader-active-fg);
+}
+.manga-reader .immersive-header > select.chapter-select {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 190px;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-chip);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+.manga-reader .immersive-header > select.chapter-select:hover {
+  background: var(--reader-chip-active);
+}
+
+/* ---------- Manga canvas: full-bleed paged reading ---------- */
+.manga-reader .manga-canvas {
+  padding: 0;
+  min-height: 100dvh;
+  cursor: pointer;
+  background: var(--bg);
+}
+.manga-reader.mode-paged .manga-canvas {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100dvh;
+  min-height: 100dvh;
+  padding: 0;
+  overflow: hidden;
+}
+.manga-reader:not(.chrome-hidden).mode-paged.fit-height .manga-canvas {
+  padding: calc(64px + env(safe-area-inset-top, 0px)) 16px
+    calc(76px + env(safe-area-inset-bottom, 0px));
+}
+.manga-reader .manga-page,
+.manga-reader .manga-spacer {
+  margin-inline: auto;
+  width: min(100%, var(--manga-width));
+  background: transparent;
+  border-radius: 0;
+}
+.manga-reader .manga-page img {
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+.manga-reader .manga-page.is-ready img {
+  opacity: 1;
+}
+.manga-reader.mode-paged.fit-height .manga-page {
+  height: 100%;
+  max-height: 100%;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.manga-reader.mode-paged.fit-height .manga-page img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.manga-reader.mode-paged.fit-width .manga-canvas {
+  display: block;
+  height: auto;
+  min-height: 100dvh;
+  padding: calc(70px + env(safe-area-inset-top, 0px)) 0
+    calc(88px + env(safe-area-inset-bottom, 0px));
+  overflow: visible;
+}
+.manga-reader.mode-paged.fit-width .manga-page {
+  width: min(100%, var(--manga-width));
+  height: auto;
+  margin: 0 auto;
+}
+.manga-reader.mode-paged.fit-width .manga-page img {
+  width: 100%;
+  height: auto;
+  object-fit: initial;
+}
+.manga-reader.mode-paged .zoom-surface {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.manga-reader.mode-paged.fit-width .zoom-surface {
+  height: auto;
+  overflow: visible;
+}
+.manga-reader.mode-paged .zoom-layer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+.manga-reader.mode-paged.fit-width .zoom-layer {
+  display: block;
+  height: auto;
+}
+.manga-reader.mode-paged .manga-spread {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  width: 100%;
+  height: 100%;
+}
+.manga-reader.mode-paged .manga-spread .manga-page {
+  margin: 0;
+}
+.manga-reader.mode-paged.fit-height
+  .manga-spread:has(figure:nth-child(2))
+  figure {
+  max-width: 50%;
+  height: 100%;
+}
+.manga-reader.mode-paged.fit-width .manga-spread {
+  display: block;
+  height: auto;
+}
+.manga-reader.mode-vertical .manga-canvas,
+.manga-reader.mode-webtoon .manga-canvas {
+  padding: calc(74px + env(safe-area-inset-top, 0px)) 0
+    calc(92px + env(safe-area-inset-bottom, 0px));
+}
+.manga-reader.mode-vertical .manga-page,
+.manga-reader.mode-vertical .manga-spacer,
+.manga-reader.mode-webtoon .manga-page,
+.manga-reader.mode-webtoon .manga-spacer {
+  scroll-margin-top: calc(68px + env(safe-area-inset-top, 0px));
+}
+.manga-reader.mode-vertical .manga-canvas > * + * {
+  margin-top: 10px;
+}
+.manga-reader.mode-webtoon .manga-canvas > * + * {
+  margin-top: 0;
+}
+.manga-reader.mode-vertical .manga-page,
+.manga-reader.mode-webtoon .manga-page {
+  background: var(--surface);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.manga-reader.mode-webtoon .manga-page {
+  border-radius: 0;
+  background: transparent;
+}
+.manga-reader.mode-webtoon .manga-page,
+.manga-reader.mode-webtoon .manga-spacer {
+  width: min(100%, var(--manga-width));
+}
+.manga-reader.chrome-hidden .manga-canvas {
+  padding: 0;
+}
+.manga-reader.chrome-hidden.mode-paged.fit-height .manga-page {
+  height: 100%;
+  max-height: 100%;
+}
+.manga-reader.chrome-hidden .immersive-footer {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---------- Page placeholders and errors ---------- */
+.manga-reader .page-placeholder {
+  gap: 14px;
+  color: var(--muted);
+  background: var(--surface);
+  border-radius: inherit;
+}
+.manga-reader.mode-paged .page-placeholder {
+  background:
+    radial-gradient(circle at 50% 42%, var(--surface), var(--bg) 72%);
+}
+.manga-reader .page-skeleton {
+  position: relative;
+  display: block;
+  width: min(56vw, 250px);
+  aspect-ratio: 3 / 4;
+  max-height: 36vh;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--reader-chip);
+  border: 1px solid var(--reader-border);
+}
+.manga-reader .page-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    var(--reader-shimmer) 45%,
+    transparent 70%
+  );
+  transform: translateX(-100%);
+  animation: reader-shimmer 1.5s ease-in-out infinite;
+}
+.manga-reader .page-placeholder-label {
+  padding: 6px 13px;
+  border: 1px solid var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-glass);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.manga-reader .page-placeholder[role="alert"] {
+  color: var(--text);
+  gap: 10px;
+}
+.manga-reader .page-placeholder[role="alert"] svg {
+  color: var(--pink);
+}
+.manga-reader .page-placeholder[role="alert"] strong {
+  font-size: 15px;
+}
+.manga-reader .page-placeholder[role="alert"] p {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* ---------- Zoom pill ---------- */
+.immersive-reader .zoom-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 3px;
+  border: 1px solid var(--reader-border, var(--line));
+  border-radius: 999px;
+  background: var(--reader-glass, rgba(255, 250, 243, 0.86));
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  color: var(--text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+.immersive-reader .zoom-controls .icon-button {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--text);
+}
+.immersive-reader .zoom-controls .icon-button:hover:not(:disabled) {
+  background: var(--reader-chip, var(--tint));
+}
+.immersive-reader .zoom-controls .text-button {
+  min-width: 50px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.manga-reader .zoom-controls {
+  position: absolute;
+  top: auto;
+  right: 14px;
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  z-index: 32;
+}
+.file-reader .zoom-controls {
+  top: 10px;
+  right: 12px;
+  background: rgba(20, 17, 26, 0.72);
+  color: #fff6fb;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+.file-reader .zoom-controls .icon-button,
+.file-reader .zoom-controls .text-button {
+  color: #fff6fb;
+}
+.file-reader .zoom-controls .icon-button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* ---------- Reader footer ---------- */
+.manga-reader .immersive-footer {
+  left: 50%;
+  right: auto;
+  bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  width: min(720px, calc(100vw - 24px));
+  min-height: 0;
+  gap: 8px;
+  padding: 7px 9px;
+  transform: translateX(-50%);
+  border: 1px solid var(--reader-border);
+  border-radius: 22px;
+  background: var(--reader-glass);
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+  backdrop-filter: blur(22px) saturate(1.25);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
+  transition:
+    transform var(--motion-normal) var(--ease-ui),
+    opacity var(--motion-normal) var(--ease-ui),
+    visibility var(--motion-normal);
+  z-index: 40;
+}
+.manga-reader .immersive-footer.reader-chrome-hidden {
+  transform: translate(-50%, 130%);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.manga-reader .reader-nav {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  gap: 4px;
+  min-width: 0;
+}
+.manga-reader .immersive-footer .icon-button {
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
+  min-height: 42px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--text);
+}
+.manga-reader .immersive-footer .icon-button:hover:not(:disabled) {
+  background: var(--reader-chip);
+}
+.manga-reader .immersive-footer .icon-button:disabled {
+  opacity: 0.32;
+}
+.manga-reader .reader-page-slider {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.manga-reader .reader-page-slider > span {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  padding-left: 2px;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.manga-reader .reader-page-slider > span small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+.manga-reader .reader-page-slider input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+}
+.manga-reader .reader-page-slider input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--pink) var(--reader-progress, 0%),
+    var(--reader-chip) var(--reader-progress, 0%)
+  );
+}
+.manga-reader .reader-page-slider input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  border: 2px solid var(--surface);
+  background: var(--pink);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.32);
+}
+.manga-reader .reader-page-slider input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--reader-chip);
+}
+.manga-reader .reader-page-slider input[type="range"]::-moz-range-progress {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--pink);
+}
+.manga-reader .reader-page-slider input[type="range"]::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--pink);
+}
+.manga-reader .immersive-footer .previous-chapter {
+  display: none;
+}
+.manga-reader .immersive-footer .next-chapter {
+  flex: 0 0 auto;
+  height: 42px;
+  min-height: 42px;
+  padding: 0 14px;
+  gap: 4px;
+  border: 1px solid var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-chip);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.manga-reader .immersive-footer .next-chapter:hover:not(:disabled) {
+  background: var(--reader-chip-active);
+  filter: none;
+}
+.manga-reader .reader-show-controls {
+  right: 16px;
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  width: 46px;
+  height: 46px;
+  border-color: var(--reader-border);
+  background: var(--reader-glass);
+  color: var(--text);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+}
+.manga-reader .reader-focus-controls {
+  opacity: 0;
+  pointer-events: none;
+}
+.manga-reader .reader-focus-controls:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* ---------- Settings sheets (manga + book) ---------- */
+.reader-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 48;
+  background: rgba(8, 7, 11, 0.5);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  animation: reader-fade 0.18s ease;
+}
+.manga-settings,
+.reader-settings-sheet {
+  --sheet-bg: var(--surface);
+  --sheet-text: var(--text);
+  --sheet-muted: var(--muted);
+  --sheet-border: var(--reader-border, var(--line));
+  --sheet-chip: var(--reader-chip, var(--tint));
+  --sheet-input-bg: var(--bg);
+  --sheet-accent: var(--pink, var(--accent));
+  position: fixed;
+  top: 84px;
+  right: 16px;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  width: min(380px, calc(100vw - 32px));
+  max-height: calc(100dvh - 180px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--sheet-border);
+  border-radius: 24px;
+  background: var(--sheet-bg);
+  color: var(--sheet-text);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.4);
+  animation: reader-sheet-pop 0.24s var(--ease-ui);
+}
+.reader-settings-sheet {
+  width: min(370px, calc(100vw - 32px));
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 0;
+}
+.manga-settings .sheet-head,
+.reader-settings-sheet .sheet-head {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex: 0 0 auto;
+  padding: 18px 18px 12px;
+  border-bottom: 1px solid var(--sheet-border);
+  background: var(--sheet-bg);
+}
+.manga-settings .sheet-head h2,
+.reader-settings-sheet .sheet-head h2 {
+  margin: 0;
+  color: var(--sheet-text);
+  font-size: 17px;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+.manga-settings .sheet-head p,
+.reader-settings-sheet .sheet-head p {
+  margin: 4px 0 0;
+  color: var(--sheet-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.manga-settings .sheet-head .icon-button,
+.reader-settings-sheet .sheet-head .icon-button {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
+  margin: -5px -5px 0 0;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--sheet-muted);
+  background: transparent;
+}
+.manga-settings .sheet-head .icon-button:hover,
+.reader-settings-sheet .sheet-head .icon-button:hover {
+  background: var(--sheet-chip);
+  color: var(--sheet-text);
+}
+.manga-settings .sheet-scroll,
+.reader-settings-sheet .sheet-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 4px 18px 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.reader-settings-sheet .sheet-scroll {
+  padding-top: 16px;
+}
+.settings-group {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--sheet-border);
+}
+.settings-group:last-of-type {
+  border-bottom: 0;
+}
+.settings-group h3 {
+  margin: 0 0 10px;
+  color: var(--sheet-muted);
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.manga-settings .settings-grid > label:first-child,
+.manga-settings .settings-grid > label:nth-child(4) {
+  grid-column: 1 / -1;
+}
+.settings-grid label,
+.settings-wide,
+.settings-group > label,
+.reading-size-control {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  color: var(--sheet-text);
+  font-size: 12px;
+  font-weight: 650;
+}
+.manga-settings select,
+.reader-settings-sheet select {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  padding: 0 10px;
+  border: 1px solid var(--sheet-border);
+  border-radius: 12px;
+  background: var(--sheet-input-bg);
+  color: var(--sheet-text);
+  font-size: 12.5px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+}
+.manga-settings select:disabled,
+.reader-settings-sheet select:disabled {
+  opacity: 0.6;
+}
+.manga-settings label.settings-toggle-row,
+.reader-settings-sheet label.settings-toggle-row,
+.settings-toggle-row {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--sheet-chip);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  cursor: pointer;
+}
+.settings-toggle-row input,
+.manga-settings label.settings-toggle-row input {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--sheet-accent);
+}
+.settings-range {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--sheet-text);
+  font-size: 12px;
+  font-weight: 650;
+}
+.settings-range > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.settings-range output {
+  color: var(--sheet-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.manga-settings input[type="range"],
+.reader-settings-sheet input[type="range"] {
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--sheet-accent);
+}
+.reader-settings-sheet .settings-grid {
+  margin-bottom: 2px;
+}
+.reading-size-control .row {
+  height: 42px;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0 4px;
+  border: 1px solid var(--sheet-border);
+  border-radius: 12px;
+  background: var(--sheet-input-bg);
+}
+.reading-size-control .icon-button {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--sheet-text);
+}
+.reading-size-control .icon-button:hover {
+  background: var(--sheet-chip);
+}
+.reading-size-value {
+  color: var(--sheet-text);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.settings-actions-group {
+  padding-bottom: 8px;
+}
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.settings-actions .button {
+  flex: 1 1 auto;
+  min-height: 42px;
+  border-radius: 12px;
+  font-size: 12.5px;
+}
+.manga-reader .reader-download {
+  border-color: transparent;
+  background: var(--reader-active-bg);
+  color: var(--reader-active-fg);
+}
+.manga-reader .reader-download:hover:not(:disabled) {
+  background: var(--reader-active-bg);
+  filter: brightness(1.05);
+}
+.manga-reader .reader-download:disabled {
+  opacity: 0.62;
+}
+.settings-links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 12px;
+}
+.settings-links .text-link {
+  color: var(--sheet-accent);
+  font-size: 12px;
+  font-weight: 650;
+}
+.settings-hint {
+  margin: 6px 0 0;
+  color: var(--sheet-muted);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.page-map {
+  margin: 0;
+}
+.page-map summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--sheet-border);
+  border-radius: 12px;
+  background: var(--sheet-chip);
+  color: var(--sheet-text);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+}
+.page-map summary::-webkit-details-marker {
+  display: none;
+}
+.page-map summary::after {
+  content: "+";
+  color: var(--sheet-muted);
+  font-size: 16px;
+  font-weight: 500;
+}
+.page-map[open] summary::after {
+  content: "−";
+}
+.page-map > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
+  gap: 6px;
+  max-height: 196px;
+  margin-top: 10px;
+  padding-right: 2px;
+  overflow-y: auto;
+}
+.page-map button {
+  position: relative;
+  min-height: 42px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--sheet-border);
+  border-radius: 10px;
+  background: var(--sheet-input-bg);
+  color: var(--sheet-text);
+  font-size: 11px;
+  font-weight: 650;
+}
+.page-map button img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.24;
+  object-fit: cover;
+}
+.page-map button[aria-current="page"] {
+  border-color: var(--sheet-accent);
+  background: var(--sheet-chip);
+  box-shadow: 0 0 0 1px var(--sheet-accent);
+}
+
+/* ---------- Manga loading / error / chapter end ---------- */
+.manga-reader .reader-loading {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 90px 24px;
+}
+.manga-reader .manga-error {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 100px 24px;
+  color: var(--text);
+  text-align: center;
+}
+.manga-reader .manga-error svg {
+  color: var(--pink);
+}
+.manga-reader .manga-error h2 {
+  font-size: 22px;
+}
+.manga-reader .manga-error p {
+  max-width: 420px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.manga-reader .manga-error .row {
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 8px;
+}
+.manga-reader .chapter-end {
+  max-width: 720px;
+  padding: 96px 22px 150px;
+  color: var(--text);
+}
+.manga-reader .chapter-end > span {
+  font-size: 2rem;
+}
+.manga-reader .chapter-end h2 {
+  margin: 8px 0 18px;
+  font-size: 24px;
+  color: var(--text);
+}
+.manga-reader .button.primary {
+  border-color: transparent;
+  background: var(--reader-active-bg);
+  color: var(--reader-active-fg);
+}
+.manga-reader .button.primary:hover:not(:disabled) {
+  background: var(--reader-active-bg);
+  filter: brightness(1.05);
+  color: var(--reader-active-fg);
+}
+.manga-reader .reader-notice .button:not(.primary) {
+  background: var(--reader-chip);
+  color: var(--text);
+  border-color: var(--reader-border);
+}
+
+/* ---------- Book / file reader palette ---------- */
+.file-reader.book-room {
+  --bg: #f4eee6;
+  --surface: #fffdf8;
+  --sidebar: #f8f2ea;
+  --text: #33292d;
+  --muted: #75646c;
+  --line: #e7dcd4;
+  --border: #e7dcd4;
+  --accent: #a04a72;
+  --accent-dark: #843657;
+  --tint: #f5e6ed;
+  --pink: #964067;
+  --pink-light: #f5e6ed;
+  --reader-glass: rgba(250, 245, 238, 0.88);
+  --reader-border: rgba(51, 41, 45, 0.13);
+  --reader-chip: rgba(51, 41, 45, 0.06);
+  --reader-chip-active: rgba(150, 64, 103, 0.13);
+  --reader-active-bg: #964067;
+  --reader-active-fg: #ffffff;
+  --reader-paper: #fffdf8;
+  --reader-paper-line: rgba(51, 41, 45, 0.1);
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100dvh;
+}
+.file-reader.theater {
+  --bg: #121018;
+  --surface: #1c1824;
+  --sidebar: #16131d;
+  --text: #f5eef3;
+  --muted: #b8adbf;
+  --line: #30293a;
+  --border: #30293a;
+  --accent: #d69cbb;
+  --accent-dark: #f0b8d5;
+  --tint: #2a2131;
+  --pink: #f2adce;
+  --pink-light: #2a2131;
+  --reader-glass: rgba(18, 16, 24, 0.84);
+  --reader-border: rgba(255, 255, 255, 0.13);
+  --reader-chip: rgba(255, 255, 255, 0.08);
+  --reader-chip-active: rgba(242, 173, 206, 0.18);
+  --reader-active-bg: #f2adce;
+  --reader-active-fg: #21141b;
+  --reader-paper: #1c1824;
+  --reader-paper-line: rgba(255, 255, 255, 0.1);
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100dvh;
+}
+.file-reader .immersive-header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  padding-top: calc(10px + env(safe-area-inset-top, 0px));
+  padding-bottom: 10px;
+}
+.file-reader .file-reader-content {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: calc(72px + env(safe-area-inset-top, 0px)) 16px
+    calc(98px + env(safe-area-inset-bottom, 0px));
+}
+.file-reader .reader-toolbar {
+  width: min(100%, 920px);
+  margin: 0 auto 12px;
+  padding: 8px 14px;
+  border: 1px solid var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-glass);
+  color: var(--muted);
+  font-size: 12px;
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+.file-reader .reader-toolbar .button {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border-color: var(--reader-border);
+  background: var(--reader-chip);
+  color: var(--text);
+  font-size: 12px;
+}
+.file-reader .reader-toolbar .button:hover {
+  background: var(--reader-chip-active);
+}
+
+/* ---------- File reader top bars ---------- */
+.reader-chapter-bar {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin: 0 auto 12px;
+}
+.reader-chapter-bar label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 520px);
+  min-width: 0;
+  padding: 4px 8px 4px 13px;
+  border: 1px solid var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-glass);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+.reader-chapter-bar label > svg {
+  flex: 0 0 auto;
+  color: var(--accent-dark);
+}
+.reader-chapter-bar label > span {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.reader-chapter-bar select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+}
+.book-jump {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: min(100%, 520px);
+  margin: 0 auto 12px;
+  padding: 4px 8px 4px 14px;
+  border: 1px solid var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-glass);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+.book-jump select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+}
+.book-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: min(100%, 720px);
+  margin: 0 auto 12px;
+}
+.book-tools form {
+  display: flex;
+  flex: 1 1 230px;
+  gap: 6px;
+  max-width: 340px;
+  margin: 0;
+}
+.book-tools input[type="search"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 40px;
+  padding: 0 15px;
+  border: 1px solid var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-glass);
+  color: var(--text);
+  font-size: 12.5px;
+}
+.book-tools .button {
+  min-height: 40px;
+  padding: 0 13px;
+  border-color: var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-glass);
+  color: var(--text);
+  font-size: 12px;
+}
+.book-tools .button:hover {
+  background: var(--reader-chip-active);
+}
+.book-tools [role="status"],
+.book-tools [role="alert"] {
+  flex: 1 0 100%;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* ---------- Book body surfaces ---------- */
+.file-reader .text-reader {
+  max-height: none;
+  min-height: calc(100dvh - 220px);
+  margin: 0 auto;
+  padding: clamp(28px, 5vw, 58px) clamp(22px, 6vw, 64px) 64px;
+  overflow: visible;
+  border: 1px solid var(--reader-paper-line);
+  border-radius: 22px;
+  background: var(--reader-paper);
+  color: var(--text);
+  box-shadow: 0 16px 50px rgba(70, 48, 38, 0.09);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.file-reader .epub-reader {
+  max-width: 1020px;
+  margin: 0 auto;
+  padding: 0;
+}
+.file-reader .epub-reader iframe {
+  display: block;
+  width: 100%;
+  height: calc(
+    100dvh - 210px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+  );
+  min-height: 400px;
+  border: 1px solid var(--reader-paper-line);
+  border-radius: 22px;
+  background: #fffdf9;
+  box-shadow: 0 18px 55px rgba(68, 46, 36, 0.1);
+}
+.file-reader .comic-reader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-height: none;
+  overflow: visible;
+  background: transparent;
+  text-align: center;
+}
+.file-reader .comic-reader > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-glass);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.file-reader .comic-reader > label input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.file-reader .comic-reader .zoom-surface {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: calc(
+    100dvh - 250px - env(safe-area-inset-top, 0px) - env(
+        safe-area-inset-bottom,
+        0px
+      )
+  );
+  height: auto;
+  overflow: visible;
+}
+.file-reader .comic-reader .zoom-layer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+.file-reader .comic-reader .comic-spread {
+  width: 100%;
+}
+.file-reader .comic-reader img {
+  max-width: 100%;
+  max-height: calc(100dvh - 230px);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 14px 44px rgba(55, 38, 32, 0.2);
+}
+.file-reader .pdf-book {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(100%, 1120px);
+  margin: 0 auto;
+  padding: 0;
+}
+.file-reader .pdf-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+}
+.file-reader .pdf-toolbar .pdf-page-field,
+.file-reader .pdf-page-field {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 5px 8px 5px 14px;
+  border: 1px solid var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-glass);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+.file-reader .pdf-page-field input {
+  width: 58px;
+  height: 34px;
+  padding: 0 6px;
+  border: 1px solid var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-paper);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 700;
+  text-align: center;
+}
+.file-reader .pdf-page-total {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.file-reader .pdf-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-glass);
+  color: var(--text);
+}
+.file-reader .pdf-zoom .icon-button {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--text);
+}
+.file-reader .pdf-zoom .icon-button:hover:not(:disabled) {
+  background: var(--reader-chip);
+}
+.file-reader .pdf-zoom span {
+  min-width: 46px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.file-reader .pdf-loading,
+.file-reader .pdf-error {
+  margin: 4px 0;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.file-reader .pdf-error {
+  color: #a3324a;
+}
+.file-reader .pdf-canvas-scroll {
+  min-height: 300px;
+  max-height: calc(100dvh - 250px);
+  padding: 18px;
+  overflow: auto;
+  border: 1px solid var(--reader-border);
+  border-radius: 18px;
+  background: #e7ded4;
+}
+.file-reader .pdf-canvas-scroll canvas {
+  display: block;
+  max-width: none;
+  margin: 0 auto;
+  height: auto;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 12px 36px rgba(48, 32, 26, 0.22);
+}
+.file-reader .pdf-text-details {
+  padding: 2px 15px;
+  border: 1px solid var(--reader-border);
+  border-radius: 14px;
+  background: var(--reader-glass);
+  color: var(--muted);
+  font-size: 12px;
+}
+.file-reader .pdf-text-details summary {
+  min-height: 42px;
+  color: var(--text);
+  font-weight: 650;
+}
+.file-reader .pdf-selectable-text {
+  padding: 4px 0 14px;
+  color: var(--text);
+  line-height: 1.8;
+}
+
+/* ---------- File reader footer ---------- */
+.file-reader .reader-footer {
+  position: fixed;
+  left: 50%;
+  right: auto;
+  bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 6px;
+  width: min(600px, calc(100vw - 20px));
+  margin: 0;
+  padding: 7px 9px;
+  transform: translateX(-50%);
+  border: 1px solid var(--reader-border);
+  border-radius: 999px;
+  background: var(--reader-glass);
+  color: var(--muted);
+  font-size: 12px;
+  box-shadow: 0 12px 38px rgba(55, 40, 35, 0.18);
+  -webkit-backdrop-filter: blur(20px) saturate(1.2);
+  backdrop-filter: blur(20px) saturate(1.2);
+}
+.file-reader .reader-footer .button {
+  min-height: 42px;
+  padding: 0 13px;
+  gap: 3px;
+  border-color: transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.file-reader .reader-footer .button:hover:not(:disabled) {
+  background: var(--reader-chip);
+}
+.file-reader .reader-footer .button:disabled {
+  opacity: 0.34;
+}
+.file-reader .reader-page-count {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.file-reader .reader-page-count strong {
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 750;
+}
+.file-reader .reader-footer .reader-complete {
+  padding: 0 16px;
+  border-color: transparent;
+  background: var(--reader-active-bg);
+  color: var(--reader-active-fg);
+  gap: 6px;
+}
+.file-reader .reader-footer .reader-complete:hover:not(:disabled) {
+  background: var(--reader-active-bg);
+  filter: brightness(1.05);
+}
+
+/* ---------- Reader notes, comments and bookmarks ---------- */
+.file-reader.book-room .media-comments,
+.file-reader.book-room .annotations,
+.file-reader.book-room .annotation-panel,
+.file-reader.book-room .reader-notice {
+  width: min(100%, 820px);
+  margin: 18px auto;
+  border-color: var(--reader-border);
+  background: var(--reader-paper);
+  color: var(--text);
+  box-shadow: 0 10px 34px rgba(70, 48, 38, 0.06);
+}
+.file-reader.book-room .reader-notice {
+  padding: 46px 24px;
+  border: 1px solid var(--reader-border);
+  border-radius: 22px;
+}
+.file-reader.book-room .reader-notice p {
+  color: var(--muted);
+}
+.file-reader.book-room .annotations > .button,
+.file-reader.book-room .comments-heading {
+  color: var(--text);
+}
+.file-reader.chrome-hidden .immersive-header,
+.file-reader.chrome-hidden .reader-toolbar,
+.file-reader.chrome-hidden .reader-footer,
+.file-reader.chrome-hidden .reading-options,
+.file-reader.chrome-hidden .reader-chapter-bar,
+.file-reader.chrome-hidden .book-jump,
+.file-reader.chrome-hidden .book-tools,
+.file-reader.chrome-hidden .comic-reader > label {
+  display: none;
+}
+.file-reader.chrome-hidden .file-reader-content {
+  padding-block: 0;
+}
+.file-reader.chrome-hidden .epub-reader iframe {
+  height: 100dvh;
+  border-radius: 0;
+  border: 0;
+}
+.file-reader.chrome-hidden .comic-reader img {
+  max-height: 100dvh;
+}
+.file-reader .reader-tap-zone {
+  height: 56px;
+  cursor: pointer;
+}
+
+/* ---------- Shared modal sheets on small screens ---------- */
+@media (max-width: 720px) {
+  .manga-reader .immersive-header {
+    display: grid;
+    grid-template-columns: 42px minmax(0, 1fr) 42px 42px;
+    row-gap: 2px;
+    column-gap: 2px;
+    padding: calc(6px + env(safe-area-inset-top, 0px)) 10px 6px;
+  }
+  .manga-reader .immersive-header > .icon-button:first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .manga-reader .immersive-header > .reader-title {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .manga-reader .immersive-header > .layout-quick {
+    display: none;
+  }
+  .manga-reader
+    .immersive-header
+    > .icon-button[aria-label="Reader settings"] {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .manga-reader .immersive-header > .fullscreen-button {
+    grid-column: 4;
+    grid-row: 1;
+  }
+  .manga-reader .immersive-header > select.chapter-select {
+    grid-column: 2 / -1;
+    grid-row: 2;
+    justify-self: start;
+    width: auto;
+    max-width: min(240px, 100%);
+    height: 30px;
+    padding: 0 10px;
+    font-size: 11.5px;
+    background: var(--reader-chip);
+  }
+  .manga-reader .immersive-header .reader-title h1 {
+    font-size: 15px;
+  }
+  .manga-reader .immersive-header .reader-title span {
+    font-size: 11px;
+  }
+  .manga-reader .immersive-footer {
+    width: calc(100vw - 16px);
+    bottom: max(8px, env(safe-area-inset-bottom, 0px));
+    padding: 6px 8px;
+    border-radius: 20px;
+    gap: 6px;
+  }
+  .manga-reader:not(.chrome-hidden).mode-paged.fit-height .manga-canvas {
+    padding: calc(94px + env(safe-area-inset-top, 0px)) 6px
+      calc(70px + env(safe-area-inset-bottom, 0px));
+  }
+  .manga-reader:not(.chrome-hidden).mode-paged.fit-width .manga-canvas,
+  .manga-reader:not(.chrome-hidden).mode-vertical .manga-canvas,
+  .manga-reader:not(.chrome-hidden).mode-webtoon .manga-canvas {
+    padding-top: calc(98px + env(safe-area-inset-top, 0px));
+  }
+  .manga-reader.mode-vertical .manga-page,
+  .manga-reader.mode-vertical .manga-spacer,
+  .manga-reader.mode-webtoon .manga-page,
+  .manga-reader.mode-webtoon .manga-spacer {
+    scroll-margin-top: calc(98px + env(safe-area-inset-top, 0px));
+  }
+  .manga-reader .immersive-footer .icon-button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .manga-reader .immersive-footer .next-chapter {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+  .manga-reader .immersive-footer .next-chapter span {
+    display: none;
+  }
+  .manga-reader .manga-settings,
+  .reader-settings-sheet {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-height: 84dvh;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    border-radius: 24px 24px 0 0;
+    animation: reader-sheet-up 0.28s var(--ease-ui);
+  }
+  .manga-settings .sheet-head,
+  .reader-settings-sheet .sheet-head {
+    padding-top: 22px;
+  }
+  .manga-settings .sheet-head::before,
+  .reader-settings-sheet .sheet-head::before {
+    content: "";
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    width: 36px;
+    height: 4px;
+    margin-left: -18px;
+    border-radius: 999px;
+    background: var(--sheet-border);
+  }
+  .file-reader .immersive-header {
+    padding-left: 10px;
+    padding-right: 10px;
+    gap: 4px;
+  }
+  .file-reader .file-reader-content {
+    padding: calc(68px + env(safe-area-inset-top, 0px)) 10px
+      calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+  .file-reader .reader-title h1 {
+    font-size: 15px;
+  }
+  .file-reader .text-reader {
+    min-height: calc(100dvh - 210px);
+    padding: 28px 22px 52px;
+    border-radius: 16px;
+  }
+  .file-reader .epub-reader iframe {
+    height: calc(
+      100dvh - 222px - env(safe-area-inset-top, 0px) - env(
+          safe-area-inset-bottom,
+          0px
+        )
+    );
+    border-radius: 16px;
+  }
+  .file-reader .reader-footer {
+    width: calc(100vw - 16px);
+    bottom: max(8px, env(safe-area-inset-bottom, 0px));
+    padding: 6px 8px;
+  }
+  .file-reader .reader-footer .button {
+    min-height: 40px;
+  }
+  .file-reader .pdf-canvas-scroll {
+    padding: 12px;
+    border-radius: 14px;
+  }
+  .file-reader .comic-reader img {
+    max-height: calc(100dvh - 220px);
+  }
+}
+@media (max-width: 520px) {
+  .file-reader .reader-step {
+    width: 40px;
+    padding: 0;
+  }
+  .file-reader .reader-step span {
+    display: none;
+  }
+  .file-reader .reader-complete {
+    padding: 0 12px;
+    font-size: 11.5px;
+  }
+  .reader-chapter-bar label {
+    gap: 6px;
+    padding-left: 10px;
+  }
+  .reader-chapter-bar label > span {
+    display: none;
+  }
+}
+
+/* ---------- Motion ---------- */
+@keyframes reader-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes reader-sheet-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes reader-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes reader-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .manga-settings,
+  .reader-settings-sheet,
+  .reader-sheet-backdrop,
+  .manga-reader .page-skeleton::after {
+    animation: none;
+  }
+  .manga-reader .manga-page img,
+  .immersive-reader .reader-progress span {
+    transition: none;
+  }
+}
+[data-motion="reduced"] .manga-settings,
+[data-motion="reduced"] .reader-settings-sheet,
+[data-motion="reduced"] .reader-sheet-backdrop,
+[data-motion="reduced"] .manga-reader .page-skeleton::after {
+  animation: none;
+}
+[data-motion="reduced"] .manga-reader .manga-page img,
+[data-motion="reduced"] .immersive-reader .reader-progress span {
+  transition: none;
+}

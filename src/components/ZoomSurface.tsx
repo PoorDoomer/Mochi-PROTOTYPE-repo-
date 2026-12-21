@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Minus, Plus } from "lucide-react";
 export function ZoomSurface({
   children,
   pageKey,
@@ -80,14 +81,17 @@ export function ZoomSurface({
       }}
     >
       {controls && (
-        <div className="zoom-controls" onClick={(e) => e.stopPropagation()}>
+        <div
+          className={"zoom-controls" + (zoom > 1 ? " is-zoomed" : "")}
+          onClick={(e) => e.stopPropagation()}
+        >
           <button
             className="icon-button"
             aria-label="Zoom out"
             disabled={zoom <= 1}
             onClick={() => change(zoom - 0.25)}
           >
-            −
+            <Minus size={15} />
           </button>
           <button
             className="text-button"
@@ -102,7 +106,7 @@ export function ZoomSurface({
             disabled={zoom >= 4}
             onClick={() => change(zoom + 0.25)}
           >
-            +
+            <Plus size={15} />
           </button>
         </div>
       )}

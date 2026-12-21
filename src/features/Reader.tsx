@@ -24,6 +24,7 @@ import {
   Play,
   Settings2,
   Maximize,
+  X,
 } from "lucide-react";
 import type { Entry, Addon, Media } from "../core/types";
 import { visitEntry } from "../core/history";
@@ -77,7 +78,10 @@ export function Reader({
   const [readingSettings, setReadingSettings] = useState(false);
   useEffect(() => {
     const restore = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setImmersive(false);
+      if (e.key === "Escape") {
+        setImmersive(false);
+        setReadingSettings(false);
+      }
     };
     const changed = () => {
       if (!document.fullscreenElement) setImmersive(false);
@@ -955,6 +959,20 @@ export function Reader({
       savePlaybackPosition({ seconds: v.currentTime, duration: v.duration });
     onClose();
   };
+  const readerProgress =
+    !isVideo && max > 0
+      ? Math.min(
+          100,
+          Math.round(((Math.min(max, page + step)) / max) * 100),
+        )
+      : 0;
+  const readerSubtitle = [
+    kindLabels[media.kind],
+    chapters[page]?.title,
+    !isVideo && max > 1 ? page + 1 + " of " + max : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <main
       id="main-content"
@@ -974,7 +992,10 @@ export function Reader({
         >
           <ArrowLeft size={20} />
         </button>
-        <h1>{media.title}</h1>
+        <div className="reader-title">
+          <h1>{media.title}</h1>
+          {readerSubtitle && <span>{readerSubtitle}</span>}
+        </div>
         {isVideo &&
           selecting &&
             !media.localFile &&
@@ -1014,33 +1035,86 @@ export function Reader({
             <Settings2 size={20} />
           </button>
         )}
+        {!isVideo && (
+          <div className="reader-progress" aria-hidden="true">
+            <span style={{ width: readerProgress + "%" }} />
+          </div>
+        )}
       </header>
-      {immersive && (
-        <button
-          className="reader-tap-zone"
-          aria-label="Show reader controls"
-          onClick={() => setImmersive(false)}
-        />
-      )}
-      <div className="file-reader-content">
-        {typography && readingSettings && (
-          <div className="reading-options">
-            <label>
-              Font
-              <select
-                aria-label="Reading font"
-                value={app.prefs.readingFont}
-                onChange={(e) =>
-                  app.setPrefs({ readingFont: e.target.value as any })
-                }
+      {typography && readingSettings && (
+        <>
+          <div
+            className="reader-sheet-backdrop"
+            aria-hidden="true"
+            onClick={() => setReadingSettings(false)}
+          />
+          <aside
+            className="reading-options reader-settings-sheet"
+            aria-label="Reading settings panel"
+          >
+            <div className="sheet-head">
+              <div>
+                <h2>Reading settings</h2>
+                <p>Comfort tuning for this book</p>
+              </div>
+              <button
+                className="icon-button"
+                aria-label="Close reading settings"
+                onClick={() => setReadingSettings(false)}
               >
-                <option value="serif">Serif</option>
-                <option value="sans">Sans serif</option>
-                <option value="dyslexic">Readable spacing</option>
-              </select>
-            </label>
-            <label>
-              Line spacing
+                <X size={20} />
+              </button>
+            </div>
+            <div className="sheet-scroll">
+            <div className="settings-grid">
+              <label>
+                Font
+                <select
+                  aria-label="Reading font"
+                  value={app.prefs.readingFont}
+                  onChange={(e) =>
+                    app.setPrefs({ readingFont: e.target.value as any })
+                  }
+                >
+                  <option value="serif">Serif</option>
+                  <option value="sans">Sans serif</option>
+                  <option value="dyslexic">Readable spacing</option>
+                </select>
+              </label>
+              <div className="reading-size-control">
+                <span>Text size</span>
+                <div className="row">
+                  <button
+                    className="icon-button"
+                    aria-label="Decrease reading font"
+                    onClick={() => {
+                      const next = Math.max(14, font - 1);
+                      setFont(next);
+                      app.setPrefs({ readingSize: next });
+                    }}
+                  >
+                    <Minus size={16} />
+                  </button>
+                  <span className="reading-size-value">{font}px</span>
+                  <button
+                    className="icon-button"
+                    aria-label="Increase reading font"
+                    onClick={() => {
+                      const next = Math.min(30, font + 1);
+                      setFont(next);
+                      app.setPrefs({ readingSize: next });
+                    }}
+                  >
+                    <Plus size={16} />
+                  </button>
+                </div>
+              </div>
+            </div>
+            <label className="settings-range">
+              <span>
+                Line spacing
+                <output>{app.prefs.readingLineHeight.toFixed(1)}</output>
+              </span>
               <input
                 aria-label="Reading line spacing"
                 type="range"
@@ -1053,8 +1127,11 @@ export function Reader({
                 }
               />
             </label>
-            <label>
-              Reading width
+            <label className="settings-range">
+              <span>
+                Reading width
+                <output>{app.prefs.readingWidth}px</output>
+              </span>
               <input
                 aria-label="Reading width"
                 type="range"
@@ -1067,8 +1144,18 @@ export function Reader({
                 }
               />
             </label>
-          </div>
-        )}
+            </div>
+          </aside>
+        </>
+      )}
+      {immersive && (
+        <button
+          className="reader-tap-zone"
+          aria-label="Show reader controls"
+          onClick={() => setImmersive(false)}
+        />
+      )}
+      <div className="file-reader-content">
         {watchBlocked ? (
           <section
             className="reader-notice"
@@ -1108,76 +1195,43 @@ export function Reader({
               <p>{episode?.title || media.tags.slice(0, 3).join(" · ")}</p>
             </div>
           </section>
-        ) : !isVideo || (video && !torrentFiles.length && streams.length > 0) ? (
+        ) : isVideo && video && !torrentFiles.length && streams.length > 0 ? (
           <div className="reader-toolbar">
             <span>
-              {isVideo ? (
-                <>
-                  <Play size={16} /> {video ? "Now playing" : "Watch"}
-                </>
-              ) : (
-                <>
-                  <BookOpen size={16} /> Your quiet corner
-                </>
-              )}
+              <Play size={16} /> {video ? "Now playing" : "Watch"}
             </span>
-            {video &&
-              streams.length > 0 &&
-              !nativeTorrent &&
-              !torrentFiles.length && (
-                <button
-                  className="button"
-                  onClick={() => {
-                    subtitleRequest.current?.abort();
-                    setVideo("");
-                    setSubtitleUrl("");
-                  }}
-                >
-                  Change stream
-                </button>
-              )}
-            {typography && readingSettings && (
-              <div className="row">
-                <button
-                  className="icon-button"
-                  aria-label="Decrease reading font"
-                  onClick={() => {
-                    setFont(Math.max(14, font - 1));
-                    app.setPrefs({ readingSize: Math.max(14, font - 1) });
-                  }}
-                >
-                  <Minus size={16} />
-                </button>
-                <span>{font}px</span>
-                <button
-                  className="icon-button"
-                  aria-label="Increase reading font"
-                  onClick={() => {
-                    setFont(Math.min(30, font + 1));
-                    app.setPrefs({ readingSize: Math.min(30, font + 1) });
-                  }}
-                >
-                  <Plus size={16} />
-                </button>
-              </div>
+            {streams.length > 0 && !nativeTorrent && !torrentFiles.length && (
+              <button
+                className="button"
+                onClick={() => {
+                  subtitleRequest.current?.abort();
+                  setVideo("");
+                  setSubtitleUrl("");
+                }}
+              >
+                Change stream
+              </button>
             )}
           </div>
         ) : null}
         {chapters.length > 0 && !immersive && (
-          <label className="field-label">
-            Book chapter
-            <select
-              aria-label="Choose book chapter"
-              value={page}
-              onChange={(e) => move(Number(e.target.value) - page)}
-            >
-              {chapters.map((chapter, index) => (
-                <option key={index} value={index}>
-                  {index + 1} · {chapter.title}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="reader-chapter-bar">
+            <label>
+              <BookOpen size={15} aria-hidden="true" />
+              <span>Book chapter</span>
+              <select
+                aria-label="Choose book chapter"
+                value={page}
+                onChange={(e) => move(Number(e.target.value) - page)}
+              >
+                {chapters.map((chapter, index) => (
+                  <option key={index} value={index}>
+                    {index + 1} · {chapter.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         )}
         {episodeError && !video && !nativeTorrent && (
           <div className="error-box" role="status">
@@ -1881,15 +1935,29 @@ export function Reader({
         )}
         {!error && !loading && !isVideo && (
           <footer className="reader-footer">
-            <button className="button" onClick={() => move(-1)} disabled={page === 0}>
-              <ChevronLeft size={17} /> Previous
+            <button
+              className="button reader-step"
+              aria-label="Previous"
+              onClick={() => move(-1)}
+              disabled={page === 0}
+            >
+              <ChevronLeft size={17} />
+              <span>Previous</span>
             </button>
-            <span>{Math.min(page + 1, max)} of {max}</span>
-            <button className="button" onClick={() => move(1)} disabled={page + step >= max}>
-              Next <ChevronRight size={17} />
+            <span className="reader-page-count">
+              <strong>{Math.min(page + 1, max)}</strong> of {max}
+            </span>
+            <button
+              className="button reader-step"
+              aria-label="Next"
+              onClick={() => move(1)}
+              disabled={page + step >= max}
+            >
+              <span>Next</span>
+              <ChevronRight size={17} />
             </button>
             <button
-              className="button primary"
+              className="button primary reader-complete"
               onClick={() => {
                 onProgress(media.total);
                 onClose();
