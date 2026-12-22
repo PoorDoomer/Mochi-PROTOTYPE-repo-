@@ -24,6 +24,12 @@ import {
   List,
 } from "lucide-react";
 import { pageAnchor } from "../core/journeys";
+import {
+  readChapterOrder,
+  saveChapterOrder,
+  sortChapters,
+  type ChapterOrder,
+} from "../core/chapterOrder";
 import { useApp } from "../core/Store";
 import { MediaComments } from "../components/MediaComments";
 import { chapterScope } from "../../shared/media-identity";
@@ -594,6 +600,13 @@ export function MangaReader({
   );
   const [chaptersOpen, setChaptersOpen] = useState(false);
   const [chapterFilter, setChapterFilter] = useState("");
+  const [chapterOrder, setChapterOrder] = useState<ChapterOrder>(() =>
+    readChapterOrder(),
+  );
+  function changeChapterOrder(next: ChapterOrder) {
+    setChapterOrder(next);
+    saveChapterOrder(next);
+  }
   const [settings, setSettings] = useState(false),
     [commentsOpen, setCommentsOpen] = useState(false),
     [pullProgress, setPullProgress] = useState(0),
@@ -1986,14 +1999,17 @@ export function MangaReader({
       )
     : "";
   const chapterNeedle = chapterFilter.trim().toLowerCase();
-  const filteredChapters = chapterNeedle
-    ? chapters.filter((c) =>
-        [c.number, c.title || "", c.group || "", c.language || ""]
-          .join(" ")
-          .toLowerCase()
-          .includes(chapterNeedle),
-      )
-    : chapters;
+  const filteredChapters = sortChapters(
+    chapterNeedle
+      ? chapters.filter((c) =>
+          [c.number, c.title || "", c.group || "", c.language || ""]
+            .join(" ")
+            .toLowerCase()
+            .includes(chapterNeedle),
+        )
+      : chapters,
+    chapterOrder,
+  );
   const guidedActive =
     prefs.mode === "paged" &&
     !!prefs.guidedPanels &&
@@ -3142,6 +3158,19 @@ export function MangaReader({
             maxLength={100}
             onChange={(e) => setChapterFilter(e.target.value)}
           />
+          <label className="chapter-drawer-order">
+            Order{" "}
+            <select
+              aria-label="Chapter order"
+              value={chapterOrder}
+              onChange={(e) =>
+                changeChapterOrder(e.target.value === "asc" ? "asc" : "desc")
+              }
+            >
+              <option value="desc">Latest first</option>
+              <option value="asc">Oldest first</option>
+            </select>
+          </label>
           <div className="chapter-drawer-list">
             {filteredChapters.map((c) => {
               const isCurrent = c.id === chapter;

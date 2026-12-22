@@ -9,6 +9,12 @@ import {
   Search,
 } from "lucide-react";
 import { discussionWork } from "../../shared/media-identity";
+import {
+  readChapterOrder,
+  saveChapterOrder,
+  sortChapters,
+  type ChapterOrder,
+} from "../core/chapterOrder";
 import { fileKeys } from "../core/storage";
 import { delivery } from "../core/originals";
 import { enqueueMany } from "../core/downloads";
@@ -316,7 +322,12 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
     [error, setError] = useState(""),
     [retry, setRetry] = useState(0),
     [saved, setSaved] = useState<Set<string>>(new Set()),
-    [filter, setFilter] = useViewState("chapter-filter", "");
+    [filter, setFilter] = useViewState("chapter-filter", ""),
+    [order, setOrder] = useState<ChapterOrder>(() => readChapterOrder());
+  function changeOrder(next: ChapterOrder) {
+    setOrder(next);
+    saveChapterOrder(next);
+  }
   const [loadedLanguage, setLoadedLanguage] = useViewState(
     "chapter-loaded-language",
     "",
@@ -441,14 +452,17 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
         !filter ||
         (c.number + " " + c.title).toLowerCase().includes(filter.toLowerCase()),
     );
+  const ordered = sortChapters(visible, order);
+  const readingOrder = sortChapters(visible, "asc");
   const last = app.entries.find((e) => e.media.id === media?.id)?.reader;
   const resume =
     last?.source === source &&
     last.mangaId === id &&
     visible.find((c) => c.id === last.chapterId);
-  const start = resume || visible[0];
-  const nextDownloads = visible
-    .slice(resume ? visible.indexOf(resume) : 0)
+  const start = resume || readingOrder[0];
+  const resumeIndex = resume ? readingOrder.indexOf(resume) : 0;
+  const nextDownloads = readingOrder
+    .slice(resumeIndex)
     .filter((c) => !saved.has(c.id))
     .slice(0, 5);
   const queueChapters = (list: Chapter[]) => {
@@ -572,6 +586,19 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
             ))}
           </select>
         </label>
+        <label>
+          Order{" "}
+          <select
+            aria-label="Chapter order"
+            value={order}
+            onChange={(e) =>
+              changeOrder(e.target.value === "asc" ? "asc" : "desc")
+            }
+          >
+            <option value="desc">Latest first</option>
+            <option value="asc">Oldest first</option>
+          </select>
+        </label>
         <input
           aria-label="Find a chapter"
           placeholder="Find chapter…"
@@ -598,7 +625,7 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
             No matches · Clear filter
           </button>
         )}
-        {visible.slice(0, limit).map((c) => (
+        {ordered.slice(0, limit).map((c) => (
           <button
             key={c.id}
             className="chapter-row"
@@ -646,9 +673,9 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
           </p>
         </div>
       )}
-      {visible.length > limit ? (
+      {ordered.length > limit ? (
         <button className="button" onClick={() => setLimit((v) => v + 80)}>
-          Show more chapters · {visible.length - limit} remaining
+          Show more chapters · {ordered.length - limit} remaining
         </button>
       ) : (
         next !== null &&
