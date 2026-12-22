@@ -28,6 +28,9 @@ jobs:
       name: production
       url: https://mochi.bnadm.com
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
       - name: Confirm and validate
         env:
           CONFIRM: ${{ inputs.confirm }}
@@ -70,14 +73,20 @@ jobs:
       - name: Verify live health
         run: |
           set -euo pipefail
+          ready=false
           for attempt in $(seq 1 12); do
             if curl -fsS --max-time 10 https://mochi.bnadm.com/api/health >/dev/null \
+              && curl -fsS --max-time 10 https://mochi.bnadm.com/api/health/ready >/dev/null \
               && curl -fsS --max-time 10 https://mochi.bnadm.com/ >/dev/null \
               && curl -fsS --max-time 10 https://identity.bnadm.com/health >/dev/null; then
-              echo "Mochi and identity-desu are healthy."
-              exit 0
+              ready=true
+              break
             fi
             sleep 5
           done
-          echo "Health verification failed." >&2
-          exit 1
+          if [ "$ready" != "true" ]; then
+            echo "Health verification failed." >&2
+            exit 1
+          fi
+          node scripts/verify-release.mjs --live https://mochi.bnadm.com
+          echo "Mochi and identity-desu are healthy; release version and headers verified."

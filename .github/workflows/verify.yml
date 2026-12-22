@@ -34,6 +34,7 @@ jobs:
           MOCHI_NATIVE_STREAM_BINARY: desktop/native/linux/x64/mochi-stream
       - run: npm audit --audit-level=moderate
       - run: npm run build
+      - run: npm run verify:release
       - run: node scripts/verify-studio.mjs
   journeys:
     runs-on: ubuntu-latest

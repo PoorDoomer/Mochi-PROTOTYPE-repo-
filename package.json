@@ -46,6 +46,7 @@
     "gate:reader": "node scripts/gate-reader.mjs",
     "gate:reader:full": "node scripts/gate-reader.mjs --benchmark",
     "gate:release": "npm run typecheck && npm test && npm run build && npm run gate:reader",
+    "verify:release": "node scripts/verify-release.mjs",
     "benchmark:stream-network": "node scripts/stream-network-benchmark.mjs",
     "benchmark:offline-dedup": "node scripts/benchmark-offline-dedup.mjs",
     "fixtures:anchors": "node scripts/generate-anchor-fixtures.mjs",
