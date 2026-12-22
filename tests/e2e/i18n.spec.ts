@@ -44,6 +44,39 @@ test("interface language translates the shell, sets RTL, persists and prioritize
 
   await page.reload();
   await expect(page.locator(".station-nav")).toContainText("الرئيسية");
+  // RTL mobile drawer must open from the right, keep its header clear,
+  // and scroll to the bottom without clipping the final items.
+  await page.getByRole("button", { name: "فتح التنقل" }).click();
+  const sidebar = page.locator(".sidebar.mobile-open");
+  await expect(sidebar).toBeVisible();
+  await expect
+    .poll(async () => Math.round((await sidebar.boundingBox())?.x || 0))
+    .toBe(1130);
+  const sidebarBox = await sidebar.boundingBox();
+  expect(sidebarBox).not.toBeNull();
+  expect(sidebarBox!.x + sidebarBox!.width).toBeLessThanOrEqual(1440.5);
+  const logoMascotBox = await sidebar.locator(".station-logo img").boundingBox();
+  const closeBox = await sidebar.locator(".mobile-close").boundingBox();
+  expect(logoMascotBox).not.toBeNull();
+  expect(closeBox).not.toBeNull();
+  expect(closeBox!.x + closeBox!.width).toBeLessThan(logoMascotBox!.x);
+  expect(
+    await sidebar.evaluate((el) => getComputedStyle(el).overflowY),
+  ).toBe("auto");
+  await sidebar.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(sidebar.locator(".sidebar-version")).toBeVisible();
+  await sidebar.locator(".mobile-close").click();
+  await expect(sidebar).toHaveCount(0);
+  // Directional chevrons are mirrored in RTL.
+  await page.goto("/");
+  await expect
+    .poll(() =>
+      page
+        .locator(".format-rail button svg")
+        .first()
+        .evaluate((el) => getComputedStyle(el).transform),
+    )
+    .toMatch(/matrix\(-1/);
   await page.goto("/manga");
   await expect(
     page.getByRole("button", { name: "Manga Starz", exact: true }),

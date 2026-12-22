@@ -209,3 +209,73 @@ html[dir="ltr"] .language-menu {
     animation: popover var(--motion-fast) var(--ease-ui);
   }
 }
+
+/* Drawer: keep it scrollable, show a subtle scrollbar, and mirror it for RTL. */
+.station .sidebar {
+  max-height: 100dvh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--accent) 38%, transparent)
+    transparent;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 34px);
+}
+.station .sidebar::-webkit-scrollbar {
+  width: 6px;
+}
+.station .sidebar::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 38%, transparent);
+}
+.station .sidebar .nav-item {
+  min-height: 42px;
+  padding-block: 9px;
+  margin-bottom: 3px;
+  text-align: start;
+}
+.station .sidebar .sidebar-bottom {
+  padding-bottom: 10px;
+}
+html[dir="rtl"] .sidebar,
+html[dir="rtl"] .station .sidebar {
+  inset: 0 0 0 auto;
+  border-right: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 24px 0 0 24px;
+  transform: translateX(105%);
+}
+html[dir="rtl"] .sidebar.mobile-open,
+html[dir="rtl"] .station .sidebar.mobile-open {
+  transform: translateX(0);
+}
+html[dir="rtl"] .station .mobile-close {
+  right: auto;
+  left: 14px;
+}
+html[dir="rtl"] .nav-label {
+  padding-left: 0;
+  padding-inline-start: 15px;
+}
+html[dir="rtl"] .sidebar .active-dot,
+html[dir="rtl"] .sidebar .nav-count,
+html[dir="rtl"] .sidebar-help svg:last-child {
+  margin-left: 0;
+  margin-inline-start: auto;
+}
+html[dir="rtl"] .sidebar .station-logo {
+  padding-inline: 10px;
+}
+
+/* Directional icons must point along the RTL reading direction. */
+html[dir="rtl"]
+  :is(
+    .lucide-chevron-right,
+    .lucide-chevron-left,
+    .lucide-arrow-right,
+    .lucide-arrow-left,
+    .lucide-arrow-up-right,
+    .lucide-arrow-up-left
+  ) {
+  transform: scaleX(-1);
+}
