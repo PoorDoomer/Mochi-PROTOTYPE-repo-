@@ -527,6 +527,9 @@ test("completed federated search returns from a manga without refetching or losi
   await page.route("**/api/books/public?**", (r) =>
     r.fulfill({ json: { items: [] } }),
   );
+  await page.route("**/api/catalogs?**", (r) =>
+    r.fulfill({ json: { items: [] } }),
+  );
   await page.route("**/api/addons/resource", (r) =>
     r.fulfill({ json: { metas: [] } }),
   );
@@ -980,10 +983,16 @@ test("illustrated shelf keeps the selected story through reading, history and a 
   await expect(page.locator(".spotlight h2")).toHaveText("Movie night");
   await page.getByRole("button", { name: "Next feature" }).click();
   await page
-    .getByRole("button", { name: "Save The Last Delivery", exact: true })
+    .getByRole("button", {
+      name: "Save to library The Last Delivery",
+      exact: true,
+    })
     .click();
   await expect(
-    page.getByRole("button", { name: "View saved The Last Delivery" }),
+    page.getByRole("button", {
+      name: "View saved title The Last Delivery",
+      exact: true,
+    }),
   ).toBeVisible();
   await page
     .getByRole("button", { name: "Read now The Last Delivery", exact: true })

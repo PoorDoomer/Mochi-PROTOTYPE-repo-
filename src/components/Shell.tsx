@@ -1,4 +1,10 @@
-import { useState, useRef, useEffect, type CSSProperties } from "react";
+import {
+  useState,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  type CSSProperties,
+} from "react";
 import {
   PanelLeft,
   House,
@@ -171,6 +177,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("keydown", shortcut);
   }, [mobile, profile, app.selected]);
   const menuButton = useRef<HTMLButtonElement>(null);
+  const updatesButton = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null),
     profilePanel = useRef<HTMLDivElement>(null),
     languagePanel = useRef<HTMLDivElement>(null);
@@ -181,6 +188,28 @@ export function Shell({ children }: { children: React.ReactNode }) {
     setPalette(false);
     setMobile(false);
   }, [app.navigationKey]);
+  useLayoutEffect(() => {
+    if (!languageMenu) return;
+    const wrap = languagePanel.current;
+    const menu = wrap?.querySelector<HTMLElement>(".language-menu");
+    const trigger =
+      wrap?.querySelector<HTMLElement>(".language-button") || wrap;
+    if (!wrap || !menu || !trigger) return;
+    const place = () => {
+      const rect = trigger.getBoundingClientRect();
+      const margin = 12;
+      const width = Math.min(menu.offsetWidth, innerWidth - margin * 2);
+      const left = Math.max(
+        margin,
+        Math.min(innerWidth - width - margin, rect.right - width),
+      );
+      menu.style.left = left + "px";
+      menu.style.top = rect.bottom + 10 + "px";
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [languageMenu]);
   useEffect(() => {
     if (!languageMenu) return;
     const dismiss = (e: PointerEvent) => {
@@ -564,6 +593,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 {night ? <Sun size={20} /> : <Moon size={20} />}
               </button>
               <button
+                ref={updatesButton}
                 className="icon-button bell-button"
                 aria-label={
                   update.available
@@ -674,7 +704,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <div className="offline-banner">
             <WifiOff size={16} />{" "}
             {t(
-              "You're offline. Your downloaded files and library are still here.",
+              "You’re offline. Your downloaded files and library are still here.",
             )}
           </div>
         )}
@@ -848,6 +878,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <Modal
           title={t("Fresh from the Mochi garden")}
           onClose={() => setNotifications(false)}
+          trigger={updatesButton}
         >
           <div className="modal-body prose">
             {update.available && (

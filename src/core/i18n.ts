@@ -94,7 +94,7 @@ const fr: Dictionary = {
   "Checking for updates…": "Recherche de mises à jour…",
   "You're on the latest version": "Vous avez la dernière version",
   "Check for updates": "Rechercher des mises à jour",
-  "You're offline. Your downloaded files and library are still here.":
+  "You’re offline. Your downloaded files and library are still here.":
     "Vous êtes hors ligne. Vos fichiers téléchargés et votre bibliothèque restent disponibles.",
   "Mochi {version} is available": "Mochi {version} est disponible",
   "A new desktop update is ready to download.":
@@ -636,7 +636,7 @@ const es: Dictionary = {
   "Checking for updates…": "Buscando actualizaciones…",
   "You're on the latest version": "Tienes la última versión",
   "Check for updates": "Buscar actualizaciones",
-  "You're offline. Your downloaded files and library are still here.":
+  "You’re offline. Your downloaded files and library are still here.":
     "Estás sin conexión. Tus archivos descargados y biblioteca siguen aquí.",
   "Mochi {version} is available": "Mochi {version} está disponible",
   "A new desktop update is ready to download.":
@@ -1177,7 +1177,7 @@ const ar: Dictionary = {
   "Checking for updates…": "جارٍ البحث عن التحديثات…",
   "You're on the latest version": "أنت تستخدم أحدث إصدار",
   "Check for updates": "التحقق من التحديثات",
-  "You're offline. Your downloaded files and library are still here.":
+  "You’re offline. Your downloaded files and library are still here.":
     "أنت غير متصل. الملفات المنزّلة والمكتبة ما زالت متاحة.",
   "Mochi {version} is available": "Mochi {version} متاح",
   "A new desktop update is ready to download.":
@@ -1716,7 +1716,7 @@ const ru: Dictionary = {
   "Checking for updates…": "Проверка обновлений…",
   "You're on the latest version": "У вас последняя версия",
   "Check for updates": "Проверить обновления",
-  "You're offline. Your downloaded files and library are still here.":
+  "You’re offline. Your downloaded files and library are still here.":
     "Вы офлайн. Загруженные файлы и библиотека на месте.",
   "Mochi {version} is available": "Доступен Mochi {version}",
   "A new desktop update is ready to download.":

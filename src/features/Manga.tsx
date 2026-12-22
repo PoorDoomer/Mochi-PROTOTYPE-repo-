@@ -69,6 +69,8 @@ export function MangaBrowser({
   const params = new URLSearchParams(app.search);
   const request = useRef<AbortController | null>(null);
   const autoTimer = useRef<number | null>(null);
+  const inFlight = useRef<{ source: string; query: string } | null>(null);
+  const loadedResults = useRef<{ source: string; query: string } | null>(null);
   function clearAuto() {
     if (autoTimer.current !== null) {
       window.clearTimeout(autoTimer.current);
@@ -90,11 +92,17 @@ export function MangaBrowser({
       initialLanguageFilter,
     );
   const requestedSource = params.get("source") || initialSource;
-  const defaultSource = initialSourceAllowed(requestedSource)
+  // A source chosen by URL, query or installed addon route is intentional:
+  // keep it even when it does not match the interface-language default.
+  const explicitSource =
+    params.has("source") || initialSource !== "mangafreak";
+  const defaultSource = explicitSource
     ? requestedSource
-    : initialLanguageFilter !== "all"
-      ? "mangadex"
-      : requestedSource;
+    : initialSourceAllowed(requestedSource)
+      ? requestedSource
+      : initialLanguageFilter !== "all"
+        ? "mangadex"
+        : requestedSource;
   const [source, setSource] = useViewState("manga-source", defaultSource),
     [search, setSearch] = useViewState(
       "manga-query",
@@ -136,6 +144,8 @@ export function MangaBrowser({
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
+    const runKey = { source: s, query: q.trim() };
+    if (!offset) inFlight.current = runKey;
     setLoading(true);
     setError("");
     setComplete(false);
@@ -167,13 +177,18 @@ export function MangaBrowser({
         ).values(),
       ]);
       setNext(r.next);
+      if (!offset) loadedResults.current = runKey;
     } catch (e) {
-      if (!controller.signal.aborted) setError((e as Error).message);
+      if (!controller.signal.aborted) {
+        setError((e as Error).message);
+        if (!offset) loadedResults.current = null;
+      }
     } finally {
       if (!controller.signal.aborted) {
         setLoading(false);
         setComplete(true);
       }
+      if (inFlight.current === runKey) inFlight.current = null;
     }
   }
   useEffect(() => {
@@ -245,6 +260,18 @@ export function MangaBrowser({
           type="button"
           onClick={() => {
             clearAuto();
+            const queryKey = search.trim();
+            const pending = inFlight.current;
+            const loaded = loadedResults.current;
+            const samePending =
+              pending?.source === source && pending?.query === queryKey;
+            const sameLoaded =
+              complete &&
+              loaded?.source === source &&
+              loaded?.query === queryKey;
+            // A live auto-search may have already started or completed the
+            // exact same query; do not issue a redundant duplicate request.
+            if (!error && (samePending || sameLoaded)) return;
             clearMangaSearchCache();
             void run();
           }}

@@ -1,5 +1,5 @@
 import { actionLabel } from "../core/journeys";
-import { useRef, useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { coverCandidates } from "../core/covers";
 import { apiOrigin } from "../core/platform";
 import {
@@ -26,14 +26,16 @@ export function Modal({
   children,
   onClose,
   wide = false,
+  trigger,
 }: {
   title: string;
   children: React.ReactNode;
   onClose: () => void;
   wide?: boolean;
+  trigger?: RefObject<HTMLElement | null>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  useFocusScope(ref, true, onClose);
+  useFocusScope(ref, true, onClose, trigger);
   useModalHistory(onClose);
   return (
     <div

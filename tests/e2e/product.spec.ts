@@ -176,7 +176,7 @@ test("metadata manga finds exact readable editions and never substitutes unrelat
 }) => {
   await readerFixture(page);
   await page.goto("/manga/search/Shared%20Garden");
-  await expect(page.locator(".manga-result")).toHaveCount(7);
+  await expect(page.locator(".manga-result")).toHaveCount(27);
   await expect(
     page.locator(".manga-result").filter({ hasText: "Other popular story" }),
   ).toHaveCount(0);

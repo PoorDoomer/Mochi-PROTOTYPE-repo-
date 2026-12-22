@@ -5,7 +5,10 @@ test("history opens the last unsaved chapter at the saved page", async ({
   page,
 }) => {
   await page.goto("/manga/title/mochi/delivery");
-  await page.locator(".chapter-row").nth(1).click();
+  await page
+    .locator(".chapter-row")
+    .filter({ hasText: "Chapter 2 ·" })
+    .click();
   await page.getByRole("button", { name: "Next page", exact: true }).click();
   await expect(page.getByAltText("Manga page 2")).toBeVisible();
   await page

@@ -272,9 +272,11 @@ test("native player handoff preserves the selected file and saves its returned c
     )
     .toBe(12);
   await page.getByRole("button", { name: "Continue in native player" }).click();
-  expect(await page.evaluate(() => (window as any).nativeCalls[1].resume)).toBe(
-    12,
-  );
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as any).nativeCalls[1]?.resume),
+    )
+    .toBe(12);
   await page.getByRole("button", { name: "Stop torrent", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Continue in native player" }),
