@@ -1250,11 +1250,15 @@
 
 /* ---------- Book body surfaces ---------- */
 .file-reader .text-reader {
-  max-height: none;
-  min-height: calc(100dvh - 220px);
+  height: calc(100dvh - 230px);
+  max-height: calc(100dvh - 230px);
+  min-height: 320px;
   margin: 0 auto;
   padding: clamp(28px, 5vw, 58px) clamp(22px, 6vw, 64px) 64px;
-  overflow: visible;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   border: 1px solid var(--reader-paper-line);
   border-radius: 22px;
   background: var(--reader-paper);
@@ -1578,6 +1582,12 @@
   border-radius: 0;
   border: 0;
 }
+.file-reader.chrome-hidden .text-reader {
+  height: calc(100dvh - 24px);
+  max-height: calc(100dvh - 24px);
+  border-radius: 0;
+  border: 0;
+}
 .file-reader.chrome-hidden .comic-reader img {
   max-height: 100dvh;
 }
@@ -1714,7 +1724,9 @@
     font-size: 15px;
   }
   .file-reader .text-reader {
-    min-height: calc(100dvh - 210px);
+    height: calc(100dvh - 220px);
+    max-height: calc(100dvh - 220px);
+    min-height: 280px;
     padding: 28px 22px 52px;
     border-radius: 16px;
   }

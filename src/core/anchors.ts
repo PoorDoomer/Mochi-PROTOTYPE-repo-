@@ -11,6 +11,8 @@
  * Anchor text is private reading data: it lives in a device-local store and is
  * only offered to sync/backups when the reader explicitly enables that.
  */
+import { chapterText } from "./reader/epub-text.ts";
+export { chapterText };
 export const ANCHOR_VERSION = 1;
 export const ANCHOR_STORE_KEY = "mochi.anchors.v1";
 export const ANCHOR_SYNC_KEY = "mochi.anchors.sync";
@@ -63,20 +65,6 @@ const deviceStore = (): AnchorStore | undefined =>
   typeof localStorage === "undefined" ? undefined : localStorage;
 const normalize = (text: string) =>
   text.replace(/\s+/g, " ").trim().toLowerCase();
-/** The order of words is kept: whitespace and case are the only noise. */
-export function chapterText(html: string): string {
-  return html
-    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/\s+/g, " ")
-    .trim();
-}
 export function contextAround(text: string, offset: number): AnchorContext {
   const clean = text.replace(/\s+/g, " ").trim();
   if (!clean) return { before: "", quote: "", after: "" };

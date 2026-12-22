@@ -27,7 +27,21 @@ import {
   saveAnchor,
   type AnchorCandidate,
 } from "../core/anchors";
+import {
+  buildDomTextMap,
+  findNthQuoteMatch,
+  findQuoteMatch,
+  markPlainRange,
+  normalizeReadingText,
+  plainOffsetAtPoint,
+  wordRangeAt,
+} from "../core/reader/epub-text";
 import type { AnchorRef } from "../core/types";
+
+export interface EpubNavigation {
+  step: (direction: number) => void;
+  canStep: (direction: number) => boolean;
+}
 
 export interface EpubChapter {
   /** Manifest id of the spine entry: stable across text-only revisions. */
@@ -311,6 +325,9 @@ export function EpubBook({
   onPage,
   layout = "scroll",
   columns = 1,
+  navigationRef,
+  onPaginationChange,
+  onColumnChange,
 }: {
   chapters: EpubChapter[];
   page: number;
@@ -319,13 +336,28 @@ export function EpubBook({
   onPage?: (page: number) => void;
   layout?: "scroll" | "pages";
   columns?: number;
+  navigationRef?: { current: EpubNavigation | null };
+  onPaginationChange?: (state: { column: number; columns: number }) => void;
+  onColumnChange?: (column: number, columns: number) => void;
 }) {
   const app = useApp();
   const frame = useRef<HTMLIFrameElement>(null),
     lastScroll = useRef(0),
     resolved = useRef(false),
     colPageRef = useRef(0),
-    colPagesRef = useRef(1);
+    colPagesRef = useRef(1),
+    selectionInfo = useRef<{
+      quote: string;
+      start: number;
+      end: number;
+    } | null>(null),
+    onPageRef = useRef(onPage),
+    onColumnChangeRef = useRef(onColumnChange),
+    layoutRef = useRef(layout),
+    scrollTarget = useRef<{ index: number; until: number } | null>(null);
+  onPageRef.current = onPage;
+  onColumnChangeRef.current = onColumnChange;
+  layoutRef.current = layout;
   const entry = app.entries.find((e) => e.media.id === mediaId);
   const [pending, setPending] = useState<{
     candidates: AnchorCandidate[];
@@ -381,6 +413,11 @@ export function EpubBook({
     () => epubSearchMatches(plain, submitted),
     [plain, submitted],
   );
+  function currentChapterText() {
+    const doc = frame.current?.contentDocument;
+    if (!doc?.body) return "";
+    return buildDomTextMap(doc.body).text;
+  }
 
   function applyStyles(win: Window) {
     const doc = win.document;
@@ -544,49 +581,20 @@ export function EpubBook({
     if (!term || !matches.length) return;
     const hit = matches[Math.max(0, Math.min(matches.length - 1, hitIndex))];
     if (!hit || hit.page !== page) return;
-    const text = doc.body.textContent || "";
-    const lower = text.toLowerCase();
-    const needle = term.toLowerCase();
+    const map = buildDomTextMap(doc.body);
     let ordinal = 0;
     for (let i = 0; i < hitIndex; i++) if (matches[i].page === page) ordinal++;
-    let offset = -1;
-    for (let i = 0; i <= ordinal; i++) {
-      offset = lower.indexOf(needle, offset + 1);
-      if (offset < 0) break;
+    let match = findNthQuoteMatch(map.text, term, ordinal);
+    if (!match) {
+      const end = hit.offset + term.length;
+      if (
+        map.text.slice(hit.offset, end).toLowerCase() === term.toLowerCase()
+      )
+        match = { start: hit.offset, end };
     }
-    if (offset < 0) offset = lower.indexOf(needle);
-    if (offset < 0) return;
-    const endOffset = offset + needle.length;
-    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
-    const nodes: { node: Text; start: number; end: number }[] = [];
-    let cursor = 0;
-    let current: Node | null;
-    while ((current = walker.nextNode())) {
-      const node = current as Text;
-      const length = node.textContent?.length || 0;
-      if (cursor + length > offset && cursor < endOffset)
-        nodes.push({
-          node,
-          start: Math.max(0, offset - cursor),
-          end: Math.min(length, endOffset - cursor),
-        });
-      cursor += length;
-    }
-    try {
-      for (const item of [...nodes].reverse()) {
-        const range = doc.createRange();
-        range.setStart(item.node, item.start);
-        range.setEnd(item.node, item.end);
-        const mark = doc.createElement("mark");
-        mark.setAttribute("data-search-hit", "1");
-        range.surroundContents(mark);
-      }
-      doc
-        .querySelector("mark[data-search-hit]")
-        ?.scrollIntoView({ block: "center", inline: "nearest" });
-    } catch {
-      // Cross-node matches still navigate to the chapter and page.
-    }
+    if (!match) return;
+    const mark = markPlainRange(doc, map, match, { "data-search-hit": "1" });
+    mark?.scrollIntoView({ block: "center", inline: "nearest" });
   }
 
   function decorate() {
@@ -603,30 +611,15 @@ export function EpubBook({
         a.kind === "highlight" &&
         a.quote,
     )) {
-      const index = doc.body.textContent?.indexOf(a.quote) ?? -1;
-      if (index < 0) continue;
-      const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT),
-        nodes: { node: Node; start: number; end: number }[] = [];
-      let n: Node | null,
-        offset = 0;
-      while ((n = walker.nextNode())) {
-        const end = offset + (n.textContent?.length || 0);
-        if (end > index && offset < index + a.quote.length)
-          nodes.push({
-            node: n,
-            start: Math.max(0, index - offset),
-            end: Math.min(end - offset, index + a.quote.length - offset),
-          });
-        offset = end;
-      }
-      for (const x of nodes.reverse()) {
-        const range = doc.createRange();
-        range.setStart(x.node, x.start);
-        range.setEnd(x.node, x.end);
-        const mark = doc.createElement("mark");
-        mark.dataset.mochi = a.id;
-        range.surroundContents(mark);
-      }
+      const map = buildDomTextMap(doc.body);
+      const match = findQuoteMatch(
+        map.text,
+        a.quote,
+        a.textOffset ?? a.start,
+      );
+      if (!match) continue;
+      markPlainRange(doc, map, match, { "data-mochi": a.id });
+      doc.body.normalize();
     }
     highlightSearch(doc);
   }
@@ -655,37 +648,11 @@ export function EpubBook({
       .querySelectorAll("mark[data-speech]")
       .forEach((mark) => mark.replaceWith(...mark.childNodes));
     doc.body.normalize();
-    const text = doc.body.textContent || "";
-    if (!text) return;
-    const start = Math.max(0, Math.min(text.length - 1, Math.floor(charIndex)));
-    let end = start;
-    while (end < text.length && end - start < 28 && !/\s/.test(text[end])) end++;
-    if (end === start) end = Math.min(text.length, start + 1);
-    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
-    const nodes: { node: Text; start: number; end: number }[] = [];
-    let cursor = 0;
-    let current: Node | null;
-    while ((current = walker.nextNode())) {
-      const node = current as Text;
-      const length = node.textContent?.length || 0;
-      if (cursor + length > start && cursor < end)
-        nodes.push({
-          node,
-          start: Math.max(0, start - cursor),
-          end: Math.min(length, end - cursor),
-        });
-      cursor += length;
-    }
-    try {
-      for (const item of [...nodes].reverse()) {
-        const range = doc.createRange();
-        range.setStart(item.node, item.start);
-        range.setEnd(item.node, item.end);
-        const mark = doc.createElement("mark");
-        mark.setAttribute("data-speech", "1");
-        range.surroundContents(mark);
-      }
-    } catch {}
+    const map = buildDomTextMap(doc.body);
+    if (!map.text) return;
+    const range = wordRangeAt(map.text, charIndex);
+    if (range.end <= range.start) return;
+    markPlainRange(doc, map, range, { "data-speech": "1" });
   }
 
   function stopSpeech() {
@@ -699,7 +666,7 @@ export function EpubBook({
 
   function toggleSpeech() {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    const text = plain[page] || "";
+    const text = currentChapterText() || plain[page] || "";
     if (!text.trim()) return;
     if (speech === "playing") {
       window.speechSynthesis.pause();
@@ -786,7 +753,19 @@ export function EpubBook({
     const next = Math.max(0, Math.min(total - 1, index));
     const changed = next !== colPageRef.current;
     colPageRef.current = next;
-    if (changed) setColPage(next);
+    if (changed) {
+      setColPage(next);
+      onColumnChangeRef.current?.(next, total);
+    }
+    scrollTarget.current = {
+      index: next,
+      until: performance.now() + (app.prefs.reducedMotion ? 150 : 700),
+    };
+    const maxScroll = Math.max(
+      1,
+      win.document.documentElement.scrollWidth - win.innerWidth,
+    );
+    writeAnchor(next * win.innerWidth, maxScroll);
     win.scrollTo({
       left: columnLeft(win, next),
       top: 0,
@@ -797,11 +776,11 @@ export function EpubBook({
   function turnColumn(win: Window, delta: number) {
     const next = colPageRef.current + delta;
     if (next < 0) {
-      if (page > 0) onPage?.(page - 1);
+      if (page > 0) onPageRef.current?.(page - 1);
       return;
     }
     if (next >= colPagesRef.current) {
-      if (page + 1 < chapters.length) onPage?.(page + 1);
+      if (page + 1 < chapters.length) onPageRef.current?.(page + 1);
       return;
     }
     scrollToColumn(win, next);
@@ -870,12 +849,75 @@ export function EpubBook({
       }
     };
     win.onmouseup = () => {
-      const selection = win.getSelection()?.toString().trim() || "";
-      if (selection.length > 1) {
-        setSelectionText(selection.slice(0, 4000));
+      const selection = win.getSelection();
+      const raw = selection?.toString().trim() || "";
+      if (raw.length > 1) {
+        const map = buildDomTextMap(doc.body);
+        const normalizedQuote = normalizeReadingText(raw).slice(0, 4000);
+        let match: { start: number; end: number } | null = null;
+        try {
+          if (selection?.rangeCount) {
+            const range = selection.getRangeAt(0);
+            const approximateStart = plainOffsetAtPoint(
+              doc.body,
+              range.startContainer,
+              range.startOffset,
+            );
+            const approximateEnd = plainOffsetAtPoint(
+              doc.body,
+              range.endContainer,
+              range.endOffset,
+            );
+            match = findQuoteMatch(
+              map.text,
+              normalizedQuote,
+              approximateStart,
+            );
+            if (!match) {
+              const start = Math.max(
+                0,
+                Math.min(map.text.length, approximateStart),
+              );
+              const end = Math.min(
+                map.text.length,
+                Math.max(start, approximateEnd),
+              );
+              const fromRange = normalizeReadingText(
+                map.text.slice(start, end),
+              );
+              if (fromRange)
+                match = findQuoteMatch(map.text, fromRange, approximateStart);
+            }
+            if (!match) {
+              const start = Math.max(
+                0,
+                Math.min(map.text.length, approximateStart),
+              );
+              const end = Math.min(
+                map.text.length,
+                start + normalizedQuote.length,
+              );
+              if (
+                normalizedQuote &&
+                map.text.slice(start, end).toLowerCase() ===
+                  normalizedQuote.toLowerCase()
+              )
+                match = { start, end };
+            }
+          }
+        } catch {}
+        if (!match) match = findQuoteMatch(map.text, normalizedQuote);
+        const quote = (
+          match ? map.text.slice(match.start, match.end) : normalizedQuote
+        ).slice(0, 4000);
+        selectionInfo.current = match
+          ? { quote, start: match.start, end: match.end }
+          : null;
+        setSelectionText(quote);
         setSelectionNote("");
-        setLookup(selection.length <= 60 ? selection : "");
+        setLookup(quote.length <= 60 ? quote : "");
       } else {
+        selectionInfo.current = null;
         setSelectionText("");
       }
     };
@@ -886,7 +928,7 @@ export function EpubBook({
         setSelectionText("");
         return;
       }
-      if (layout !== "pages") return;
+      if (layoutRef.current !== "pages") return;
       if (event.key === "ArrowRight" || event.key === "PageDown") {
         event.preventDefault();
         turnColumn(win, 1);
@@ -897,7 +939,7 @@ export function EpubBook({
     };
     win.onwheel = (event) => {
       if (
-        layout === "pages" &&
+        layoutRef.current === "pages" &&
         Math.abs(event.deltaY) > Math.abs(event.deltaX) &&
         Math.abs(event.deltaY) > 12
       ) {
@@ -906,7 +948,12 @@ export function EpubBook({
       }
     };
     win.onscroll = () => {
-      if (layout === "pages") {
+      if (layoutRef.current === "pages") {
+        const target = scrollTarget.current;
+        if (target) {
+          if (performance.now() <= target.until) return;
+          scrollTarget.current = null;
+        }
         const total = colPagesRef.current;
         const maxScroll = Math.max(
           0,
@@ -925,6 +972,7 @@ export function EpubBook({
         if (next !== colPageRef.current) {
           colPageRef.current = next;
           setColPage(next);
+          onColumnChangeRef.current?.(next, total);
         }
         if (performance.now() - lastScroll.current < 200) return;
         lastScroll.current = performance.now();
@@ -944,7 +992,17 @@ export function EpubBook({
     const quote = selectionText.trim();
     if (!quote) return;
     const pageText = plain[page] || "";
-    const found = pageText.indexOf(quote);
+    const info = selectionInfo.current;
+    const preferred = info && info.quote === quote ? info.start : undefined;
+    const match =
+      findQuoteMatch(pageText, quote, preferred) ??
+      (info && info.quote === quote
+        ? { start: info.start, end: info.end }
+        : null);
+    const exactQuote =
+      match && match.end > match.start
+        ? pageText.slice(match.start, match.end) || quote
+        : quote;
     const date = new Date().toISOString();
     app.setWorkspace((w) => ({
       ...w,
@@ -954,8 +1012,14 @@ export function EpubBook({
           id: crypto.randomUUID(),
           mediaId,
           page,
-          ...(found >= 0 ? { textOffset: found } : {}),
-          quote,
+          ...(match && match.end > match.start
+            ? {
+                textOffset: match.start,
+                start: match.start,
+                end: match.end,
+              }
+            : {}),
+          quote: exactQuote,
           note,
           kind,
           color: "#ffe6a1",
@@ -964,6 +1028,7 @@ export function EpubBook({
         },
       ],
     }));
+    selectionInfo.current = null;
     setSelectionText("");
     setSelectionNote("");
     setLookup("");
@@ -978,6 +1043,7 @@ export function EpubBook({
     setPending(null);
     setFootnote(null);
     setLookup("");
+    selectionInfo.current = null;
     setSelectionText("");
     setSelectionNote("");
     setSpeech("idle");
@@ -987,9 +1053,48 @@ export function EpubBook({
     } catch {}
     colPageRef.current = 0;
     colPagesRef.current = 1;
+    scrollTarget.current = null;
     setColPage(0);
     setColPages(1);
   }, [mediaId, chapters.length, page]);
+
+  useEffect(() => {
+    onPaginationChange?.({ column: colPage, columns: colPages });
+  }, [colPage, colPages, onPaginationChange]);
+
+  useEffect(() => {
+    if (!navigationRef) return;
+    const navigation: EpubNavigation = {
+      step: (direction) => {
+        const delta = direction < 0 ? -1 : 1;
+        const win = frame.current?.contentWindow;
+        if (layoutRef.current === "pages" && win) {
+          turnColumn(win, delta);
+          return;
+        }
+        const next = Math.max(
+          0,
+          Math.min(chapters.length - 1, page + delta),
+        );
+        if (next !== page) onPageRef.current?.(next);
+      },
+      canStep: (direction) => {
+        const delta = direction < 0 ? -1 : 1;
+        if (layoutRef.current === "pages") {
+          return delta < 0
+            ? page > 0 || colPageRef.current > 0
+            : page + 1 < chapters.length ||
+                colPageRef.current < colPagesRef.current - 1;
+        }
+        return delta < 0 ? page > 0 : page + 1 < chapters.length;
+      },
+    };
+    navigationRef.current = navigation;
+    return () => {
+      if (navigationRef.current === navigation) navigationRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navigationRef, layout, page, chapters.length, columns, onPage]);
 
   useEffect(() => {
     if (resolved.current || !plain.length) return;
@@ -1018,7 +1123,7 @@ export function EpubBook({
       return;
     }
     const next = acceptedPage(resolution, savedPage);
-    if (next !== savedPage && next >= 0 && next < chapters.length) onPage?.(next);
+    if (next !== savedPage && next >= 0 && next < chapters.length) onPageRef.current?.(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plain, mediaId, chapters.length]);
 
@@ -1095,14 +1200,14 @@ export function EpubBook({
     setHitIndex(0);
     const found = epubSearchMatches(plain, term);
     if (!found.length) return;
-    if (found[0].page !== page) onPage?.(found[0].page);
+    if (found[0].page !== page) onPageRef.current?.(found[0].page);
   }
 
   function goHit(index: number) {
     if (!matches.length) return;
     const next = (index + matches.length) % matches.length;
     setHitIndex(next);
-    if (matches[next].page !== page) onPage?.(matches[next].page);
+    if (matches[next].page !== page) onPageRef.current?.(matches[next].page);
   }
 
   const displayedHit = matches.length
@@ -1126,7 +1231,7 @@ export function EpubBook({
                   className="button primary"
                   onClick={() => {
                     setPending(null);
-                    onPage?.(candidate.page);
+                    onPageRef.current?.(candidate.page);
                   }}
                 >
                   {chapters[candidate.page]?.title ||
@@ -1259,7 +1364,7 @@ export function EpubBook({
                   const win = frame.current?.contentWindow;
                   if (!win) return;
                   if (colPageRef.current <= 0) {
-                    if (page > 0) onPage?.(page - 1);
+                    if (page > 0) onPageRef.current?.(page - 1);
                     return;
                   }
                   scrollToColumn(win, colPageRef.current - 1);
@@ -1280,7 +1385,7 @@ export function EpubBook({
                   const win = frame.current?.contentWindow;
                   if (!win) return;
                   if (colPageRef.current >= colPagesRef.current - 1) {
-                    if (page + 1 < chapters.length) onPage?.(page + 1);
+                    if (page + 1 < chapters.length) onPageRef.current?.(page + 1);
                     return;
                   }
                   scrollToColumn(win, colPageRef.current + 1);

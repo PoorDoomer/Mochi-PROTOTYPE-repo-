@@ -1,6 +1,14 @@
-import { Bookmark, BookmarkCheck, Check, Play, Star } from "lucide-react";
+import {
+  Bookmark,
+  BookmarkCheck,
+  BookOpen,
+  Check,
+  Play,
+  Star,
+} from "lucide-react";
 import { useApp } from "../core/Store";
 import { RATINGS, isRating } from "../core/history";
+import { actionLabel } from "../core/journeys";
 import { translator } from "../core/i18n";
 import type { Media, Rating } from "../core/types";
 
@@ -102,6 +110,7 @@ export function EntryActions({
   const rating = entry?.rating ?? visit?.rating;
   const save = onSave ?? app.add;
   const rate = onRate ?? app.rate;
+  const metadataOnly = actionLabel(media, entry) === "Find editions";
   return (
     <div
       className="detail-actions entry-actions"
@@ -127,8 +136,8 @@ export function EntryActions({
           className="button primary"
           onClick={() => onContinue(media)}
         >
-          <Play size={16} />
-          {t("Continue")}
+          {metadataOnly ? <BookOpen size={16} /> : <Play size={16} />}
+          {metadataOnly ? t("Find editions") : t("Continue")}
         </button>
       )}
       <RatingStars

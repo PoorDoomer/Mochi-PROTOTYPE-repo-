@@ -34,6 +34,13 @@ export function readWorkspace(): Workspace {
     return emptyWorkspace();
   }
 }
+export function findEditionsPath(media: Pick<Media, "title" | "kind">) {
+  return (
+    "/search?q=" +
+    encodeURIComponent(media.title) +
+    (media.kind ? "&kind=" + encodeURIComponent(media.kind) : "")
+  );
+}
 export function resumePath(media: Media, entry?: Entry) {
   if (
     entry?.reader &&
@@ -63,7 +70,7 @@ export function resumePath(media: Media, entry?: Entry) {
     !media.localFile &&
     !entry?.offline
   )
-    return "/search?q=" + encodeURIComponent(media.title);
+    return findEditionsPath(media);
   const url = "/read/" + encodeURIComponent(media.id);
   const key = entry?.position?.mediaKey;
   const episode =

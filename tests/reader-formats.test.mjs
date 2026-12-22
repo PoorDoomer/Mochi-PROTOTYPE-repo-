@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  clampProgress,
   comicUrlWindow,
   epubColumnPageCount,
   epubFontFamily,
@@ -9,6 +10,7 @@ import {
   pdfSearchPages,
   pdfStepZoom,
   pdfTextLayerPosition,
+  readerErrorMessage,
 } from "../src/core/reader-formats.ts";
 
 test("PDF fit modes compute bounded scales from page and viewport sizes", () => {
@@ -86,6 +88,42 @@ test("PDF and EPUB search helpers count literal case-insensitive matches", () =>
   assert.equal(epubColumnPageCount(800, 800), 1);
   assert.equal(epubColumnPageCount(801, 800), 2);
   assert.equal(epubColumnPageCount(2400, 800), 3);
+});
+
+test("reader error responses surface server messages and progress stays clamped", async () => {
+  const actionable =
+    "This archive item requires lending access; choose a public edition.";
+  assert.equal(
+    await readerErrorMessage(
+      new Response(JSON.stringify({ error: actionable }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      }),
+      "The reading file is unavailable.",
+    ),
+    actionable,
+  );
+  assert.equal(
+    await readerErrorMessage(
+      new Response("Temporary failure", { status: 503 }),
+      "The reading file is unavailable.",
+    ),
+    "The reading file is unavailable.",
+  );
+  assert.equal(
+    await readerErrorMessage(
+      new Response(
+        JSON.stringify({ error: "x".repeat(100) }),
+        { headers: { "Content-Length": String(70 * 1024) } },
+      ),
+      "fallback",
+    ),
+    "fallback",
+  );
+  assert.equal(clampProgress(120, 100), 100);
+  assert.equal(clampProgress(-4, 100), 0);
+  assert.equal(clampProgress(Number.NaN, 100), 0);
+  assert.equal(clampProgress(37.6, 100), 38);
 });
 
 test("comic object-URL windows stay bounded and include spread neighbours", () => {

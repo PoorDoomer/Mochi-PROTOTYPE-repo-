@@ -175,7 +175,7 @@ export function MediaCard({
         {...intent}
       >
         <Cover media={media} priority={priority} />
-        {media.score && (
+        {media.score && Number.isFinite(parseFloat(media.score)) && (
           <span className="score">
             <Star size={11} fill="currentColor" />
             {media.score}

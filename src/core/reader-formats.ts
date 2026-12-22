@@ -143,6 +143,31 @@ export function epubColumnPageCount(
 }
 
 /** Bounded object-URL window for local comics (current pages + neighbours). */
+/** Use an actionable server JSON `{error}` message when a reader fetch fails. */
+export async function readerErrorMessage(
+  response: Pick<Response, "headers" | "text">,
+  fallback: string,
+): Promise<string> {
+  try {
+    const declared = Number(response.headers?.get?.("content-length") || 0);
+    if (declared > 64 * 1024) return fallback;
+    const body = (await response.text()).slice(0, 64 * 1024);
+    if (!body.trim()) return fallback;
+    try {
+      const data = JSON.parse(body);
+      if (data && typeof data.error === "string" && data.error.trim())
+        return data.error.trim().slice(0, 500);
+    } catch {}
+  } catch {}
+  return fallback;
+}
+
+export function clampProgress(value: number, total: number): number {
+  const max = Number.isFinite(total) ? Math.max(0, total) : 0;
+  const progress = Number.isFinite(value) ? Math.round(value) : 0;
+  return Math.max(0, Math.min(max, progress));
+}
+
 export function comicUrlWindow(input: {
   page: number;
   count: number;

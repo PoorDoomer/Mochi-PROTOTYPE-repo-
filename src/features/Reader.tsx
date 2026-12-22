@@ -34,6 +34,8 @@ function rememberRelease(mediaId: string, stream: Stream) {
 }
 import { pageAnchor } from "../core/journeys";
 import { paginate, pageForOffset } from "../core/textPages";
+import { clampProgress, readerErrorMessage } from "../core/reader-formats";
+import { findEditionsPath } from "../core/workspace";
 import { useMemo, useLayoutEffect, useEffect, useRef, useState } from "react";
 import {
   ChevronLeft,
@@ -70,7 +72,12 @@ import { useApp } from "../core/Store";
 import { catalog } from "../core/catalog";
 import { ArrowLeft } from "lucide-react";
 import { openZipBlob } from "../core/reader/streaming-zip";
-import { EpubBook, openEpub, type EpubChapter } from "./EpubBook";
+import {
+  EpubBook,
+  openEpub,
+  type EpubChapter,
+  type EpubNavigation,
+} from "./EpubBook";
 import { ComicReader, type ComicPageAsset } from "./ComicReader";
 import { VideoPlayer } from "./VideoPlayer";
 import { playbackFailureCode, copyPlaybackReport, type PlaybackFailure } from "../core/playbackReport";
@@ -93,6 +100,21 @@ import {
   withArtwork,
   type MediaArtwork,
 } from "../core/artwork";
+const editionSearchPath = (media: Media) =>
+  ["book", "paper"].includes(media.kind)
+    ? findEditionsPath(media)
+    : "/search?" + new URLSearchParams({ q: media.title });
+function isSameOriginApiUrl(url: string) {
+  if (typeof location === "undefined") return url.startsWith("/api/");
+  try {
+    const target = new URL(url, location.origin);
+    return (
+      target.origin === location.origin && target.pathname.startsWith("/api/")
+    );
+  } catch {
+    return false;
+  }
+}
 export function Reader({
   entry,
   addons,
@@ -146,6 +168,10 @@ export function Reader({
     }),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
+    [epubPagination, setEpubPagination] = useState({
+      column: 0,
+      columns: 1,
+    }),
     [metaArtwork, setMetaArtwork] = useState<MediaArtwork>({}),
     [streams, setStreams] = useState<Stream[]>([]),
     [videoSelection, setVideoSelection] = useState<{
@@ -193,6 +219,7 @@ export function Reader({
   }, []);
   const [pdfTotal, setPdfTotal] = useState(0);
   const [chapters, setChapters] = useState<EpubChapter[]>([]);
+  const epubNavigation = useRef<EpubNavigation | null>(null);
   const media = entry.media;
   const viewMedia = useMemo(
     () => withArtwork(media, metaArtwork),
@@ -594,6 +621,7 @@ export function Reader({
     setComicPages([]);
     setBlobUrl("");
     setChapters([]);
+    setEpubPagination({ column: 0, columns: 1 });
     setStreams([]);
     setPinned([]);
     setProvider("");
@@ -634,7 +662,13 @@ export function Reader({
         const type = media.fileType || (media.kind === "paper" ? "pdf" : "txt");
         if (!blob && media.textUrl && type === "epub") {
           const response = await fetch(media.textUrl, { signal });
-          if (!response.ok) throw new Error("The edition could not be loaded.");
+          if (!response.ok)
+            throw new Error(
+              await readerErrorMessage(
+                response,
+                "The edition could not be loaded.",
+              ),
+            );
           blob = await boundedBlob(response, signal);
         }
         if (blob && type === "epub") {
@@ -694,11 +728,39 @@ export function Reader({
         }
         if (media.textUrl) {
           if (type === "pdf") {
-            setBlobUrl(media.textUrl);
+            if (!isSameOriginApiUrl(media.textUrl)) {
+              setBlobUrl(media.textUrl);
+              return;
+            }
+            const response = await fetch(media.textUrl, { signal });
+            if (!response.ok)
+              throw new Error(
+                await readerErrorMessage(
+                  response,
+                  "The reading file is unavailable.",
+                ),
+              );
+            const contentType = (
+              response.headers.get("content-type") || ""
+            ).toLowerCase();
+            if (/json|xhtml|text\/html|application\/xml|text\/xml/i.test(contentType))
+              throw new Error(
+                await readerErrorMessage(
+                  response,
+                  "The reading file is unavailable.",
+                ),
+              );
+            const pdfBlob = await boundedBlob(response, signal);
+            const url = URL.createObjectURL(pdfBlob);
+            urls.push(url);
+            if (!cancelled) setBlobUrl(url);
             return;
           }
           const r = await fetch(media.textUrl, { signal });
-          if (!r.ok) throw new Error("The reading file is unavailable.");
+          if (!r.ok)
+            throw new Error(
+              await readerErrorMessage(r, "The reading file is unavailable."),
+            );
           const t = await (await boundedBlob(r, signal)).text();
           if (!t.trim()) throw new Error("This reading file is empty.");
           if (!cancelled) setText(t);
@@ -886,6 +948,8 @@ export function Reader({
   const book = useMemo(() => paginate(text), [text]);
   const textPages = book.starts.length;
   const textFrame = useRef<HTMLDivElement>(null);
+  const textPageRef = useRef(page);
+  textPageRef.current = page;
   const step =
     comicPages.length && wide && app.prefs.comicSpreads ? 2 : 1;
   useLayoutEffect(() => {
@@ -927,38 +991,79 @@ export function Reader({
             scroll: node.scrollTop,
           },
         });
+    } else if (destination === null && page === 0) {
+      node.scrollTop = 0;
     }
-    const save = () => {
-      if (book.starts[page] !== undefined)
-        app.update(media.id, (latest) =>
-          latest.position?.page !== undefined && latest.position.page !== page
-            ? {}
-            : {
-                position: {
-                  kind: "file",
-                  page,
-                  textOffset: book.starts[page],
-                  scroll: node.scrollTop,
-                },
-              },
-        );
-    };
-    window.addEventListener("pagehide", save);
-    return () => {
-      window.removeEventListener("pagehide", save);
-      save();
-    };
   }, [text, page]);
+  useEffect(() => {
+    if (!text || !textFrame.current) return;
+    const node = textFrame.current;
+    let timer = 0;
+    let lastScroll = node.scrollTop;
+    const persist = (
+      targetPage = textPageRef.current,
+      scroll = node.scrollTop,
+    ) => {
+      const offset = book.starts[targetPage];
+      if (offset === undefined) return;
+      app.update(media.id, (latest) =>
+        latest.position?.page !== undefined &&
+        latest.position.page !== targetPage
+          ? {}
+          : {
+              position: {
+                ...latest.position,
+                kind: "file",
+                page: targetPage,
+                textOffset: offset,
+                scroll,
+              },
+            },
+      );
+    };
+    const onScroll = () => {
+      lastScroll = node.scrollTop;
+      if (timer) return;
+      timer = window.setTimeout(() => {
+        timer = 0;
+        persist(textPageRef.current, lastScroll);
+      }, 180);
+    };
+    const onPageHide = () => persist(textPageRef.current, lastScroll);
+    node.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      node.removeEventListener("scroll", onScroll);
+      window.removeEventListener("pagehide", onPageHide);
+      if (timer) window.clearTimeout(timer);
+      persist(
+        textPageRef.current,
+        node.isConnected ? node.scrollTop : lastScroll,
+      );
+    };
+  }, [text, book.starts, media.id]);
   const max =
     pdfTotal ||
     comicPages.length ||
     textPages ||
     chapters.length ||
     media.total;
+  const epubPaginated = chapters.length > 0 && epubLayout === "pages";
+  function reportProgress(value: number) {
+    const total = Math.max(0, Number(media.total) || 0);
+    if (!(total > 0) || !Number.isFinite(value)) return;
+    onProgress(clampProgress(value, total));
+  }
+  function progressForPage(target: number) {
+    return epubPaginated
+      ? target / Math.max(1, chapters.length)
+      : (target + step) / Math.max(1, max);
+  }
   const move = (direction: number) => {
     const next = pageAnchor(page + direction * step, max, step);
     if (next === page) return;
     if (textFrame.current) textFrame.current.scrollTop = 0;
+    textPageRef.current = next;
     setPage(next);
     app.update(media.id, {
       position: {
@@ -968,9 +1073,14 @@ export function Reader({
         scroll: 0,
       },
     });
-    onProgress(
-      Math.min(media.total, Math.round(((next + step) / max) * media.total)),
-    );
+    reportProgress(progressForPage(next) * media.total);
+  };
+  const stepReading = (direction: number) => {
+    if (epubPaginated && epubNavigation.current) {
+      epubNavigation.current.step(direction);
+      return;
+    }
+    move(direction);
   };
   useEffect(() => {
     if (isVideo || loading || error) return;
@@ -980,21 +1090,32 @@ export function Reader({
         e.ctrlKey ||
         e.metaKey ||
         (e.target instanceof HTMLElement &&
-          e.target.closest("input,textarea,select,button"))
+          e.target.closest("input,textarea,select,[contenteditable='true']"))
       )
         return;
       if (text && !immersive && ["PageUp", "PageDown"].includes(e.key)) return;
       if (["ArrowRight", "PageDown"].includes(e.key)) {
         e.preventDefault();
-        move(1);
+        stepReading(1);
       } else if (["ArrowLeft", "PageUp"].includes(e.key)) {
         e.preventDefault();
-        move(-1);
+        stepReading(-1);
       }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [immersive, isVideo, page, max, step, loading, error, text]);
+  }, [
+    immersive,
+    isVideo,
+    page,
+    max,
+    step,
+    loading,
+    error,
+    text,
+    epubLayout,
+    chapters.length,
+  ]);
   const filtering = streamFilter.trim().toLowerCase();
   const ranked = useMemo(() => {
     const ordered = rankStreams(streams, order, preferredFingerprint);
@@ -1515,11 +1636,7 @@ export function Reader({
             </button>{" "}
             <button
               className="button"
-              onClick={() =>
-                app.navigate(
-                  "/search?" + new URLSearchParams({ q: media.title }),
-                )
-              }
+              onClick={() => app.navigate(editionSearchPath(media))}
             >
               Find another edition
             </button>
@@ -1657,18 +1774,39 @@ export function Reader({
             mediaId={media.id}
             layout={epubLayout}
             columns={wide ? 2 : 1}
-              onPage={(next) => {
-                setPage(next);
+            navigationRef={epubNavigation}
+            onPaginationChange={setEpubPagination}
+            onColumnChange={(column, columns) => {
+              setEpubPagination({ column, columns });
+              if (epubLayout === "pages" && chapters.length)
+                reportProgress(
+                  ((page + (column + 1) / Math.max(1, columns)) /
+                    chapters.length) *
+                    media.total,
+                );
+            }}
+            onPage={(next) => {
+              const clamped = Math.max(
+                0,
+                Math.min(chapters.length - 1, next),
+              );
+              setPage(clamped);
               // The anchor is refreshed by EpubBook as it opens the chapter;
               // keep whatever reference is current here.
               app.update(media.id, (latest) => ({
                 position: {
                   ...latest.position,
                   kind: "file",
-                  page: next,
+                  page: clamped,
                   scroll: 0,
                 },
               }));
+              if (chapters.length)
+                reportProgress(
+                  (epubLayout === "pages"
+                    ? clamped / chapters.length
+                    : (clamped + 1) / chapters.length) * media.total,
+                );
             }}
           />
         )}
@@ -1706,14 +1844,8 @@ export function Reader({
               app.update(media.id, (latest) => ({
                 position: { ...latest.position, kind: "file", page: next },
               }));
-              onProgress(
-                Math.min(
-                  media.total,
-                  Math.round(
-                    ((next + 1) / Math.max(1, comicPages.length)) *
-                      media.total,
-                  ),
-                ),
+              reportProgress(
+                ((next + 1) / Math.max(1, comicPages.length)) * media.total,
               );
             }}
           />
@@ -1724,11 +1856,15 @@ export function Reader({
             page={page}
             mediaId={media.id}
             onTotal={setPdfTotal}
-              onPage={(p) => {
-              setPage(p);
-                app.update(media.id, (latest) => ({
-                  position: { ...latest.position, kind: "file", page: p },
-                }));
+            onPage={(p) => {
+              const next = Math.max(0, Math.floor(p));
+              setPage(next);
+              app.update(media.id, (latest) => ({
+                position: { ...latest.position, kind: "file", page: next },
+              }));
+              const pages =
+                pdfTotal > 0 ? pdfTotal : Math.max(next + 1, 1);
+              reportProgress(((next + 1) / pages) * media.total);
             }}
           />
         )}
@@ -1750,14 +1886,10 @@ export function Reader({
             <button className="button" onClick={() => setRetry((v) => v + 1)}>
               Retry loading
             </button>
-            {isVideo && (
+            {(isVideo || ["book", "paper"].includes(media.kind)) && (
               <button
                 className="button"
-                onClick={() =>
-                  app.navigate(
-                    "/search?" + new URLSearchParams({ q: media.title }),
-                  )
-                }
+                onClick={() => app.navigate(editionSearchPath(media))}
               >
                 Find another edition
               </button>
@@ -2269,20 +2401,54 @@ export function Reader({
             <button
               className="button reader-step"
               aria-label="Previous"
-              onClick={() => move(-1)}
-              disabled={page === 0}
+              onClick={() => stepReading(-1)}
+              disabled={
+                epubPaginated
+                  ? page <= 0 && epubPagination.column <= 0
+                  : page === 0
+              }
             >
               <ChevronLeft size={17} />
               <span>Previous</span>
             </button>
-            <span className="reader-page-count">
-              <strong>{Math.min(page + 1, max)}</strong> of {max}
+            <span
+              className="reader-page-count"
+              aria-label={
+                epubPaginated
+                  ? `Page ${Math.min(
+                      epubPagination.column + 1,
+                      epubPagination.columns,
+                    )} of ${epubPagination.columns}`
+                  : undefined
+              }
+            >
+              {epubPaginated ? (
+                <>
+                  Page{" "}
+                  <strong>
+                    {Math.min(
+                      epubPagination.column + 1,
+                      epubPagination.columns,
+                    )}
+                  </strong>{" "}
+                  of {epubPagination.columns}
+                </>
+              ) : (
+                <>
+                  <strong>{Math.min(page + 1, max)}</strong> of {max}
+                </>
+              )}
             </span>
             <button
               className="button reader-step"
               aria-label="Next"
-              onClick={() => move(1)}
-              disabled={page + step >= max}
+              onClick={() => stepReading(1)}
+              disabled={
+                epubPaginated
+                  ? page + 1 >= chapters.length &&
+                    epubPagination.column >= epubPagination.columns - 1
+                  : page + step >= max
+              }
             >
               <span>Next</span>
               <ChevronRight size={17} />
@@ -2290,7 +2456,7 @@ export function Reader({
             <button
               className="button primary reader-complete"
               onClick={() => {
-                onProgress(media.total);
+                reportProgress(media.total);
                 onClose();
               }}
             >
@@ -2315,14 +2481,17 @@ export function Reader({
             onNavigate={(p) => {
               const target = pageAnchor(p, max, step);
               if (textFrame.current) textFrame.current.scrollTop = 0;
+              textPageRef.current = target;
               setPage(target);
               app.update(media.id, {
                 position: {
                   kind: "file",
                   page: target,
                   textOffset: book.starts[target],
+                  scroll: 0,
                 },
               });
+              reportProgress(progressForPage(target) * media.total);
             }}
           />
         )}
@@ -2407,12 +2576,19 @@ export function ReaderPage({ id }: { id: string }) {
       addons={app.addons}
       backLabel={app.backLabel || "Back to library"}
       onClose={() => app.back("/library", "@browse")}
-      onProgress={(p) =>
-        app.update(id, {
-          progress: p,
-          shelf: p >= entry.media.total ? "Completed" : "In progress",
-        })
-      }
+      onProgress={(p) => {
+        const total = Math.max(0, Number(entry.media.total) || 0);
+        const value = clampProgress(p, total);
+        app.update(id, (latest) => ({
+          progress: value,
+          shelf:
+            value >= total && total > 0
+              ? "Completed"
+              : value > 0
+                ? "In progress"
+                : latest.shelf,
+        }));
+      }}
     />
   );
 }

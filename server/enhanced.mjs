@@ -25,6 +25,33 @@ const bookSearchCache = createSingleFlightCache({
   ttlMs: 2 * 60 * 1000,
   limit: 128,
 });
+const OPDS_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const MAX_OPDS_REDIRECTS = 4;
+async function fetchOpds(startUrl, timeoutMs, env, user, headers = {}) {
+  let current = safeUrl(startUrl);
+  for (let hop = 0; hop <= MAX_OPDS_REDIRECTS; hop++) {
+    // Credentials are scoped to the configured OPDS origin on every hop, so
+    // a redirect to another host never receives the vaulted Authorization.
+    const response = await fetch(current.href, {
+      headers: { ...headers, ...(await opdsAuthorization(env, user, current.href)) },
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!OPDS_REDIRECT_STATUSES.has(response.status))
+      return { response, url: current };
+    const location = response.headers.get("location");
+    await response.body?.cancel().catch(() => {});
+    if (hop === MAX_OPDS_REDIRECTS)
+      throw Error("Library redirects too many times.");
+    if (!location) throw Error("Library returned an invalid redirect.");
+    try {
+      current = safeUrl(new URL(location, current).href);
+    } catch {
+      throw Error("Library redirected to an unsafe address.");
+    }
+  }
+  throw Error("Library redirects too many times.");
+}
 export async function enhancedApi(request, env, user) {
   const u = new URL(request.url),
     path = u.pathname;
@@ -347,13 +374,8 @@ export async function enhancedApi(request, env, user) {
   if (path === "/api/opds/v2" && request.method === "POST") {
     const p = await body(request),
       url = safeUrl(p.endpoint).href;
-    const r = await fetch(url, {
-      headers: {
-        Accept: "application/opds+json, application/atom+xml",
-        ...(await opdsAuthorization(env, user, url)),
-      },
-      redirect: "manual",
-      signal: AbortSignal.timeout(15000),
+    const { response: r, url: finalUrl } = await fetchOpds(url, 15000, env, user, {
+      Accept: "application/opds+json, application/atom+xml",
     });
     if (!r.ok)
       throw Error(
@@ -361,15 +383,14 @@ export async function enhancedApi(request, env, user) {
           r.status +
           ". Check the URL or connect library credentials in Accounts.",
       );
-    return json({ content: await readLimited(r, 4 * 1024 * 1024), url });
+    return json({
+      content: await readLimited(r, 4 * 1024 * 1024),
+      url: finalUrl.href,
+    });
   }
   if (path === "/api/opds/file" && request.method === "GET") {
-    const url = safeUrl(u.searchParams.get("url")).href,
-      r = await fetch(url, {
-        headers: await opdsAuthorization(env, user, url),
-        redirect: "manual",
-        signal: AbortSignal.timeout(60000),
-      });
+    const url = safeUrl(u.searchParams.get("url")).href;
+    const { response: r } = await fetchOpds(url, 60000, env, user);
     if (!r.ok || r.status >= 300)
       throw Error("Library download returned " + r.status);
     const type = r.headers.get("content-type") || "application/octet-stream";
@@ -377,22 +398,47 @@ export async function enhancedApi(request, env, user) {
       !/^(application\/(epub\+zip|pdf|zip|x-cbz|octet-stream)|text\/plain)/i.test(
         type,
       )
-    )
+    ) {
+      await r.body?.cancel();
       throw Error("Unsupported library download.");
-    if (Number(r.headers.get("content-length")) > 100 * 1024 * 1024)
+    }
+    if (Number(r.headers.get("content-length") || 0) > 100 * 1024 * 1024) {
+      await r.body?.cancel();
       throw Error("File exceeds 100 MB.");
+    }
+    if (!r.body) throw Error("The library returned an empty file.");
+    const reader = r.body.getReader();
     let count = 0;
     return new Response(
-      r.body.pipeThrough(
-        new TransformStream({
-          transform(chunk, c) {
-            count += chunk.length;
-            if (count > 100 * 1024 * 1024) throw Error("File exceeds 100 MB.");
-            c.enqueue(chunk);
-          },
-        }),
-      ),
-      { headers: { "Content-Type": type, "Cache-Control": "no-store" } },
+      new ReadableStream({
+        async pull(controller) {
+          try {
+            const chunk = await reader.read();
+            if (chunk.done) {
+              controller.close();
+              return;
+            }
+            count += chunk.value.length;
+            if (count > 100 * 1024 * 1024) {
+              await reader.cancel();
+              throw Error("File exceeds 100 MB.");
+            }
+            controller.enqueue(chunk.value);
+          } catch (error) {
+            controller.error(error);
+          }
+        },
+        cancel(reason) {
+          return reader.cancel(reason);
+        },
+      }),
+      {
+        headers: {
+          "Content-Type": type,
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      },
     );
   }
   if (path === "/api/forum/subscriptions") {
