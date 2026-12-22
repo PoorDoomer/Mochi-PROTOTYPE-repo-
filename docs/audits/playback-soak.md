@@ -1,12 +1,12 @@
 # Prolonged playback session soak
 
-Measured 2026-12-21T23:47:39.783Z on win32 (v26.12.1, 13th Gen Intel(R) Core(TM) i7-1355U).
+Measured 2026-12-22T21:18:56.377Z on win32 (v26.12.1, 13th Gen Intel(R) Core(TM) i7-1355U).
 
 Accelerated simulated clock: 4 simulated hours at 5-second ticks against the real PlaybackSession via esbuild, mock media element, deterministic stalls/seeks/audio/quality/source switches; no wall-clock endurance, decoder, GPU or OS audio device measurement.
 
 | Scenario | Operations | Result |
 | --- | --- | --- |
-| Simulated playback | 4 h, 2880 ticks of 5 s | 6.7 ms wall clock (1.68 ms per simulated hour) |
+| Simulated playback | 4 h, 2880 ticks of 5 s | 14.2 ms wall clock (3.55 ms per simulated hour) |
 | Stalls | 77 waiting/playing transitions | watchdog timers cleared; peak armed timers 1 |
 | Seeks | 54 seeking/seeked cycles | position checkpoints 2936 |
 | Audio switches | 99 | selected track stayed enabled after each switch |
