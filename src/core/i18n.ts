@@ -2890,10 +2890,39 @@ Object.assign(ru, {
 });
 
 
-Object.assign(fr, { "other edition": "autre ?dition", "other editions": "autres ?ditions", "Reading time counts while a reader is open and visible. Your history stays yours.": "Le temps de lecture compte quand un lecteur est ouvert et visible. Votre historique reste priv?." });
-Object.assign(es, { "other edition": "otra edici?n", "other editions": "otras ediciones", "Reading time counts while a reader is open and visible. Your history stays yours.": "El tiempo de lectura cuenta cuando un lector est? abierto y visible. Tu historial sigue siendo tuyo." });
-Object.assign(ar, { "other edition": "????? ???", "other editions": "??????? ????", "Reading time counts while a reader is open and visible. Your history stays yours.": "????? ??? ??????? ????? ???? ?????? ??????? ???????. ???? ???? ??." });
-Object.assign(ru, { "other edition": "?????? ???????", "other editions": "?????? ???????", "Reading time counts while a reader is open and visible. Your history stays yours.": "????? ?????? ???????????, ???? ??????? ??????? ? ?????. ??????? ???????? ?????." });
+Object.assign(fr, {
+  "other edition": "autre édition",
+  "other editions": "autres éditions",
+  "Reading time counts while a reader is open and visible. Your history stays yours.":
+    "Le temps de lecture compte quand un lecteur est ouvert et visible. Votre historique reste privé.",
+  "Change language": "Changer de langue",
+  "Choose your interface language":
+    "Choisissez la langue de l’interface",
+});
+Object.assign(es, {
+  "other edition": "otra edición",
+  "other editions": "otras ediciones",
+  "Reading time counts while a reader is open and visible. Your history stays yours.":
+    "El tiempo de lectura cuenta cuando un lector está abierto y visible. Tu historial sigue siendo tuyo.",
+  "Change language": "Cambiar idioma",
+  "Choose your interface language": "Elige el idioma de la interfaz",
+});
+Object.assign(ar, {
+  "other edition": "إصدار آخر",
+  "other editions": "إصدارات أخرى",
+  "Reading time counts while a reader is open and visible. Your history stays yours.":
+    "يُحسب وقت القراءة عندما يكون القارئ مفتوحًا ومرئيًا. سجلك يبقى لك.",
+  "Change language": "تغيير اللغة",
+  "Choose your interface language": "اختر لغة الواجهة",
+});
+Object.assign(ru, {
+  "other edition": "другое издание",
+  "other editions": "других изданий",
+  "Reading time counts while a reader is open and visible. Your history stays yours.":
+    "Время чтения учитывается, пока читалка открыта и видна. История остаётся вашей.",
+  "Change language": "Сменить язык",
+  "Choose your interface language": "Выберите язык интерфейса",
+});
 
 const dictionaries: Record<InterfaceLanguageCode, Dictionary> = {
   en: {},

@@ -22,7 +22,9 @@ import {
   Sparkles,
   BookOpen,
   BarChart3,
-    Clock,
+  Clock,
+  Check,
+  Globe,
 } from "lucide-react";
 import { useViewState } from "../core/navigation";
 import { useApp } from "../core/Store";
@@ -116,7 +118,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
     [term, setTerm] = useState("");
   const [mobile, setMobile] = useState(false),
     [notifications, setNotifications] = useState(false),
-    [profile, setProfile] = useState(false);
+    [profile, setProfile] = useState(false),
+    [languageMenu, setLanguageMenu] = useState(false);
   const [narrow, setNarrow] = useState(
     () => matchMedia("(max-width:760px)").matches,
   );
@@ -169,13 +172,37 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }, [mobile, profile, app.selected]);
   const menuButton = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null),
-    profilePanel = useRef<HTMLDivElement>(null);
+    profilePanel = useRef<HTMLDivElement>(null),
+    languagePanel = useRef<HTMLDivElement>(null);
   useFocusScope(drawer, mobile, () => setMobile(false), menuButton);
   useEffect(() => {
     setProfile(false);
+    setLanguageMenu(false);
     setPalette(false);
     setMobile(false);
   }, [app.navigationKey]);
+  useEffect(() => {
+    if (!languageMenu) return;
+    const dismiss = (e: PointerEvent) => {
+      if (!languagePanel.current?.contains(e.target as Node))
+        setLanguageMenu(false);
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setLanguageMenu(false);
+        languagePanel.current
+          ?.querySelector<HTMLButtonElement>("button")
+          ?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [languageMenu]);
   useEffect(() => {
     if (!profile) return;
     const dismiss = (e: PointerEvent) => {
@@ -459,6 +486,71 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   <Search size={19} />
                 </button>
               )}
+              <div className="language-wrap" ref={languagePanel}>
+                <button
+                  className={
+                    "icon-button language-button" +
+                    (languageMenu ? " active" : "")
+                  }
+                  aria-label={t("Change language")}
+                  title={t("Language")}
+                  aria-expanded={languageMenu}
+                  aria-controls="language-panel"
+                  onClick={() => {
+                    setProfile(false);
+                    setLanguageMenu((open) => !open);
+                  }}
+                >
+                  <Globe size={19} />
+                </button>
+                {languageMenu && (
+                  <div
+                    className="language-menu"
+                    id="language-panel"
+                    role="menu"
+                    aria-label={t("Interface language")}
+                  >
+                    <div className="language-menu-head">
+                      <Globe size={16} aria-hidden="true" />
+                      <div>
+                        <strong>{t("Language")}</strong>
+                        <span>{t("Choose your interface language")}</span>
+                      </div>
+                    </div>
+                    {interfaceLanguages.map((language) => {
+                      const active =
+                        normalizeInterfaceLanguage(app.prefs.language) ===
+                        language.code;
+                      return (
+                        <button
+                          key={language.code}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={active}
+                          className={
+                            "language-option" + (active ? " selected" : "")
+                          }
+                          onClick={() => {
+                            app.setPrefs({ language: language.code });
+                            setLanguageMenu(false);
+                          }}
+                        >
+                          <span className="language-code">
+                            {language.code.toUpperCase()}
+                          </span>
+                          <span className="language-labels">
+                            <strong>{language.label}</strong>
+                            {language.label !== language.englishLabel && (
+                              <small>{language.englishLabel}</small>
+                            )}
+                          </span>
+                          {active && <Check size={16} aria-hidden="true" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
               <button
                 className="icon-button"
                 aria-label={
@@ -491,7 +583,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 <button
                   aria-label={t("Open profile menu")}
                   className="profile-button"
-                  onClick={() => setProfile(!profile)}
+                  onClick={() => {
+                    setProfile(!profile);
+                    setLanguageMenu(false);
+                  }}
                   aria-expanded={profile}
                   aria-controls="profile-panel"
                 >
@@ -522,22 +617,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
                           : t("Signed in to your Mochi account.")
                         : t("Your library stays on this device.")}
                     </p>
-                    <label className="profile-language">
-                      <span>{t("Language")}</span>
-                      <select
-                        aria-label={t("Interface language")}
-                        value={normalizeInterfaceLanguage(app.prefs.language)}
-                        onChange={(e) =>
-                          app.setPrefs({ language: e.target.value })
-                        }
-                      >
-                        {interfaceLanguages.map((language) => (
-                          <option key={language.code} value={language.code}>
-                            {language.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
                     {!signedIn &&
                       (nativeShared ? (
                         <button

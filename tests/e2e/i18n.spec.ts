@@ -22,6 +22,25 @@ test("interface language translates the shell, sets RTL, persists and prioritize
   await expect(page.locator(".intro-banner h2").first()).toContainText(
     "خذ راحتك",
   );
+  // The navbar world icon opens a styled language menu inside the viewport.
+  await page.getByRole("button", { name: "تغيير اللغة" }).click();
+  const languageMenu = page.locator(".language-menu");
+  await expect(languageMenu).toBeVisible();
+  const languageBox = await languageMenu.boundingBox();
+  expect(languageBox).not.toBeNull();
+  expect(languageBox!.x).toBeGreaterThanOrEqual(0);
+  expect(languageBox!.x + languageBox!.width).toBeLessThanOrEqual(1400);
+  await page.keyboard.press("Escape");
+  // The profile popover is also no longer clipped off the left edge in RTL.
+  await page.getByRole("button", { name: "فتح قائمة الملف الشخصي" }).click();
+  const profileMenu = page.locator(".profile-menu");
+  await expect(profileMenu).toBeVisible();
+  await expect(profileMenu.locator(".profile-language")).toHaveCount(0);
+  const profileBox = await profileMenu.boundingBox();
+  expect(profileBox).not.toBeNull();
+  expect(profileBox!.x).toBeGreaterThanOrEqual(0);
+  expect(profileBox!.x + profileBox!.width).toBeLessThanOrEqual(1400);
+  await page.keyboard.press("Escape");
 
   await page.reload();
   await expect(page.locator(".station-nav")).toContainText("الرئيسية");

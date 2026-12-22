@@ -83,7 +83,9 @@ export function Appearance() {
               onClick={() => app.setPrefs({ language: item.code })}
             >
               <strong>{item.label}</strong>
-              <span>{item.englishLabel}</span>
+              {item.label !== item.englishLabel && (
+                <span>{item.englishLabel}</span>
+              )}
               {language === item.code && <Check size={15} />}
             </button>
           ))}

@@ -18,8 +18,10 @@
 .language-choice {
   position: relative;
   display: grid;
+  align-content: center;
   gap: 2px;
   min-width: 130px;
+  min-height: 58px;
   padding: 11px 16px;
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -61,22 +63,103 @@
   color: var(--muted);
   line-height: 1.55;
 }
-.profile-language {
+.language-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.language-button.active {
+  background: var(--tint);
+  color: var(--accent-dark);
+}
+.language-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  inset-inline-end: 0;
+  z-index: 45;
+  width: min(272px, calc(100vw - 24px));
+  padding: 10px;
   display: grid;
-  gap: 5px;
-  margin: 10px 0;
-  padding: 9px 10px;
+  gap: 4px;
   border: 1px solid var(--line);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--tint) 42%, var(--surface));
-  font-size: 0.72rem;
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: 0 18px 55px #44213625;
+}
+.language-menu-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 10px;
+  margin-bottom: 3px;
+  border-bottom: 1px solid var(--line);
+  color: var(--story-ink, var(--text));
+}
+.language-menu-head svg {
+  color: var(--accent-dark);
+  flex: none;
+}
+.language-menu-head div {
+  display: grid;
+  gap: 1px;
+}
+.language-menu-head strong {
+  font-size: 0.84rem;
+}
+.language-menu-head span {
+  font-size: 0.68rem;
   color: var(--muted);
 }
-.profile-language select {
+.language-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   width: 100%;
-  min-height: 38px;
-  padding-block: 6px;
-  font-size: 0.78rem;
+  min-height: 46px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+}
+.language-option:hover {
+  background: color-mix(in srgb, var(--tint) 62%, transparent);
+}
+.language-option.selected {
+  background: color-mix(in srgb, var(--tint) 86%, var(--surface));
+}
+.language-code {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--tint) 70%, var(--surface));
+  color: var(--accent-dark);
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+.language-labels {
+  display: grid;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+.language-labels strong {
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+.language-labels small {
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+.language-option > svg {
+  color: var(--accent-dark);
+  flex: none;
 }
 html[dir="rtl"] body {
   font-family:
@@ -103,4 +186,26 @@ html[dir="rtl"] .global-search kbd,
 html[dir="rtl"] .jump-button kbd {
   direction: ltr;
   unicode-bidi: embed;
+}
+/* Align popovers from the inline end in both directions, and keep the
+   profile menu inside the viewport in RTL. */
+.profile-menu,
+.station .profile-menu {
+  right: auto;
+  left: auto;
+  inset-inline-end: 0;
+  max-width: calc(100vw - 16px);
+}
+html[dir="rtl"] .profile-menu,
+html[dir="rtl"] .language-menu {
+  transform-origin: top left;
+}
+html[dir="ltr"] .profile-menu,
+html[dir="ltr"] .language-menu {
+  transform-origin: top right;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduced"]) .language-menu {
+    animation: popover var(--motion-fast) var(--ease-ui);
+  }
 }
