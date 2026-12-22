@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Upload,
   ArrowUpRight,
@@ -11,6 +11,7 @@ import {
 import { CommunityConnection } from "../components/CommunityConnection";
 import { WorkspaceTools } from "./WorkspaceTools";
 import { TrackerConnections } from "./TrackerConnections";
+import { LocalAccountSecurity } from "./LocalAccountSecurity";
 import { useApp } from "../core/Store";
 import { api } from "../providers";
 import { storage } from "../core/storage";
@@ -75,6 +76,27 @@ export function Accounts() {
   const accountUser = app.communityUser || app.user;
   const signedIn = !!accountUser;
   const nativeShared = typeof window !== "undefined" && sharedForum();
+  const [localAuthActive, setLocalAuthActive] = useState(false);
+  useEffect(() => {
+    let active = true;
+    if (!app.user || typeof window === "undefined") {
+      setLocalAuthActive(false);
+      return;
+    }
+    api<{ configured?: boolean; mode?: string }>("/local-auth/status")
+      .then((status) => {
+        if (active)
+          setLocalAuthActive(
+            status.configured === true && status.mode === "local",
+          );
+      })
+      .catch(() => {
+        if (active) setLocalAuthActive(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [app.user?.id]);
   function selectTab(next: AccountTab) {
     setTab(next);
     if (typeof history !== "undefined" && history.replaceState)
@@ -433,6 +455,12 @@ export function Accounts() {
             </div>
           )}
         </section>
+        {localAuthActive && app.user && (
+          <LocalAccountSecurity
+            key={app.user.id}
+            isOwner={!!app.user.admin}
+          />
+        )}
         <CommunityConnection
           key={app.communityUser?.id || app.user?.id || "guest"}
         />
