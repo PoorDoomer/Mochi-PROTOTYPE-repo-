@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { BookOpen, RefreshCw, Search } from "lucide-react";
 import { useApp } from "../core/Store";
 import { useViewState } from "../core/navigation";
 import { mangaApi, mangaSources, mangaPath } from "../providers/manga";
@@ -82,17 +83,21 @@ export function MangaEditionFinder({ title }: { title: string }) {
     if (!complete) void search();
     return () => request.current?.abort();
   }, [title]);
+  const entries = Object.entries(states);
+  const answered = entries.filter(([, state]) => !state.startsWith("Unavailable")).length;
+  const allUnavailable = complete && entries.length > 0 && answered === 0;
   return (
     <>
-      <div className="intro-banner">
+      <div className="intro-banner edition-banner">
         <div>
           <span className="eyebrow">SAME STORY, YOUR CHOICE OF EDITION</span>
           <h2>Read {title}</h2>
           <p>
-            Matching titles from installed sources. Choose an edition to see its
-            actual chapters.
+            Choose the edition that feels right — each source keeps its own
+            chapter list.
           </p>
         </div>
+        <BookOpen size={54} strokeWidth={1} />
       </div>
       <div className="manga-results">
         {items.map((m) => (
@@ -129,39 +134,62 @@ export function MangaEditionFinder({ title }: { title: string }) {
         />
       )}
       {complete && !items.length && (
-        <div className="reader-notice">
-          <h3>No exact edition found</h3>
+        <div className="reader-notice edition-empty">
+          <h3>
+            {allUnavailable
+              ? "The shelves are taking a little nap"
+              : "No exact edition found"}
+          </h3>
           <p>
-            Sources may use another translated title. Search a known alternate
-            title below; unrelated popular manga are never substituted.
+            {allUnavailable
+              ? "The manga sources didn't answer just now. Give it another try in a moment, or search a known alternate title."
+              : "Sources sometimes use another translated title. Try a known alternate title — we never substitute an unrelated story."}
           </p>
         </div>
       )}
-      <details className="settings-section">
+      <details
+        className="settings-section source-results"
+        open={complete && !items.length}
+      >
         <summary>Source results</summary>
         <div className="source-search-status">
-          {Object.entries(states).map(([name, state]) => (
-            <p key={name}>
-              <strong>{name}</strong> · {state}
+          {entries.map(([name, state]) => (
+            <p
+              key={name}
+              className={
+                "source-state " +
+                (state.startsWith("Unavailable")
+                  ? "is-error"
+                  : state.includes("matching")
+                    ? "is-match"
+                    : state === "Searching…"
+                      ? "is-searching"
+                      : "")
+              }
+            >
+              <strong>{name}</strong>
+              <span>{state}</span>
             </p>
           ))}
         </div>
       </details>
-      <div className="row">
+      <div className="row edition-actions">
         <button
           className="button"
           disabled={loading}
           onClick={() => void search()}
         >
+          <RefreshCw size={15} />
           Check sources again
         </button>
         <button
-          className="button"
+          className="button primary"
           onClick={() => app.navigate("/manga?q=" + encodeURIComponent(title))}
         >
+          <Search size={15} />
           Search an alternate title
         </button>
-        <button className="button" onClick={() => app.back("/explore")}>
+        <button className="button subtle" onClick={() => app.back("/explore")}>
           Back to discoveries
         </button>
       </div>

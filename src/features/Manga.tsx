@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   BookOpen,
   ChevronRight,
+  Download,
   LayoutGrid,
   List,
   RefreshCw,
@@ -541,73 +542,91 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
         </div>
       )}
       <div className="chapter-heading">
-        <h2>Chapters</h2>
-        {source !== "mochi" && app.online && visible.length > 0 && (
-          <>
-            {visible.length > 5 && (
-              <button
-                className="button"
-                disabled={!media || !nextDownloads.length}
-                onClick={() => queueChapters(nextDownloads)}
+        <div className="chapter-heading-copy">
+          <span className="eyebrow">YOUR READING LIST</span>
+          <h2>Chapters</h2>
+          <span className="chapter-count">
+            {ordered.length} {ordered.length === 1 ? "chapter" : "chapters"} ·{" "}
+            {order === "desc" ? "newest first" : "oldest first"}
+          </span>
+        </div>
+        <div className="chapter-toolbar">
+          <div className="chapter-toolbar-fields">
+            <label className="cozy-field">
+              <span className="cozy-field-label">Language</span>
+              <select
+                aria-label="Chapter language"
+                value={language}
+                onChange={(e) => {
+                  setFilter("");
+                  setLimit(80);
+                  setLanguage(e.target.value);
+                }}
               >
-                {nextDownloads.length
-                  ? "Save next " + nextDownloads.length
-                  : "Saved offline"}
-              </button>
-            )}
-            {visible.length > 0 && (
+                {[...new Set(["en", ...available])].map((l) => (
+                  <option key={l} value={l}>
+                    {new Intl.DisplayNames(["en"], { type: "language" }).of(l) ||
+                      l}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="cozy-field">
+              <span className="cozy-field-label">Order</span>
+              <select
+                aria-label="Chapter order"
+                value={order}
+                onChange={(e) =>
+                  changeOrder(e.target.value === "asc" ? "asc" : "desc")
+                }
+              >
+                <option value="desc">Latest first</option>
+                <option value="asc">Oldest first</option>
+              </select>
+            </label>
+            <label className="cozy-field cozy-field-search">
+              <span className="cozy-field-label">Find a chapter</span>
+              <span className="cozy-input-wrap">
+                <Search size={15} aria-hidden="true" />
+                <input
+                  aria-label="Find a chapter"
+                  placeholder="Chapter number or title…"
+                  value={filter}
+                  onChange={(e) => {
+                    setLimit(80);
+                    setFilter(e.target.value);
+                  }}
+                />
+              </span>
+            </label>
+          </div>
+          {source !== "mochi" && app.online && visible.length > 0 && (
+            <div className="chapter-toolbar-actions">
+              {visible.length > 5 && (
+                <button
+                  className="button"
+                  disabled={!media || !nextDownloads.length}
+                  onClick={() => queueChapters(nextDownloads)}
+                >
+                  <Download size={15} />
+                  {nextDownloads.length
+                    ? "Save next " + nextDownloads.length
+                    : "Saved offline"}
+                </button>
+              )}
               <button
-                className="button"
+                className="button primary"
                 disabled={!media || !visible.some((c) => !saved.has(c.id))}
                 onClick={() =>
                   queueChapters(visible.filter((c) => !saved.has(c.id)))
                 }
               >
+                <Download size={15} />
                 Download listed chapters
               </button>
-            )}
-          </>
-        )}
-        <label>
-          Language{" "}
-          <select
-            aria-label="Chapter language"
-            value={language}
-            onChange={(e) => {
-              setFilter("");
-              setLimit(80);
-              setLanguage(e.target.value);
-            }}
-          >
-            {[...new Set(["en", ...available])].map((l) => (
-              <option key={l} value={l}>
-                {new Intl.DisplayNames(["en"], { type: "language" }).of(l) || l}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Order{" "}
-          <select
-            aria-label="Chapter order"
-            value={order}
-            onChange={(e) =>
-              changeOrder(e.target.value === "asc" ? "asc" : "desc")
-            }
-          >
-            <option value="desc">Latest first</option>
-            <option value="asc">Oldest first</option>
-          </select>
-        </label>
-        <input
-          aria-label="Find a chapter"
-          placeholder="Find chapter…"
-          value={filter}
-          onChange={(e) => {
-            setLimit(80);
-            setFilter(e.target.value);
-          }}
-        />
+            </div>
+          )}
+        </div>
       </div>
       {error && (
         <div className="reader-notice" role="alert">
