@@ -7,9 +7,11 @@ import {
   sharedForum,
   type CommunitySession,
 } from "../core/community";
+import { translator } from "../core/i18n";
 
 export function CommunityConnection() {
   const app = useApp(),
+    t = translator(app.prefs.language),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [code, setCode] = useState("");
@@ -35,15 +37,15 @@ export function CommunityConnection() {
       <strong>
         {native
           ? hosted
-            ? "Shared Mochi community"
-            : "Local forum"
-          : "Connect desktop or mobile"}
+            ? t("Shared Mochi community")
+            : t("Local forum")
+          : t("Connect desktop or mobile")}
       </strong>
       {native &&
         hosted &&
         (app.communityUser ? (
           <div className="row">
-            Connected as {app.communityUser.name}
+            {t("Connected as {name}", { name: app.communityUser.name })}
             <button
               className="button"
               disabled={busy}
@@ -57,14 +59,15 @@ export function CommunityConnection() {
                 })
               }
             >
-              Disconnect
+              {t("Disconnect")}
             </button>
           </div>
         ) : (
           <>
             <p>
-              Read as a guest or sign in with your browser. Copy the one-time
-              code back here to post. Your library stays on this device.
+              {t(
+                "Read as a guest or sign in with your browser. Copy the one-time code back here to post. Your library stays on this device.",
+              )}
             </p>
             {hostedOrigin && (
               <a
@@ -73,7 +76,7 @@ export function CommunityConnection() {
                 target="_blank"
                 rel="noreferrer"
               >
-                Get a code in your browser ↗
+                {t("Get a code in your browser ↗")}
               </a>
             )}
             <form
@@ -92,9 +95,9 @@ export function CommunityConnection() {
             >
               <input
                 type="password"
-                aria-label="One-time community code"
+                aria-label={t("One-time community code")}
                 maxLength={40}
-                placeholder="Paste one-time code"
+                placeholder={t("Paste one-time code")}
                 autoComplete="off"
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
@@ -103,7 +106,7 @@ export function CommunityConnection() {
                 className="button primary"
                 disabled={busy || !code.trim()}
               >
-                Connect
+                {t("Connect")}
               </button>
             </form>
           </>
@@ -111,8 +114,9 @@ export function CommunityConnection() {
       {!native && (
         <>
           <p>
-            Use a private, single-use code to post in the same community from
-            the Mochi app. It expires in five minutes. Never share this code.
+            {t(
+              "Use a private, single-use code to post in the same community from the Mochi app. It expires in five minutes. Never share this code.",
+            )}
           </p>
           <button
             className="button"
@@ -127,13 +131,13 @@ export function CommunityConnection() {
               })
             }
           >
-            {code ? "Create a new code" : "Create connection code"}
+            {code ? t("Create a new code") : t("Create connection code")}
           </button>
           {code && (
             <div className="book-tools">
               <input
                 readOnly
-                aria-label="Private connection code"
+                aria-label={t("Private connection code")}
                 value={code}
                 onFocus={(e) => e.target.select()}
               />
@@ -142,11 +146,11 @@ export function CommunityConnection() {
                 onClick={() =>
                   void perform(async () => {
                     await navigator.clipboard.writeText(code);
-                    app.toast("Code copied. Paste it in the Mochi app.");
+                    app.toast(t("Code copied. Paste it in the Mochi app."));
                   })
                 }
               >
-                Copy code
+                {t("Copy code")}
               </button>
             </div>
           )}
@@ -156,16 +160,18 @@ export function CommunityConnection() {
         !!window.mochiDesktop &&
         !!hostedOrigin &&
         (!hosted || !app.communityUser) && (
-        <button
-          className="text-link"
-          onClick={() => {
-            localStorage.setItem("mochi.forum.local", String(hosted));
-            connectCommunity(null);
-          }}
-        >
-          {hosted ? "Use this computer’s local forum" : "Use shared community"}
-        </button>
-      )}
+          <button
+            className="text-link"
+            onClick={() => {
+              localStorage.setItem("mochi.forum.local", String(hosted));
+              connectCommunity(null);
+            }}
+          >
+            {hosted
+              ? t("Use this computer’s local forum")
+              : t("Use shared community")}
+          </button>
+        )}
       {error && <p role="alert">{error}</p>}
     </section>
   );

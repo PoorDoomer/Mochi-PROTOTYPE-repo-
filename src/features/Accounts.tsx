@@ -113,13 +113,15 @@ export function Accounts() {
         "text/xml",
       );
       if (doc.querySelector("parsererror"))
-        throw new Error("This XML file could not be read.");
+        throw new Error(t("This XML file could not be read."));
       const nodes = [
         ...Array.from(doc.getElementsByTagName("anime")),
         ...Array.from(doc.getElementsByTagName("manga")),
       ];
       if (!nodes.length)
-        throw new Error("No anime or manga entries found in the MAL export.");
+        throw new Error(
+          t("No anime or manga entries found in the MAL export."),
+        );
       const batch: Parameters<typeof app.importEntries>[0] = [];
       for (const n of nodes) {
         const isAnime = n.tagName === "anime";
@@ -165,7 +167,12 @@ export function Accounts() {
       }
       const count = app.importEntries(batch);
       storage.save("tracker.mal", { imported: new Date().toISOString() });
-      app.toast(count + " MAL entries imported. " + (nodes.length - batch.length) + " invalid rows skipped.");
+      app.toast(
+        t("{count} MAL entries imported. {skipped} invalid rows skipped.", {
+          count,
+          skipped: nodes.length - batch.length,
+        }),
+      );
     } catch (e) {
       app.toast((e as Error).message);
     }
@@ -176,7 +183,7 @@ export function Accounts() {
       const header = rows.shift() || [];
       if (!header.includes("Title"))
         throw new Error(
-          "Choose a Goodreads library export CSV with a Title column.",
+          t("Choose a Goodreads library export CSV with a Title column."),
         );
       const index = (key: string) => header.indexOf(key);
       const batch: Parameters<typeof app.importEntries>[0] = [];
@@ -219,7 +226,7 @@ export function Accounts() {
       }
       const count = app.importEntries(batch);
       storage.save("tracker.goodreads", { imported: new Date().toISOString() });
-      app.toast(count + " books imported from Goodreads ♡");
+      app.toast(t("{count} books imported from Goodreads ♡", { count }));
     } catch (e) {
       app.toast((e as Error).message);
     }
@@ -271,7 +278,9 @@ export function Accounts() {
         imported: new Date().toISOString(),
       });
       app.toast(
-        count + " AniList entries imported. This is a one-way snapshot.",
+        t("{count} AniList entries imported. This is a one-way snapshot.", {
+          count,
+        }),
       );
       setModal("");
     } catch (e) {
@@ -283,10 +292,10 @@ export function Accounts() {
   async function restore(file: File) {
     try {
       if (file.size > 10 * 1024 * 1024)
-        throw Error("Metadata backup exceeds 10 MB.");
+        throw Error(t("Metadata backup exceeds 10 MB."));
       const d = JSON.parse(await file.text());
       if (d.version !== 1 || !Array.isArray(d.entries))
-        throw new Error("Choose a Mochi v1 library backup.");
+        throw new Error(t("Choose a Mochi v1 library backup."));
       validateSnapshot({
         schemaVersion: 2,
         entries: d.entries,
@@ -324,8 +333,10 @@ export function Accounts() {
       }
       app.replaceLibrary([...entries.values()]);
       app.toast(
-        d.entries.length +
-          " library entries restored. Import original local files again on a new device.",
+        t(
+          "{count} library entries restored. Import original local files again on a new device.",
+          { count: d.entries.length },
+        ),
       );
     } catch (e) {
       app.toast((e as Error).message);
@@ -402,8 +413,9 @@ export function Accounts() {
               </p>
               {app.user?.banned && (
                 <p className="account-warning" role="alert">
-                  Your community posting is currently suspended. Contact the
-                  site owner if you think this is a mistake.
+                  {t(
+                    "Your community posting is currently suspended. Contact the site owner if you think this is a mistake.",
+                  )}
                 </p>
               )}
             </div>
@@ -425,7 +437,7 @@ export function Accounts() {
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Open Mochi site <ArrowUpRight size={15} />
+                  {t("Open Mochi site")} <ArrowUpRight size={15} />
                 </a>
               ) : (
                 <span className="pill">{t("Not connected")}</span>
@@ -552,14 +564,14 @@ export function Accounts() {
                 >
                   {String(initial)}
                 </span>
-                <span className="source-status">Import supported</span>
+                <span className="source-status">{t("Import supported")}</span>
               </div>
               <h3>{String(name)}</h3>
-              <p>{String(subtitle)}</p>
-              <p className="tracker-description">{String(desc)}</p>
+              <p>{t(String(subtitle))}</p>
+              <p className="tracker-description">{t(String(desc))}</p>
               <button className="button" onClick={action as () => void}>
                 <Upload size={15} />
-                {String(label)}
+                {t(String(label))}
               </button>
             </article>
           ))}
@@ -567,11 +579,11 @@ export function Accounts() {
         <div className="source-note">
           <Check size={24} />
           <div>
-            <strong>Your data deserves a little honesty.</strong>
+            <strong>{t("Your data deserves a little honesty.")}</strong>
             <p>
-              These are imports, not continuous account sync. MAL OAuth needs a
-              registered client. Goodreads no longer issues public API keys. No
-              passwords or access tokens are stored in your browser.
+              {t(
+                "These are imports, not continuous account sync. MAL OAuth needs a registered client. Goodreads no longer issues public API keys. No passwords or access tokens are stored in your browser.",
+              )}
             </p>
           </div>
         </div>
@@ -581,7 +593,7 @@ export function Accounts() {
         type="file"
         accept=".xml"
         className="hidden"
-        aria-label="Import MAL XML"
+        aria-label={t("Import MAL XML")}
         onChange={(e) => {
           if (e.target.files?.[0]) importMAL(e.target.files[0]);
           e.target.value = "";
@@ -592,7 +604,7 @@ export function Accounts() {
         type="file"
         accept=".csv"
         className="hidden"
-        aria-label="Import Goodreads CSV"
+        aria-label={t("Import Goodreads CSV")}
         onChange={(e) => {
           if (e.target.files?.[0]) importGoodreads(e.target.files[0]);
           e.target.value = "";
@@ -603,7 +615,7 @@ export function Accounts() {
         type="file"
         accept=".json"
         className="hidden"
-        aria-label="Restore library backup"
+        aria-label={t("Restore library backup")}
         onChange={(e) => {
           if (e.target.files?.[0]) restore(e.target.files[0]);
           e.target.value = "";
@@ -611,7 +623,7 @@ export function Accounts() {
       />
       {modal && (
         <Modal
-          title="Bring your AniList favorites"
+          title={t("Bring your AniList favorites")}
           onClose={() => setModal("")}
         >
           <form
@@ -622,17 +634,18 @@ export function Accounts() {
             }}
           >
             <label className="field-label">
-              Public AniList username
+              {t("Public AniList username")}
               <input
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 required
-                placeholder="Your AniList username"
+                placeholder={t("Your AniList username")}
               />
             </label>
             <p>
-              Your profile must be public. Importing won’t change your AniList
-              account.
+              {t(
+                "Your profile must be public. Importing won’t change your AniList account.",
+              )}
             </p>
             {error && (
               <div className="error-box" role="alert">
@@ -645,10 +658,10 @@ export function Accounts() {
                 type="button"
                 onClick={() => setModal("")}
               >
-                Cancel
+                {t("Cancel")}
               </button>
               <button className="button primary" disabled={loading}>
-                {loading ? "Importing…" : "Import my list"}
+                {loading ? t("Importing…") : t("Import my list")}
               </button>
             </div>
           </form>
