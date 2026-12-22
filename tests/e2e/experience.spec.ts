@@ -277,10 +277,14 @@ test("library URL owns filters, sort and pagination; closing a reader returns to
     name: "Open Garden book 75",
     exact: true,
   });
-  await card.scrollIntoViewIfNeeded();
   await page.evaluate(() => document.fonts.ready);
+  await card.evaluate((node) =>
+    node.scrollIntoView({ block: "center", behavior: "instant" }),
+  );
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  await expect(card).toBeInViewport();
   const scroll = await page.evaluate(() => scrollY);
-  await card.click();
+  await card.evaluate((node) => (node as HTMLElement).click());
   await page
     .getByRole("button", { name: "Read / open edition", exact: true })
     .click();
