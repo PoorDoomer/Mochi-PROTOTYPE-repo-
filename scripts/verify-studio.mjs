@@ -41,6 +41,23 @@ const artwork = [
 ].map((n) => "/assets/" + n + ".webp");
 for (const path of [...artwork, "/assets/fredoka.woff2"])
   assert.ok(assets.includes(path), path);
+assert.ok(
+  !assets.some((p) => /^\/assets\/pdf\.worker(?:\.min)?-.*\.mjs$/.test(p)),
+  "PDF worker must stay out of the first-run precache",
+);
+assert.ok(
+  !assets.some((p) => /^\/assets\/(?:alice|pride)\.txt$/.test(p)),
+  "Public-domain texts must stay out of the first-run precache",
+);
+assert.ok(
+  !assets.some((p) => /^\/assets\/catalog-/.test(p)),
+  "Catalog cover art must stay out of the first-run precache",
+);
+assert.ok(!assets.some((p) => p.endsWith(".jpg")), "Catalog JPG covers skipped");
+assert.ok(
+  !assets.some((p) => p.startsWith("/api-docs/") || p.endsWith(".zip")),
+  "Build/download artifacts stay out of the precache",
+);
 for (const path of assets) {
   const r = await get(path);
   const bytes = Buffer.from(await r.arrayBuffer());

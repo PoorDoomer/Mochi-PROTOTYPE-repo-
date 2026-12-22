@@ -4,6 +4,16 @@ const json = {
   },
 };
 const response = (description) => ({ description, content: json });
+const textResponse = (description) => ({
+  description,
+  content: { "text/plain": { schema: { type: "string" } } },
+});
+const redirect = (description) => ({
+  description,
+  headers: {
+    Location: { schema: { type: "string", format: "uri-reference" } },
+  },
+});
 const get = (summary, security = false) => ({
   summary,
   ...(security ? { security: [{ session: [] }] } : {}),
@@ -41,9 +51,9 @@ export const openapi = {
   openapi: "3.1.0",
   info: {
     title: "Mochi API",
-    version: "4.0.0",
+    version: "5.0.0",
     description:
-      "Shared API for the hosted web app and local Node / Electron runtime. Personal libraries and files are device-local. Local authentication endpoints are available only in the local runtime.",
+      "Shared API for the hosted web app and local Node / Electron runtime. Personal libraries and files are device-local. Local authentication and OIDC identity endpoints are available only in the local runtime; native media and torrent routes are available only inside the desktop shell.",
     license: { name: "MIT", url: "https://opensource.org/licenses/MIT" },
   },
   servers: [{ url: "/" }],
@@ -52,6 +62,7 @@ export const openapi = {
     { name: "Community" },
     { name: "Administration" },
     { name: "Local authentication" },
+    { name: "Native desktop" },
   ],
   components: {
     securitySchemes: {
@@ -154,6 +165,26 @@ export const openapi = {
             },
           },
           { name: "q", in: "query", schema: string },
+          {
+            name: "genre",
+            in: "query",
+            schema: { type: "string", maxLength: 80 },
+          },
+          {
+            name: "lang",
+            in: "query",
+            schema: { type: "string", maxLength: 20 },
+          },
+          {
+            name: "decade",
+            in: "query",
+            schema: { type: "string", maxLength: 20 },
+          },
+          {
+            name: "sort",
+            in: "query",
+            schema: { type: "string", maxLength: 20 },
+          },
         ],
       },
     },
@@ -175,10 +206,19 @@ export const openapi = {
     },
     "/api/papers/fulltext": {
       get: {
-        ...get("Read Europe PMC open-access full text"),
+        summary: "Read Europe PMC open-access full text",
         parameters: [
-          { name: "id", in: "query", required: true, schema: string },
+          {
+            name: "id",
+            in: "query",
+            required: true,
+            schema: { type: "string", pattern: "^PMC[0-9]{1,12}$" },
+          },
         ],
+        responses: {
+          200: textResponse("Plain-text sections from the open-access article"),
+          400: response("Invalid paper identity or unavailable full text"),
+        },
       },
     },
     "/api/discussions": {
@@ -300,6 +340,18 @@ export const openapi = {
             in: "query",
             schema: { enum: ["auto", "webp", "avif"] },
           },
+          {
+            name: "priority",
+            in: "query",
+            schema: { enum: ["low"] },
+          },
+          {
+            name: "endpoint",
+            in: "query",
+            schema: { type: "string", format: "uri" },
+            description:
+              "Installed custom manga addon manifest endpoint for declared image hosts",
+          },
         ],
         responses: {
           200: {
@@ -414,6 +466,26 @@ export const openapi = {
             in: "query",
             required: false,
             schema: { type: "integer", minimum: 0, maximum: 100, default: 0 },
+          },
+          {
+            name: "genre",
+            in: "query",
+            schema: { type: "string", maxLength: 80 },
+          },
+          {
+            name: "lang",
+            in: "query",
+            schema: { type: "string", maxLength: 20 },
+          },
+          {
+            name: "decade",
+            in: "query",
+            schema: { type: "string", maxLength: 20 },
+          },
+          {
+            name: "sort",
+            in: "query",
+            schema: { type: "string", maxLength: 20 },
           },
         ],
       },
@@ -604,7 +676,8 @@ Object.assign(openapi.paths, {
         provider: { enum: ["mal", "anilist", "zotero", "opds"] },
         token: { type: "string" },
         library: { type: "string" },
-        endpoint: { type: "string" },
+        libraryType: { enum: ["users", "groups"] },
+        endpoint: { type: "string", format: "uri" },
         username: { type: "string" },
         password: { type: "string" },
         disconnect: { type: "boolean" },
@@ -638,35 +711,131 @@ Object.assign(openapi.paths, {
   "/api/opds/v2": {
     post: post(
       "Fetch a bounded OPDS 1 or 2 catalog; credentials only to configured origin",
-      { endpoint: { type: "string" } },
+      { endpoint: { type: "string", format: "uri" } },
       ["endpoint"],
     ),
   },
   "/api/opds/file": {
-    get: get("Stream EPUB/PDF/TXT/CBZ acquisition, bounded to 100 MB"),
+    get: {
+      ...get("Stream EPUB/PDF/TXT/CBZ acquisition, bounded to 100 MB"),
+      parameters: [
+        {
+          name: "url",
+          in: "query",
+          required: true,
+          schema: { type: "string", format: "uri" },
+        },
+      ],
+      responses: {
+        200: {
+          description: "Library file stream",
+          content: {
+            "application/epub+zip": {
+              schema: { type: "string", format: "binary" },
+            },
+            "application/pdf": { schema: { type: "string", format: "binary" } },
+            "application/zip": { schema: { type: "string", format: "binary" } },
+            "text/plain": { schema: { type: "string", format: "binary" } },
+            "application/octet-stream": {
+              schema: { type: "string", format: "binary" },
+            },
+          },
+        },
+        400: response("Unavailable library, rejected URL or unsupported file"),
+        401: response("Sign in required"),
+        403: response("Insufficient role"),
+      },
+    },
   },
   "/api/manga/addon": {
     post: post(
       "Validate and install schema v1 HTTP manga manifest",
-      { endpoint: { type: "string" } },
+      { endpoint: { type: "string", format: "uri" } },
       ["endpoint"],
     ),
   },
-  "/api/manga/custom": { get: get("Fetch a declared manga addon resource") },
+  "/api/manga/custom": {
+    get: {
+      ...get("Fetch a declared manga addon resource"),
+      parameters: [
+        {
+          name: "endpoint",
+          in: "query",
+          required: true,
+          schema: { type: "string", format: "uri" },
+        },
+        {
+          name: "action",
+          in: "query",
+          required: true,
+          schema: { enum: ["search", "details", "chapters", "pages"] },
+        },
+        { name: "id", in: "query", schema: string },
+        { name: "q", in: "query", schema: string },
+        { name: "language", in: "query", schema: string },
+        { name: "offset", in: "query", schema: { type: "integer", minimum: 0 } },
+        { name: "quality", in: "query", schema: string },
+      ],
+    },
+  },
   "/api/source-health": {
     post: post(
       "Check source reachability and timestamp",
-      { endpoint: { type: "string" } },
+      { endpoint: { type: "string", format: "uri" } },
       ["endpoint"],
     ),
   },
   "/api/books/public": {
-    get: get("Search Gutenberg public-domain book editions"),
+    get: {
+      ...get("Search Gutenberg public-domain book editions"),
+      parameters: [
+        { name: "q", in: "query", schema: { type: "string", maxLength: 150 } },
+        {
+          name: "genre",
+          in: "query",
+          schema: { type: "string", maxLength: 80 },
+        },
+        {
+          name: "lang",
+          in: "query",
+          schema: { type: "string", maxLength: 20 },
+        },
+        {
+          name: "sort",
+          in: "query",
+          schema: { type: "string", maxLength: 20 },
+        },
+      ],
+    },
   },
   "/api/papers/doi": {
-    get: get("Resolve DOI metadata and OpenAlex open-access PDF"),
+    get: {
+      ...get("Resolve DOI metadata and OpenAlex open-access PDF"),
+      parameters: [
+        {
+          name: "doi",
+          in: "query",
+          required: true,
+          schema: { type: "string", maxLength: 250 },
+          description: "DOI or a https://doi.org/... URL",
+        },
+      ],
+    },
   },
-  "/api/papers/zotero": { get: get("Import a public Zotero user library") },
+  "/api/papers/zotero": {
+    get: {
+      ...get("Import a public Zotero user library"),
+      parameters: [
+        {
+          name: "library",
+          in: "query",
+          required: true,
+          schema: { type: "string", pattern: "^[0-9]{1,15}$" },
+          description: "Numeric public Zotero library ID",
+        },
+      ],
+    },
+  },
   "/api/forum/subscriptions": {
     get: get("List followed discussion IDs", true),
     post: post(
@@ -719,3 +888,150 @@ openapi.paths["/api/native-torrent/stream"] = {
     },
   },
 };
+
+Object.assign(openapi.paths, {
+  "/api/openapi.json": {
+    get: {
+      summary: "Download this OpenAPI 3.1 specification",
+      responses: { 200: response("OpenAPI document") },
+    },
+  },
+  "/api/auth/identity/login": {
+    get: {
+      tags: ["Local authentication"],
+      summary:
+        "Local runtime with external identity enabled: start OIDC sign-in",
+      parameters: [
+        {
+          name: "return_to",
+          in: "query",
+          schema: { type: "string", maxLength: 500 },
+          description: "Relative path to return to after sign-in",
+        },
+      ],
+      responses: {
+        302: redirect(
+          "Redirect to the configured identity provider, or to /local-auth?error=identity on failure",
+        ),
+        404: { description: "External identity is not configured on this server" },
+      },
+    },
+  },
+  "/api/auth/identity/callback": {
+    get: {
+      tags: ["Local authentication"],
+      summary:
+        "Local runtime with external identity enabled: finish OIDC sign-in and set the session cookie",
+      parameters: [
+        {
+          name: "code",
+          in: "query",
+          schema: { type: "string" },
+          description: "Authorization code from the identity provider",
+        },
+        {
+          name: "state",
+          in: "query",
+          required: true,
+          schema: { type: "string", maxLength: 200 },
+          description:
+            "OIDC state; must match the HttpOnly mochi_oidc state cookie",
+        },
+        { name: "error", in: "query", schema: { type: "string" } },
+      ],
+      responses: {
+        302: redirect(
+          "Redirect to return_to with an HttpOnly session cookie, or to /local-auth?error=identity on failure",
+        ),
+        404: { description: "External identity is not configured on this server" },
+      },
+    },
+  },
+  "/api/native-media/play": {
+    get: {
+      tags: ["Native desktop"],
+      summary:
+        "Desktop-only ticket-protected prepared media stream with byte-range support",
+      parameters: [
+        {
+          name: "ticket",
+          in: "query",
+          required: true,
+          schema: { type: "string" },
+        },
+        {
+          name: "Range",
+          in: "header",
+          schema: { type: "string" },
+          example: "bytes=0-1023",
+        },
+      ],
+      responses: {
+        200: {
+          description: "Prepared video stream",
+          content: {
+            "video/mp4": { schema: { type: "string", format: "binary" } },
+            "video/webm": { schema: { type: "string", format: "binary" } },
+          },
+        },
+        206: { description: "Partial byte range" },
+        403: { description: "Invalid or expired ticket, or invalid origin" },
+        405: { description: "Method not allowed" },
+        409: { description: "Ticket already consumed; restart playback" },
+      },
+    },
+  },
+  "/api/native-media/subtitle": {
+    get: {
+      tags: ["Native desktop"],
+      summary:
+        "Desktop-only ticket-protected WebVTT extraction for a prepared subtitle track",
+      parameters: [
+        {
+          name: "ticket",
+          in: "query",
+          required: true,
+          schema: { type: "string" },
+        },
+        {
+          name: "index",
+          in: "query",
+          required: true,
+          schema: { type: "integer", minimum: 0 },
+        },
+      ],
+      responses: {
+        200: {
+          description: "Extracted WebVTT subtitle track",
+          content: {
+            "text/vtt": { schema: { type: "string", format: "binary" } },
+          },
+        },
+        403: { description: "Invalid or expired ticket, or invalid origin" },
+        404: { description: "Unknown subtitle track" },
+        405: { description: "Method not allowed" },
+      },
+    },
+  },
+  "/api/native-torrent/stats": {
+    get: {
+      tags: ["Native desktop"],
+      summary:
+        "Desktop-only capability-protected torrent engine telemetry snapshot",
+      parameters: [
+        {
+          name: "token",
+          in: "query",
+          required: true,
+          schema: { type: "string" },
+        },
+      ],
+      responses: {
+        200: response("Torrent engine telemetry snapshot"),
+        403: { description: "Invalid capability or origin" },
+        405: { description: "Method not allowed" },
+        503: { description: "Telemetry unavailable" },
+      },
+    },
+  },
+});

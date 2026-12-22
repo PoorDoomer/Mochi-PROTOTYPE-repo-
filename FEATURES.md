@@ -1,6 +1,6 @@
-# Mochi 3 expansion acceptance checklist
+# Mochi feature checklist
 
-Each item requires usable UI, persisted behavior where appropriate, and end-to-end coverage. External account credentials and native OS requirements are reported separately from fixture verification.
+This checklist began as the Mochi 3 expansion acceptance list and remains the feature-scope baseline for later releases. Each item requires usable UI, persisted behavior where appropriate, and end-to-end or unit coverage where practical. External account credentials and native OS requirements are reported separately from fixture verification; current 5.0 readiness, platform signing and known gaps are tracked in [VERIFICATION.md](VERIFICATION.md), [testing](docs/testing.md) and the [5.0 readiness audit](docs/audits/mochi-5.0-readiness-audit.md).
 
 - [x] One-click resume across manga, books, papers and videos
 - [x] Chapter / translation-group navigation and chapter-end screen
@@ -25,8 +25,8 @@ Each item requires usable UI, persisted behavior where appropriate, and end-to-e
 
 ## Evidence and operating requirements
 
-The full desktop/mobile browser suite passed 74 stories. Subsequent reader accessibility fixes are checked by affected browser stories and the reader/theme audit; the final results are recorded in VERIFICATION.md. Node tests, SDK extraction/validation, packaged Electron playback, dependency checks and build results are recorded there too.
+Historical 3.x evidence recorded a passing desktop/mobile browser suite; current Node test counts and browser/native verification status are recorded in [VERIFICATION.md](VERIFICATION.md) and [testing](docs/testing.md). The Node suite, SDK extraction/validation, packaged Electron playback where available, dependency checks and build results are reported there; 5.0 still tracks unresolved browser, native-device and signing gates in the [5.0 release checklist](docs/audits/mochi-5.0-release-checklist.md).
 
-AniList/MAL/Zotero/private OPDS connections require user-issued tokens/credentials and a server encryption key; QA fixtures verify contracts, not real personal-account grants. Automatic sync is opt-in and metadata-only, with explicit conflict review. Desktop torrents use a separate bounded process and browser-playable files. Android UI and iOS build/device verification remain platform requirements, distinct from web mobile-width testing. Android APK is a debug build.
+AniList/MAL/Zotero/private OPDS connections require user-issued tokens/credentials and a server encryption key; QA fixtures verify contracts, not real personal-account grants. Automatic sync is opt-in and metadata-only, with explicit conflict review. Desktop torrents use a separate bounded process and browser-playable files. Android UI and iOS build/device verification remain platform requirements, distinct from web mobile-width testing. Published Android test packages are debug builds; signed 5.0 Android artifacts require the signing workflow and physical-device verification. iOS has no verified release binary in this repository.
 
-The four manga ports implement provider HTTP contracts; Android APK extensions cannot execute in a web browser. Kindle DRM and direct Anna's Archive/Z-Library downloads are not implemented by these 20 workspace improvements and retain explicit capability labels.
+Bundled manga adapters implement provider HTTP contracts independently of Tachiyomi/Mihon APKs; Android APK extensions cannot execute in a web browser. Kindle DRM and direct Anna's Archive/Z-Library downloads are not implemented and retain explicit capability labels.
