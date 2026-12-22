@@ -1,0 +1,574 @@
+name: Release desktop and Android
+
+# One-click test release for Android + Desktop.
+#
+# Before running:
+#   1. Bump package.json, desktop/package.json, android versionName and
+#      android versionCode (must be greater than the previous Android release).
+#   2. Commit and push to the branch/ref you will dispatch this workflow on.
+#   3. Run this workflow (or `gh workflow run release.yml --ref main`).
+#
+# The workflow builds everything from the exact dispatched commit, verifies
+# Android version/signature, and publishes two prereleases:
+#   android-v<version><suffix>  (APK + .sha256)
+#   desktop-v<version><suffix>  (Windows installer + Linux AppImage [+ macOS dmg]
+#                                + SHA256SUMS.txt)
+#
+# Lessons built in:
+#   - Gradle caches + up to 3 attempts with backoff for transient Maven 429s.
+#   - All jobs build the same github.sha even if main moves during the build.
+#   - macOS is opt-in (default false) so a busy/cancelled macOS runner never
+#     blocks the Desktop release; Windows + Linux always publish.
+#   - Releases are created as drafts, verified, then published.
+#   - Version/tag/versionCode mismatches fail before any build starts.
+#   - `dry_run: true` builds and verifies artifacts without creating releases.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (blank = read from manifests and validate)"
+        required: false
+        default: ""
+        type: string
+      suffix:
+        description: "Tag suffix, e.g. -test (leave default for test releases)"
+        required: false
+        default: "-test"
+        type: string
+      prerelease:
+        description: "Mark both GitHub releases as prereleases"
+        required: false
+        default: true
+        type: boolean
+      include_macos:
+        description: "Also build macOS dmg (opt-in; may queue on GitHub macOS runners)"
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: "Build + verify artifacts only; skip creating GitHub releases"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-desktop-android
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+      suffix: ${{ steps.meta.outputs.suffix }}
+      android_tag: ${{ steps.meta.outputs.android_tag }}
+      desktop_tag: ${{ steps.meta.outputs.desktop_tag }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      dry_run: ${{ steps.meta.outputs.dry_run }}
+      macos: ${{ steps.meta.outputs.macos }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Validate versions, versionCode and release tags
+        id: meta
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_SUFFIX: ${{ inputs.suffix }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_MACOS: ${{ inputs.include_macos }}
+        run: |
+          set -euo pipefail
+          root_version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' package.json | head -n1)
+          desktop_version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' desktop/package.json | head -n1)
+          android_version=$(sed -n 's/.*versionName "\([^"]*\)".*/\1/p' android/app/build.gradle | head -n1)
+          android_code=$(sed -n 's/.*versionCode \([0-9][0-9]*\).*/\1/p' android/app/build.gradle | head -n1)
+          version="${INPUT_VERSION:-$root_version}"
+          suffix="${INPUT_SUFFIX:-}"
+
+          if [ -z "$version" ] || ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid version '$version'." >&2
+            exit 1
+          fi
+          if ! [[ "$suffix" =~ ^(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]]; then
+            echo "Invalid suffix '$suffix' (use e.g. -test or leave empty)." >&2
+            exit 1
+          fi
+          if [ -z "$android_code" ] || ! [[ "$android_code" =~ ^[0-9]+$ ]]; then
+            echo "Could not read Android versionCode from android/app/build.gradle." >&2
+            exit 1
+          fi
+
+          if [ "$root_version" != "$version" ] || [ "$desktop_version" != "$version" ] || [ "$android_version" != "$version" ]; then
+            echo "Version mismatch — bump all manifests in one commit before releasing:" >&2
+            echo "  package.json:             $root_version" >&2
+            echo "  desktop/package.json:     $desktop_version" >&2
+            echo "  android versionName:      $android_version" >&2
+            echo "  requested release:        $version" >&2
+            exit 1
+          fi
+
+          case "${INPUT_PRERELEASE,,}" in
+            true|1|yes) prerelease=true ;;
+            *) prerelease=false ;;
+          esac
+          case "${INPUT_DRY_RUN,,}" in
+            true|1|yes) dry_run=true ;;
+            *) dry_run=false ;;
+          esac
+          case "${INPUT_MACOS,,}" in
+            true|1|yes) macos=true ;;
+            *) macos=false ;;
+          esac
+
+          previous_android_tag=$(git tag --list 'android-v*' --sort=-v:refname | head -n1 || true)
+          if [ "$dry_run" != "true" ] && [ -n "$previous_android_tag" ]; then
+            prev_code=$(git show "${previous_android_tag}:android/app/build.gradle" 2>/dev/null | sed -n 's/.*versionCode \([0-9][0-9]*\).*/\1/p' | head -n1 || true)
+            if [ -n "$prev_code" ] && [ "$android_code" -le "$prev_code" ]; then
+              echo "Android versionCode $android_code must be greater than $prev_code from ${previous_android_tag}." >&2
+              exit 1
+            fi
+          fi
+
+          android_tag="android-v${version}${suffix}"
+          desktop_tag="desktop-v${version}${suffix}"
+
+          if [ "$dry_run" != "true" ]; then
+            for tag in "$android_tag" "$desktop_tag"; do
+              if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+                echo "Tag $tag already exists. Bump the version or choose another suffix." >&2
+                exit 1
+              fi
+            done
+          fi
+
+          {
+            echo "version=$version"
+            echo "version_code=$android_code"
+            echo "suffix=$suffix"
+            echo "android_tag=$android_tag"
+            echo "desktop_tag=$desktop_tag"
+            echo "prerelease=$prerelease"
+            echo "dry_run=$dry_run"
+            echo "macos=$macos"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Release plan"
+            echo ""
+            echo "- Source commit: \`${GITHUB_SHA}\`"
+            echo "- Version: \`${version}\` (Android versionCode \`${android_code}\`)"
+            echo "- Tags: \`${android_tag}\`, \`${desktop_tag}\`"
+            echo "- Prerelease: \`${prerelease}\` · Dry run: \`${dry_run}\` · macOS: \`${macos}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build-android:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: native/stream/go.mod
+          cache-dependency-path: native/stream/go.sum
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358'
+          log-accepted-android-sdk-licenses: false
+      - name: Cache Gradle dependencies
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/capacitor.settings.gradle') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+      - name: Build web app and sync Android project
+        run: |
+          npm ci
+          npm run build
+          npx cap sync android
+      - name: Build on-device stream libraries
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          npm run stream:android
+      - name: Build and verify debug APK (retries transient Maven 429s)
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
+          SUFFIX: ${{ needs.prepare.outputs.suffix }}
+        run: |
+          set -euo pipefail
+          cd android
+          for attempt in 1 2 3; do
+            if bash gradlew --no-daemon \
+              -Dorg.gradle.internal.repository.max.retries=6 \
+              -Dorg.gradle.internal.repository.initial.backoff=2000 \
+              assembleDebug; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Gradle failed after 3 attempts." >&2
+              exit 1
+            fi
+            delay=$((attempt * 20))
+            echo "Gradle attempt $attempt failed (transient Maven 429/network likely); retrying in ${delay}s..." >&2
+            sleep "$delay"
+          done
+
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          BT="${ANDROID_HOME}/build-tools/36.0.0"
+          "$BT/apksigner" verify --verbose "$APK"
+          badging=$("$BT/aapt" dump badging "$APK")
+          echo "$badging" | head -n5
+          echo "$badging" | grep -q "versionCode='${VERSION_CODE}'" || { echo "APK versionCode mismatch." >&2; exit 1; }
+          echo "$badging" | grep -q "versionName='${VERSION}'" || { echo "APK versionName mismatch." >&2; exit 1; }
+
+          mkdir -p ../dist-release
+          out="../dist-release/Mochi-${VERSION}${SUFFIX}.apk"
+          cp "$APK" "$out"
+          (cd ../dist-release && sha256sum "$(basename "$out")" > "$(basename "$out").sha256")
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-android
+          path: dist-release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  build-desktop-win:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 42
+    env:
+      TARGET: win
+      MOCHI_MEDIA_JOBS: '3'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: native/stream/go.mod
+          cache-dependency-path: native/stream/go.sum
+      - name: Build web app
+        run: |
+          npm ci
+          npm run build
+      - name: Package Windows installer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm gcc-mingw-w64-x86-64-posix wine64 wine
+          bash scripts/ci-desktop.sh win
+      - name: Stage Windows installer
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          src="releases/desktop/Mochi-Setup-${VERSION}.exe"
+          test -s "$src"
+          mkdir -p dist-release
+          cp "$src" dist-release/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-desktop-win
+          path: dist-release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  build-desktop-linux:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 42
+    env:
+      TARGET: linux
+      MOCHI_MEDIA_JOBS: '3'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: native/stream/go.mod
+          cache-dependency-path: native/stream/go.sum
+      - name: Build web app
+        run: |
+          npm ci
+          npm run build
+      - name: Package Linux AppImage
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm
+          bash scripts/ci-desktop.sh linux
+      - name: Stage Linux AppImage
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          src="releases/desktop/Mochi-${VERSION}.AppImage"
+          test -s "$src"
+          mkdir -p dist-release
+          cp "$src" dist-release/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-desktop-linux
+          path: dist-release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  build-desktop-mac:
+    needs: prepare
+    if: ${{ needs.prepare.outputs.macos == 'true' }}
+    runs-on: macos-15
+    timeout-minutes: 42
+    env:
+      TARGET: mac
+      MOCHI_MEDIA_JOBS: '3'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: native/stream/go.mod
+          cache-dependency-path: native/stream/go.sum
+      - name: Build web app
+        run: |
+          npm ci
+          npm run build
+      - name: Package macOS dmg
+        run: |
+          command -v nasm >/dev/null || brew install nasm
+          bash scripts/ci-desktop.sh mac
+      - name: Stage macOS dmg
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist-release
+          files=(releases/desktop/*.dmg)
+          test -s "${files[0]}"
+          cp "${files[@]}" dist-release/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-desktop-mac
+          path: dist-release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-android:
+    needs: [prepare, build-android]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.build-android.result == 'success' && needs.prepare.outputs.dry_run != 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-android
+          path: staging
+      - name: Publish Android release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
+          SUFFIX: ${{ needs.prepare.outputs.suffix }}
+          TAG: ${{ needs.prepare.outputs.android_tag }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          find staging -type f -exec cp {} release-assets/ \;
+          APK="Mochi-${VERSION}${SUFFIX}.apk"
+          SHA="${APK}.sha256"
+          test -s "release-assets/${APK}"
+          test -s "release-assets/${SHA}"
+          cd release-assets
+          apk_sha=$(cut -d' ' -f1 "$SHA")
+          previous=$(git tag --list 'android-v*' --sort=-v:refname | grep -vx "$TAG" | head -n1 || true)
+          {
+            echo "[**Download Mochi ${VERSION} for Android**](https://github.com/${GH_REPO}/releases/download/${TAG}/${APK}) · [SHA-256](https://github.com/${GH_REPO}/releases/download/${TAG}/${SHA})"
+            echo
+            echo "### Install on Android"
+            echo
+            echo "Choose **${APK}** under **Assets**. Open the downloaded APK on Android 7+ (ARM64 or x86-64)."
+            if [ "$SUFFIX" = "-test" ]; then
+              echo "This is a debug-signed evaluation build with WebView debugging enabled. Back up local data before removing an older install if signing keys differ."
+            fi
+            echo "[Installation and build guide](https://github.com/${GH_REPO}/blob/${TAG}/docs/android.md)"
+            echo
+            echo "### What's new"
+            echo
+            if [ -n "$previous" ]; then
+              changes=$(git -C "$GITHUB_WORKSPACE" log --no-merges --format='- %s (`%h`)' "${previous}..${GITHUB_SHA}")
+              if [ -n "$changes" ]; then echo "$changes"; else echo "- Maintenance build."; fi
+            else
+              echo "- First Android release from this workflow."
+            fi
+            echo
+            echo "Version **${VERSION}** (versionCode ${VERSION_CODE}). Package version, signature and archive integrity are verified in CI; physical-device testing is still pending."
+            echo
+            echo "**SHA-256**"
+            echo
+            echo "\`${apk_sha}\`"
+            echo
+            echo "Source: [\`${GITHUB_SHA:0:7}\`](https://github.com/${GH_REPO}/commit/${GITHUB_SHA})"
+          } > ../notes.md
+          cd ..
+          args=(release-assets/* --repo "$GH_REPO" --target "$GITHUB_SHA" --title "Mochi ${VERSION} - Android test build" --notes-file notes.md --draft)
+          if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
+          gh release create "$TAG" "${args[@]}"
+          release_id=$(gh api "repos/${GH_REPO}/releases?per_page=100" --jq ".[] | select(.tag_name == \"${TAG}\") | .id" | head -n1)
+          test -n "$release_id"
+          gh api -X PATCH "repos/${GH_REPO}/releases/${release_id}" -F draft=false >/dev/null
+          echo "Published https://github.com/${GH_REPO}/releases/tag/${TAG}" >> "$GITHUB_STEP_SUMMARY"
+
+  publish-desktop:
+    needs: [prepare, build-desktop-win, build-desktop-linux, build-desktop-mac]
+    if: ${{ always() && !cancelled() && needs.prepare.result == 'success' && needs.build-desktop-win.result == 'success' && needs.build-desktop-linux.result == 'success' && needs.prepare.outputs.dry_run != 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-desktop-win
+          path: staging-win
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-desktop-linux
+          path: staging-linux
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: ${{ needs.build-desktop-mac.result == 'success' }}
+        with:
+          name: release-desktop-mac
+          path: staging-mac
+      - name: Publish Desktop release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SUFFIX: ${{ needs.prepare.outputs.suffix }}
+          TAG: ${{ needs.prepare.outputs.desktop_tag }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+          MAC_RESULT: ${{ needs.build-desktop-mac.result }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          find staging-win staging-linux -type f -exec cp {} release-assets/ \;
+          test -s "release-assets/Mochi-Setup-${VERSION}.exe"
+          test -s "release-assets/Mochi-${VERSION}.AppImage"
+          if [ "$MAC_RESULT" = "success" ] && [ -d staging-mac ]; then
+            find staging-mac -type f -exec cp {} release-assets/ \;
+          fi
+          cd release-assets
+          files=()
+          for pattern in *.exe *.AppImage *.dmg; do
+            shopt -s nullglob
+            for file in $pattern; do [ -e "$file" ] && files+=("$file"); done
+          done
+          test -s "Mochi-Setup-${VERSION}.exe"
+          test -s "Mochi-${VERSION}.AppImage"
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          previous=$(git tag --list 'desktop-v*' --sort=-v:refname | grep -vx "$TAG" | head -n1 || true)
+          {
+            echo "### Downloads"
+            echo
+            for file in "${files[@]}"; do
+              case "$file" in
+                *.exe) label="Windows installer" ;;
+                *.AppImage) label="Linux AppImage" ;;
+                *.dmg) label="macOS disk image" ;;
+                *) label="Package" ;;
+              esac
+              size=$(awk -v bytes="$(stat -c%s "$file")" 'BEGIN { printf "%.1f", bytes / 1048576 }')
+              echo "- **${label}:** [${file}](https://github.com/${GH_REPO}/releases/download/${TAG}/${file}) — ${size} MiB"
+            done
+            echo "- **Checksums:** [SHA256SUMS.txt](https://github.com/${GH_REPO}/releases/download/${TAG}/SHA256SUMS.txt)"
+            echo
+            echo "### What's new"
+            echo
+            if [ -n "$previous" ]; then
+              changes=$(git -C "$GITHUB_WORKSPACE" log --no-merges --format='- %s (`%h`)' "${previous}..${GITHUB_SHA}")
+              if [ -n "$changes" ]; then echo "$changes"; else echo "- Maintenance build."; fi
+            else
+              echo "- First Desktop release from this workflow."
+            fi
+            echo
+            echo "These are unsigned test builds. Windows SmartScreen may warn on first launch; choose **More info → Run anyway**. Verify downloads with the checksums above."
+            if [ "$MAC_RESULT" != "success" ]; then
+              echo
+              echo "This build includes Windows and Linux packages only; no macOS package was produced for this run."
+            fi
+            echo
+            echo "**SHA-256**"
+            echo
+            while read -r hash name; do
+              echo "- \`${name}\`: \`${hash}\`"
+            done < SHA256SUMS.txt
+            echo
+            echo "Source: [\`${GITHUB_SHA:0:7}\`](https://github.com/${GH_REPO}/commit/${GITHUB_SHA})"
+          } > ../notes.md
+          cd ..
+          files_to_upload=(release-assets/*)
+          args=("${files_to_upload[@]}" --repo "$GH_REPO" --target "$GITHUB_SHA" --title "Mochi Desktop ${VERSION} - Test build" --notes-file notes.md --draft)
+          if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
+          gh release create "$TAG" "${args[@]}"
+          release_id=$(gh api "repos/${GH_REPO}/releases?per_page=100" --jq ".[] | select(.tag_name == \"${TAG}\") | .id" | head -n1)
+          test -n "$release_id"
+          gh api -X PATCH "repos/${GH_REPO}/releases/${release_id}" -F draft=false >/dev/null
+          echo "Published https://github.com/${GH_REPO}/releases/tag/${TAG}" >> "$GITHUB_STEP_SUMMARY"
