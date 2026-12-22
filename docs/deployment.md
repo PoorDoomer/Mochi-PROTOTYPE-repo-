@@ -43,29 +43,44 @@ Logs are one JSON object per line (`ts`, `level`, `service`, `event`, plus sanit
 - Never logged: secrets, tokens, cookies, passwords, API keys, session ids, emails, query strings or user content. Sensitive key names become `[redacted]`; any other string value is redacted unless it is a short structured identifier (`method`, `route`, `outcome`, `kind`, `code`, `name`, `file`, `table`, `check`). Error messages are query-stripped, bearer-stripped and truncated to 200 characters.
 - Bounded label cardinality: routes are normalized to fixed patterns (`/api/forum/:id`, `/api/health`, `static`, `page`…), methods/status classes/outcomes are fixed sets, and every map is capped (64 request routes, 32 stream outcomes, 16 job names) with new labels folded into `:overflow`.
 
+## Local account lifecycle
+
+When Mochi runs with local accounts (not external OIDC), signed-in members can manage their own account from Accounts (`/accounts`) and the `/api/local-auth/*` endpoints:
+
+- `POST /api/local-auth/password` verifies the current password, enforces the 12-256 character policy, updates the scrypt verifier and revokes every other session while keeping the current one.
+- `GET /api/local-auth/sessions` lists the caller's active sessions with an opaque id, creation time, expiry and current-device flag (never raw tokens or token hashes). `POST /api/local-auth/sessions/revoke` revokes one owned session; `POST /api/local-auth/sessions/revoke-others` revokes all except the caller's current session. Existing `local_sessions` rows are upgraded in place with generated ids/creation times.
+- `GET /api/local-auth/account/export` returns the caller's profile, server workspace metadata, connection provider names, followed threads and activity counts. Password hashes/salts and session tokens are never included.
+- `POST /api/local-auth/account/delete` requires the account password. The configured local owner/admin account is refused (`409`) because deleting the only owner would leave the instance unconfigured. Non-owner deletion removes the account's sessions, paired forum device sessions (`pair:*`, `forum-session:*`), identity links, encrypted provider connections, workspace, subscriptions, votes, reports, profile and ban records, and anonymizes authored forum threads/replies to `Deleted member` so shared discussions remain readable. Password change also signs out other local and paired forum sessions.
+
+All mutating routes enforce same-origin CSRF checks and per-IP/per-account throttling. These lifecycle routes are unavailable in `MOCHI_IDENTITY_*` mode; hosted identity account management belongs to the identity service.
+
 ## Backups and restore drill
 
 Local data is the SQLite database under the local runtime data directory (`MOCHI_DATA_DIR`, default `.mochi/mochi.sqlite`: forum threads, replies, votes, reports, profiles, subscriptions, server-side workspace rows, settings, migrations) plus the portable user workspace contract (`shared/workspace.ts`, `schemaVersion: 2`, the `mochi-backup-v2.json` snapshot exported by Workspace tools). Browser IndexedDB downloads, offline pages and device-local settings are not on the server and must be exported from each device.
 
 ```bash
-node scripts/backup-local.mjs export --data-dir .mochi --out backup.mochi-backup [--workspace mochi-backup-v2.json]
-MOCHI_MONITORING=1 node scripts/backup-local.mjs verify backup.mochi-backup
-node scripts/backup-local.mjs restore backup.mochi-backup --data-dir .mochi
+node scripts/backup-local.mjs export --data-dir .mochi --out backup.mochi-backup [--workspace mochi-backup-v2.json] [--passphrase-file passphrase.txt]
+MOCHI_MONITORING=1 node scripts/backup-local.mjs verify backup.mochi-backup [--passphrase-file passphrase.txt]
+node scripts/backup-local.mjs restore backup.mochi-backup --data-dir .mochi [--passphrase-file passphrase.txt]
 ```
 
-Archive format (`server/local/backup.mjs`): magic `MOCHIBK1`, length-prefixed JSON manifest, then payload = `VACUUM INTO` snapshot of the database (+ optional workspace JSON). The manifest records section offsets, sizes, SHA-256 for the database, the workspace and the whole payload, `PRAGMA integrity_check` = `ok`, per-table row counts, and the exact excluded items. `verify` recomputes every checksum, reopens the database read-only, checks integrity and row counts, validates the workspace snapshot with `validateSnapshot`, and refuses archives that contain excluded credential rows, extra/unknown header keys, missing tables or extra bytes. `restore` verifies first, writes a temp file, moves the previous database to `mochi.sqlite.before-restore`, removes stale `-wal`/`-shm` files, renames the new file into place, re-checks integrity/row counts and writes `workspace.json` when the archive contains a workspace snapshot. Restoring the same archive twice yields the same state (idempotent); a refused archive leaves the live database untouched. Stop the server before restoring.
+For passphrase encryption, pass `--passphrase-file <file>`, `--passphrase <text>` or set `MOCHI_BACKUP_PASSPHRASE` for `export`, `verify` and `restore`. Prefer the file or environment variable so the passphrase does not appear in shell history or process listings. The passphrase is never logged or stored in the archive; keep it separate from the backup files.
+
+Archive format (`server/local/backup.mjs`): legacy unencrypted archives use magic `MOCHIBK1`, length-prefixed JSON manifest, then payload = `VACUUM INTO` snapshot of the database (+ optional workspace JSON). The manifest records section offsets, sizes, SHA-256 for the database, the workspace and the whole payload, `PRAGMA integrity_check` = `ok`, per-table row counts, and the exact excluded items. `verify` recomputes every checksum, reopens the database read-only, checks integrity and row counts, validates the workspace snapshot with `validateSnapshot`, and refuses archives that contain excluded credential rows, extra/unknown header keys, missing tables or extra bytes. `restore` verifies first, writes a temp file, moves the previous database to `mochi.sqlite.before-restore`, removes stale `-wal`/`-shm` files, renames the new file into place, re-checks integrity/row counts and writes `workspace.json` when the archive contains a workspace snapshot. Restoring the same archive twice yields the same state (idempotent); a refused archive leaves the live database untouched. Stop the server before restoring.
+
+Optional encrypted archives (`--passphrase*` / `MOCHI_BACKUP_PASSPHRASE`) wrap the complete `MOCHIBK1` archive in a versioned `MOCHIBKE1` envelope: scrypt (N=32768, r=8, p=1) with a random 16-byte salt, AES-256-GCM with a random 12-byte nonce, and the envelope header authenticated as AAD. `verify`/`restore` require the passphrase, fail closed on a wrong passphrase or any header/ciphertext/tag tampering, and decrypt to the identical inner snapshot. Legacy unencrypted archives remain readable without a passphrase.
 
 Privacy and exclusions — state these to operators:
 
-- Exports are **not encrypted and not signed**: keep them private (mode 0600, private storage). The checksum detects corruption, not an attacker who rewrites the manifest.
+- Unencrypted exports are **not encrypted and not signed**: keep them private (mode 0600, private storage). The SHA-256 checksums detect corruption, not an attacker who rewrites the manifest; use passphrase encryption and keep the passphrase separate when archives leave trusted storage.
 - Exports **never include credentials or vault secrets**. Before hashing, the snapshot deletes rows from `local_accounts` (password hashes/salts/emails), `local_sessions` (session token hashes), `local_identities` (external account links), `connections` (AES-GCM provider credential ciphertext), `rate_limits`, `settings.ownerUserId`, and pairing/forum device sessions (`pair:*`, `forum-session:*`); the vault key file `integration-key` and the owner setup code file `owner-setup.txt` are never read. The workspace snapshot is passed through `portableSnapshot`, so configured/private addon endpoints stay on the device.
 - Consequence: after a restore the local server has no accounts, so it prints a new owner setup code (`owner-setup.txt`); existing community accounts and per-user subscriptions/workspaces must be re-created, and restored rows keyed by old user ids are orphaned. Provider connections must be reconnected.
 
 Restore drill (run before relying on backups; the automated case is `tests/backup-local.test.mjs`):
 
 1. Export: `node scripts/backup-local.mjs export --data-dir .mochi --out backup.mochi-backup`. Record the printed table counts and excluded row counts.
-2. Verify: `node scripts/backup-local.mjs verify backup.mochi-backup` — expect `"status":"verified"`, matching counts, and no credential markers in the archive (`strings`/grep for known tokens returns nothing).
-3. Negative check: truncate or flip a byte of a copy; `verify` must fail with a checksum/truncation error.
+2. Verify: `node scripts/backup-local.mjs verify backup.mochi-backup` (add `--passphrase-file`/env for encrypted archives) — expect `"status":"verified"`, matching counts, and no credential markers in the archive (`strings`/grep for known tokens returns nothing).
+3. Negative check: truncate or flip a byte of a copy; `verify` must fail with a checksum/truncation error (or auth-tag failure for encrypted archives).
 4. Restore into a fresh directory: `node scripts/backup-local.mjs restore backup.mochi-backup --data-dir drill-data`. Expect `"status":"restored"`, the manifest row counts and `previousDatabase: null`.
 5. Start the runtime on `drill-data` (`MOCHI_DATA_DIR=drill-data npm start`), confirm a new owner setup code, sign in, and confirm the forum list shows the restored threads/replies. Restore the same archive again to confirm idempotency.
 6. Record date, archive size, row counts and who ran the drill. Keep at least one verified archive off the machine that serves the database.

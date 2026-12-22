@@ -7,6 +7,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   BACKUP_MAGIC,
+  ENCRYPTED_BACKUP_MAGIC,
   EXCLUDED_TABLES,
   exportBackup,
   restoreBackup,
@@ -312,6 +313,198 @@ test("local backup exports scrubbed SQLite and workspace data, verifies and rest
     } finally {
       await app?.close();
     }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("encrypted backup round-trips, rejects wrong passphrase/tampering and keeps legacy archives readable", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "mochi-backup-enc-"));
+  const sourceDir = path.join(root, "source");
+  const restoredDir = path.join(root, "restored");
+  const legacyDir = path.join(root, "legacy");
+  await mkdir(sourceDir, { recursive: true });
+  try {
+    await seed(sourceDir);
+    const passphrase = "mochi backup passphrase 2026";
+    const now = () => new Date("2026-12-17T12:00:00.000Z");
+    const legacy = await exportBackup({
+      dataDir: sourceDir,
+      workspace: snapshotFixture(),
+      now,
+    });
+    const encrypted = await exportBackup({
+      dataDir: sourceDir,
+      workspace: snapshotFixture(),
+      now,
+      passphrase,
+    });
+    assert.equal(legacy.encrypted, false);
+    assert.ok(
+      Buffer.from(legacy.bytes)
+        .subarray(0, BACKUP_MAGIC.length)
+        .equals(BACKUP_MAGIC),
+    );
+    assert.equal(encrypted.encrypted, true);
+    assert.equal(
+      encrypted.encryption.format,
+      "mochi-local-backup-encrypted",
+    );
+    assert.equal(encrypted.encryption.cipher, "aes-256-gcm");
+    assert.equal(encrypted.encryption.kdf.name, "scrypt");
+    assert.equal(encrypted.encryption.kdf.N, 32768);
+    assert.equal(encrypted.encryption.kdf.r, 8);
+    assert.equal(encrypted.encryption.kdf.p, 1);
+    const encryptedBytes = Buffer.from(encrypted.bytes);
+    assert.ok(
+      encryptedBytes
+        .subarray(0, ENCRYPTED_BACKUP_MAGIC.length)
+        .equals(ENCRYPTED_BACKUP_MAGIC),
+    );
+    const encryptedText = encryptedBytes.toString("utf8");
+    assert.ok(!encryptedText.includes(passphrase));
+    assert.ok(!encryptedText.includes(workspaceMarker));
+    assert.ok(!encryptedText.includes("MOCHIBK1"));
+    for (const marker of secretMarkers)
+      assert.ok(!encryptedText.includes(marker), "encrypted archive leaked " + marker);
+
+    const plainVerified = await verifyBackup(legacy.bytes);
+    assert.equal(plainVerified.encrypted, false);
+    await assert.rejects(
+      () => verifyBackup(encrypted.bytes),
+      /encrypted|passphrase/i,
+    );
+    await assert.rejects(
+      () =>
+        verifyBackup(encrypted.bytes, {
+          passphrase: "definitely wrong passphrase",
+        }),
+      /passphrase|tampered/i,
+    );
+    const encryptedVerified = await verifyBackup(encrypted.bytes, {
+      passphrase,
+    });
+    assert.equal(encryptedVerified.encrypted, true);
+    assert.deepEqual(encryptedVerified.tables, plainVerified.tables);
+    assert.deepEqual(encryptedVerified.header, plainVerified.header);
+    assert.equal(
+      sha256(encryptedVerified.sqliteBytes),
+      sha256(plainVerified.sqliteBytes),
+    );
+    assert.equal(
+      sha256(encryptedVerified.workspaceBytes),
+      sha256(plainVerified.workspaceBytes),
+    );
+
+    // Tampering with the ciphertext/tag or the KDF header must fail auth.
+    const tamperedTag = Buffer.from(encryptedBytes);
+    tamperedTag[tamperedTag.length - 1] ^= 0xff;
+    await assert.rejects(
+      () => verifyBackup(tamperedTag, { passphrase }),
+      /passphrase|tampered/i,
+    );
+    const length = encryptedBytes.readUInt32BE(ENCRYPTED_BACKUP_MAGIC.length);
+    const headerStart = ENCRYPTED_BACKUP_MAGIC.length + 4;
+    const header = JSON.parse(
+      encryptedBytes
+        .subarray(headerStart, headerStart + length)
+        .toString("utf8"),
+    );
+    const salt = Buffer.from(header.salt, "base64");
+    salt[0] ^= 0xff;
+    header.salt = salt.toString("base64");
+    const headerBytes = Buffer.from(JSON.stringify(header), "utf8");
+    const frame = Buffer.alloc(ENCRYPTED_BACKUP_MAGIC.length + 4);
+    ENCRYPTED_BACKUP_MAGIC.copy(frame, 0);
+    frame.writeUInt32BE(headerBytes.length, ENCRYPTED_BACKUP_MAGIC.length);
+    const tamperedHeader = Buffer.concat([
+      frame,
+      headerBytes,
+      encryptedBytes.subarray(headerStart + length),
+    ]);
+    await assert.rejects(
+      () => verifyBackup(tamperedHeader, { passphrase }),
+      /passphrase|tampered/i,
+    );
+    await assert.rejects(
+      () =>
+        verifyBackup(encryptedBytes.subarray(0, encryptedBytes.length - 10), {
+          passphrase,
+        }),
+      /truncated|passphrase|tampered/i,
+    );
+    await assert.rejects(
+      () =>
+        verifyBackup(Buffer.concat([encryptedBytes, Buffer.from("extra")]), {
+          passphrase,
+        }),
+      /truncated|extra|passphrase|tampered/i,
+    );
+
+    // Restoring the encrypted archive yields the same verified snapshot.
+    const first = await restoreBackup({
+      dataDir: restoredDir,
+      bytes: encrypted.bytes,
+      passphrase,
+    });
+    assert.equal(first.restored.encrypted, true);
+    assert.deepEqual(first.restored.tables, plainVerified.tables);
+    assert.equal(first.restored.previousDatabase, null);
+    const restoredWorkspace = JSON.parse(
+      await readFile(path.join(restoredDir, "workspace.json"), "utf8"),
+    );
+    assert.equal(restoredWorkspace.addons.length, 1);
+    const db = new DatabaseSync(path.join(restoredDir, "mochi.sqlite"), {
+      readOnly: true,
+    });
+    try {
+      assert.equal(
+        db.prepare("SELECT title FROM threads WHERE id='t1'").get().title,
+        "First restored discussion",
+      );
+      assert.ok(
+        db
+          .prepare("SELECT payload FROM workspaces WHERE user_id='u1'")
+          .get()
+          .payload.includes(workspaceMarker),
+      );
+      assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+    } finally {
+      db.close();
+    }
+    const before = await readFile(path.join(restoredDir, "mochi.sqlite"));
+    await assert.rejects(
+      () =>
+        restoreBackup({
+          dataDir: restoredDir,
+          bytes: encrypted.bytes,
+          passphrase: "definitely wrong passphrase",
+        }),
+      /passphrase|tampered/i,
+    );
+    const after = await readFile(path.join(restoredDir, "mochi.sqlite"));
+    assert.equal(sha256(before), sha256(after));
+
+    // Legacy unencrypted archives still restore without a passphrase.
+    const legacyRestored = await restoreBackup({
+      dataDir: legacyDir,
+      bytes: legacy.bytes,
+    });
+    assert.equal(legacyRestored.restored.encrypted, false);
+    assert.deepEqual(legacyRestored.restored.tables, plainVerified.tables);
+
+    await assert.rejects(
+      () => exportBackup({ dataDir: sourceDir, passphrase: "" }),
+      /passphrase/i,
+    );
+    await assert.rejects(
+      () => exportBackup({ dataDir: sourceDir, passphrase: "short" }),
+      /passphrase/i,
+    );
+    await assert.rejects(
+      () => exportBackup({ dataDir: sourceDir, passphrase: "        " }),
+      /passphrase/i,
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }
