@@ -322,6 +322,12 @@ async function api(request, env) {
         u.searchParams.get("kind") || "anime",
         clean(u.searchParams.get("q"), 150),
         page,
+        {
+          genre: clean(u.searchParams.get("genre"), 80),
+          lang: clean(u.searchParams.get("lang"), 20).toLowerCase(),
+          decade: clean(u.searchParams.get("decade"), 20),
+          sort: clean(u.searchParams.get("sort"), 20),
+        },
       ),
       page,
     });

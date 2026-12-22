@@ -2,6 +2,7 @@ import { parseHTML } from "linkedom";
 import { expandedSources, expandedManga } from "./manga-expanded.mjs";
 import { createConcurrencyLimiter } from "./cache.mjs";
 import { remote, safeUrl, secureHttpsUrl } from "./security.mjs";
+import { genreRule } from "../shared/search-catalog.ts";
 
 // Independently implemented web adapters for the Source search → details →
 // chapters → pages contract used by Tachiyomi/Mihon. No APK code is executed.
@@ -97,7 +98,13 @@ function media(source, id, title, cover, description = "", mal = "") {
 function dexMedia(m) {
   const a = m.attributes,
     c = m.relationships?.find((r) => r.type === "cover_art");
-  const title = a.title.en || a.title["ja-ro"] || Object.values(a.title)[0];
+  const title =
+    a.title?.en || a.title?.["ja-ro"] || Object.values(a.title || {})[0] || "";
+  const demographic =
+    typeof a.publicationDemographic === "string" && a.publicationDemographic
+      ? a.publicationDemographic[0].toUpperCase() +
+        a.publicationDemographic.slice(1)
+      : "";
   return {
     ...media(
       "mangadex",
@@ -121,7 +128,14 @@ function dexMedia(m) {
           ? "manhua"
           : "manga",
     alternateTitles: (a.altTitles || []).flatMap((t) => Object.values(t)),
-    tags: (a.tags || []).map((t) => t.attributes.name.en).slice(0, 8),
+    tags: [
+      ...new Set([
+        ...(a.tags || [])
+          .map((t) => genreRule(t.attributes?.name?.en)?.name)
+          .filter(Boolean),
+        ...(demographic ? [demographic] : []),
+      ]),
+    ].slice(0, 14),
     year: a.year || 0,
   };
 }
@@ -244,17 +258,54 @@ export async function mangaResource(source, action, p = {}) {
   if (source === "mangadex") {
     if (action === "search") {
       const q = new URLSearchParams({
-        title: String(p.q || "").slice(0, 150),
         limit: "24",
         offset: String(offset),
         "includes[]": "cover_art",
         "contentRating[]": "safe",
-        "order[relevance]": "desc",
       });
+      const term = String(p.q || "").trim().slice(0, 150);
+      if (term) q.set("title", term);
       if (p.format === "manhwa") q.set("originalLanguage[]", "ko");
+      else if (p.format === "manhua") q.set("originalLanguage[]", "zh");
+      const rule = p.genre ? genreRule(p.genre, "manga") : undefined;
+      let appliedGenre = "";
+      if (rule?.mangaDexDemographic) {
+        q.set("publicationDemographic[]", rule.mangaDexDemographic);
+        appliedGenre = rule.name;
+      } else if (rule?.mangaDexTag) {
+        q.set("includedTags[]", rule.mangaDexTag);
+        q.set("includedTagsMode", "AND");
+        appliedGenre = rule.name;
+      } else if (rule?.mangaDexLanguage) {
+        q.set("originalLanguage[]", rule.mangaDexLanguage);
+        appliedGenre = rule.name;
+      }
+      const lang = /^[a-z]{2}(?:-[a-z]{2})?$/.test(
+        String(p.lang || "").toLowerCase(),
+      )
+        ? String(p.lang).toLowerCase()
+        : "";
+      if (lang) q.set("availableTranslatedLanguage[]", lang);
+      const order =
+        {
+          score: ["rating", "desc"],
+          popular: ["followedCount", "desc"],
+          newest: ["year", "desc"],
+          oldest: ["year", "asc"],
+          title: ["title", "asc"],
+        }[p.sort] ||
+        (term ? ["relevance", "desc"] : ["followedCount", "desc"]);
+      q.set("order[" + order[0] + "]", order[1]);
       const d = await dex("/manga?" + q);
       return {
-        items: d.data.map(dexMedia),
+        items: d.data.map((entry) => {
+          const item = dexMedia(entry);
+          if (appliedGenre && rule && !item.tags.includes(rule.name))
+            item.tags = [...new Set([...item.tags, rule.name])].slice(0, 14);
+          if (lang && !item.languages.includes(lang))
+            item.languages = [...new Set([...item.languages, lang])];
+          return item;
+        }),
         next: offset + d.limit < d.total ? offset + d.limit : null,
       };
     }

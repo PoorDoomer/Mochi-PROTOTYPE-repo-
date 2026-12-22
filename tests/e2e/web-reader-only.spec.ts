@@ -150,3 +150,69 @@ test("federated search filters refine results by metadata", async ({ page }) => 
   await page.getByLabel("Sort search results").selectOption("oldest");
   await expect(titles.first()).toHaveText("Garden Beta");
 });
+
+test("single genre filters browse without a text query and use type-specific catalogs", async ({
+  page,
+}) => {
+  const requests: URL[] = [];
+  await page.route("**/api/manga?**", (route) => {
+    requests.push(new URL(route.request().url()));
+    return route.fulfill({
+      json: {
+        items: [
+          {
+            id: "m-seinen",
+            title: "Seinen Story",
+            kind: "manga",
+            creator: "Author",
+            description: "",
+            tags: ["Seinen"],
+            source: "MangaDex",
+            cover: "",
+            year: 2020,
+            total: 1,
+            unit: "%",
+            mangaSource: "mangadex",
+            sourceId: "m-seinen",
+            languages: ["en"],
+          },
+        ],
+        next: null,
+      },
+    });
+  });
+  await page.route("**/api/search?**", (route) =>
+    route.fulfill({ json: { items: [] } }),
+  );
+  await page.route("**/api/books/public**", (route) =>
+    route.fulfill({ json: { items: [] } }),
+  );
+  await page.route("**/api/catalogs?**", (route) =>
+    route.fulfill({ json: { items: [] } }),
+  );
+  await page.route("**/api/addons/resource**", (route) =>
+    route.fulfill({ json: { metas: [] } }),
+  );
+  await page.goto("/search");
+  await page.getByRole("button", { name: "Manga", exact: true }).click();
+  const genre = page.getByLabel("Filter by genre");
+  await expect(genre).toContainText("Seinen");
+  await expect(genre).toContainText("Manhwa");
+  await expect(page.getByLabel("Filter by language")).toContainText("Japanese");
+  requests.length = 0;
+  await genre.selectOption("Seinen");
+  await expect(page).toHaveURL(/genre=Seinen/);
+  await expect(page.locator(".edition-result h3")).toHaveText("Seinen Story");
+  await expect
+    .poll(() =>
+      requests.some(
+        (url) =>
+          url.searchParams.get("source") === "mangadex" &&
+          url.searchParams.get("genre") === "Seinen",
+      ),
+    )
+    .toBe(true);
+  await expect(page.getByLabel("Sort search results")).toContainText(
+    "MAL / Kitsu rating",
+  );
+});

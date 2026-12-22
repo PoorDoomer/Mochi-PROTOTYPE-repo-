@@ -1,118 +1,294 @@
 import { remote, safeUrl } from "./security.mjs";
 import { createSingleFlightCache } from "./cache.mjs";
+import {
+  decadeMatches,
+  genreMatches,
+  genreRule,
+  isoFromLanguage,
+  languageMatches,
+  marcForLanguage,
+} from "../shared/search-catalog.ts";
 const searchCache = createSingleFlightCache({
   ttlMs: 2 * 60 * 1000,
   limit: 128,
 });
-export function cachedSearch(kind, q, page = 0) {
-  return searchCache.get(JSON.stringify([kind, q, page]), () =>
-    search(kind, q, page),
+const allowedSorts = new Set([
+  "relevance",
+  "score",
+  "popular",
+  "newest",
+  "oldest",
+  "title",
+]);
+function normalizeSearchOptions(filters = {}) {
+  const value = (input, max) =>
+    typeof input === "string" ? input.trim().slice(0, max) : "";
+  const sort = value(filters?.sort, 20);
+  return {
+    genre: value(filters?.genre, 80),
+    lang: value(filters?.lang, 20).toLowerCase(),
+    decade: value(filters?.decade, 20),
+    sort: allowedSorts.has(sort) ? sort : "relevance",
+  };
+}
+function filterSearchItems(items, options, kinds = []) {
+  return items.filter((m) => {
+    if (kinds.length && !kinds.includes(m.kind)) return false;
+    if (options.genre && !genreMatches(m.tags, options.genre)) return false;
+    if (options.decade && !decadeMatches(m.year, options.decade)) return false;
+    if (options.lang && !languageMatches(m.languages, options.lang))
+      return false;
+    return true;
+  });
+}
+export function cachedSearch(kind, q, page = 0, filters = {}) {
+  const options = normalizeSearchOptions(filters);
+  return searchCache.get(JSON.stringify([kind, q, page, options]), () =>
+    search(kind, q, page, options),
   );
 }
-export async function search(kind, q, page = 0) {
-  const encoded = encodeURIComponent(q);
+function jikanUrl(kind, q, pageNumber, options = {}) {
+  const params = new URLSearchParams();
+  if (q) params.set("q", q);
+  else if (!options.sort || options.sort === "relevance" || options.sort === "score") {
+    params.set("order_by", "score");
+    params.set("sort", "desc");
+  }
+  if (options.sort === "score") {
+    params.set("order_by", "score");
+    params.set("sort", "desc");
+  } else if (options.sort === "popular") {
+    params.set("order_by", "members");
+    params.set("sort", "desc");
+  } else if (options.sort === "newest") {
+    params.set("order_by", "start_date");
+    params.set("sort", "desc");
+  } else if (options.sort === "oldest") {
+    params.set("order_by", "start_date");
+    params.set("sort", "asc");
+  } else if (options.sort === "title") {
+    params.set("order_by", "title");
+    params.set("sort", "asc");
+  }
+  params.set("limit", "24");
+  params.set("sfw", "true");
+  params.set("page", String(pageNumber + 1));
+  return "https://api.jikan.moe/v4/" + kind + "?" + params;
+}
+function jikanMedia(kind, m) {
+  return {
+    id: "mal:" + kind + ":" + m.mal_id,
+    canonicalId: "mal:" + kind + ":" + m.mal_id,
+    identifiers: { mal: m.mal_id },
+    format:
+      m.type === "Manhwa"
+        ? "manhwa"
+        : m.type === "Manhua"
+          ? "manhua"
+          : undefined,
+    title: m.title,
+    alternateTitles: (m.titles || []).map((t) => t.title).filter(Boolean),
+    kind,
+    creator: m.studios?.[0]?.name || m.authors?.[0]?.name || "MyAnimeList",
+    cover: m.images?.jpg?.large_image_url || "",
+    year:
+      m.year ||
+      Number(String(m.published?.from || "").slice(0, 4)) ||
+      Number(String(m.aired?.from || "").slice(0, 4)) ||
+      0,
+    score: m.score?.toFixed(1),
+    ratingSource: "MyAnimeList",
+    popularity: Number(m.members) || Number(m.favorites) || 0,
+    description: m.synopsis || "",
+    tags: [
+      ...new Set([
+        ...(m.genres || []).map((g) => g.name),
+        ...(m.themes || []).map((g) => g.name),
+        ...(m.demographics || []).map((g) => g.name),
+        ...(m.type === "Manhwa" || m.type === "Manhua" ? [m.type] : []),
+      ]),
+    ],
+    languages: kind === "anime" ? ["ja"] : [],
+    source: "MyAnimeList",
+    total: m.episodes || m.chapters || 1,
+    unit: kind === "anime" ? "episodes" : "chapters",
+    url: m.url,
+  };
+}
+function moderateYear(year) {
+  return Number.isFinite(Number(year)) && Number(year) > 0 ? Number(year) : 0;
+}
+export async function search(kind, q, page = 0, filters = {}) {
+  const options = normalizeSearchOptions(filters);
   const pageNumber = Math.max(0, Math.min(100, Math.trunc(Number(page)) || 0));
   if (kind === "anime" || kind === "manga") {
+    // Kitsu supports category filters and platform sort orders directly.
+    if (options.genre || options.decade || options.sort !== "relevance") {
+      try {
+        return filterSearchItems(
+          await searchKitsu(kind, q, pageNumber, options),
+          options,
+          [kind],
+        );
+      } catch {
+        // Fall through to Jikan below.
+      }
+    }
     try {
       const data = JSON.parse(
-        await remote(
-          "https://api.jikan.moe/v4/" +
-            kind +
-            (q ? "?q=" + encoded + "&" : "?order_by=score&sort=desc&") +
-            "limit=24&sfw=true&page=" +
-            (pageNumber + 1),
-          4000,
-        ),
+        await remote(jikanUrl(kind, q, pageNumber, options), 4000),
       );
-      return (data.data || []).map((m) => ({
-        id: "mal:" + kind + ":" + m.mal_id,
-        canonicalId: "mal:" + kind + ":" + m.mal_id,
-        identifiers: { mal: m.mal_id },
-        format:
-          m.type === "Manhwa"
-            ? "manhwa"
-            : m.type === "Manhua"
-              ? "manhua"
-              : undefined,
-        title: m.title,
-        alternateTitles: (m.titles || []).map((t) => t.title).filter(Boolean),
-        kind,
-        creator: m.studios?.[0]?.name || m.authors?.[0]?.name || "MyAnimeList",
-        cover: m.images?.jpg?.large_image_url || "",
-        year: m.year || Number(m.published?.from?.slice(0, 4)) || 0,
-        score: m.score?.toFixed(1),
-        description: m.synopsis || "",
-        tags: [
-          ...(m.genres || []).map((g) => g.name),
-          ...(m.type === "Manhwa" || m.type === "Manhua" ? [m.type] : []),
-        ],
-        source: "MyAnimeList",
-        total: m.episodes || m.chapters || 1,
-        unit: kind === "anime" ? "episodes" : "chapters",
-        url: m.url,
-      }));
+      const items = (data.data || []).map((m) => jikanMedia(kind, m));
+      return filterSearchItems(items, options, [kind]);
     } catch {
-      return await searchKitsu(kind, q, pageNumber);
+      const fallback = await searchKitsu(kind, q, pageNumber, options);
+      return filterSearchItems(fallback, options, [kind]);
     }
   }
 
   if (kind === "book") {
+    const rule = options.genre ? genreRule(options.genre, "book") : undefined;
+    const parts = [];
+    if (q) parts.push("(" + q + ")");
+    if (options.genre) {
+      const subject = (rule?.subject || options.genre).replace(/["\\]/g, " ");
+      parts.push('subject:"' + subject + '"');
+    }
+    if (options.lang) {
+      const marc = marcForLanguage(options.lang);
+      if (marc) parts.push("language:" + marc);
+    }
+    const params = new URLSearchParams({
+      // Open Library rejects queries shorter than three characters (and "*").
+      q: parts.join(" AND ") || 'subject:"fiction"',
+      limit: options.sort === "score" ? "40" : "24",
+      fields:
+        "key,title,author_name,first_publish_year,cover_i,isbn,language,subject,ratings_average,ratings_count,edition_count",
+    });
+    const sortMap = {
+      score: "editions",
+      popular: "editions",
+      newest: "new",
+      oldest: "old",
+      title: "title",
+    };
+    if (sortMap[options.sort]) params.set("sort", sortMap[options.sort]);
+    else if (!q && !options.genre && !options.lang)
+      params.set("sort", "editions");
     const d = JSON.parse(
-      await remote(
-        "https://openlibrary.org/search.json?q=" +
-          (encoded || "*") +
-          "&limit=20&fields=key,title,author_name,first_publish_year,cover_i,isbn",
-      ),
+      await remote("https://openlibrary.org/search.json?" + params),
     );
-    return (d.docs || []).map((m) => ({
-      id: m.isbn?.[0] ? "isbn:" + m.isbn[0] : "openlibrary:" + m.key,
-      title: m.title,
-      kind: "book",
-      creator: m.author_name?.join(", ") || "Unknown author",
-      cover: m.cover_i
-        ? "https://covers.openlibrary.org/b/id/" + m.cover_i + "-L.jpg"
-        : "",
-      year: m.first_publish_year || 0,
-      description: "Discover editions and availability on Open Library.",
-      tags: ["Books"],
-      source: "Open Library",
-      total: 1,
-      unit: "volumes",
-      url: "https://openlibrary.org" + m.key,
-    }));
+    const items = (d.docs || []).map((m) => {
+      const year = moderateYear(m.first_publish_year);
+      const rating = Number(m.ratings_average);
+      const languages = [
+        ...new Set(
+          (m.language || [])
+            .map((language) => isoFromLanguage(language))
+            .filter(Boolean),
+        ),
+      ].slice(0, 20);
+      return {
+        id: m.isbn?.[0] ? "isbn:" + m.isbn[0] : "openlibrary:" + m.key,
+        title: m.title,
+        kind: "book",
+        creator: m.author_name?.join(", ") || "Unknown author",
+        cover: m.cover_i
+          ? "https://covers.openlibrary.org/b/id/" + m.cover_i + "-L.jpg"
+          : "",
+        year,
+        ...(Number.isFinite(rating) && rating > 0
+          ? { score: rating.toFixed(1), ratingSource: "Open Library" }
+          : {}),
+        popularity:
+          Number(m.edition_count) || Number(m.ratings_count) || 0,
+        description: "Discover editions and availability on Open Library.",
+        tags: [
+          ...new Set([
+            ...(m.subject || []).slice(0, 12),
+            ...(rule ? [rule.name] : []),
+          ]),
+        ],
+        languages,
+        source: "Open Library",
+        total: 1,
+        unit: "volumes",
+        url: "https://openlibrary.org" + m.key,
+      };
+    });
+    if (options.sort === "score")
+      items.sort(
+        (a, b) =>
+          Number(parseFloat(b.score || "") || -1) -
+            Number(parseFloat(a.score || "") || -1) ||
+          (b.popularity || 0) - (a.popularity || 0),
+      );
+    return items;
   }
   if (kind === "paper") {
+    const rule = options.genre ? genreRule(options.genre, "paper") : undefined;
+    const params = new URLSearchParams({ rows: "24" });
+    const query = [q, options.genre ? rule?.subject || options.genre : ""]
+      .filter(Boolean)
+      .join(" ");
+    if (query) params.set("query.bibliographic", query);
+    const sortMap = {
+      score: ["is-referenced-by-count", "desc"],
+      popular: ["is-referenced-by-count", "desc"],
+      newest: ["published", "desc"],
+      oldest: ["published", "asc"],
+    };
+    if (sortMap[options.sort]) {
+      params.set("sort", sortMap[options.sort][0]);
+      params.set("order", sortMap[options.sort][1]);
+    } else if (!query) {
+      params.set("sort", "published");
+      params.set("order", "desc");
+    }
     const d = JSON.parse(
-      await remote(
-        "https://api.crossref.org/works?" +
-          (q ? "query=" + encoded : "sort=published&order=desc") +
-          "&rows=24",
-      ),
+      await remote("https://api.crossref.org/works?" + params),
     );
-    return (d.message?.items || []).map((m) => ({
-      id: "doi:" + m.DOI.toLowerCase(),
-      identifiers: { doi: m.DOI },
-      title: m.title?.[0] || "Untitled paper",
-      kind: "paper",
-      creator:
-        m.author
-          ?.slice(0, 3)
-          .map((a) => [a.given, a.family].join(" "))
-          .join(", ") ||
-        m.publisher ||
-        "Research",
-      cover: "/assets/attention.svg",
-      year: m.published?.["date-parts"]?.[0]?.[0] || 0,
-      description: (
-        m.abstract ||
-        "Research metadata from Crossref. Open the publication to check full-text access."
-      ).replace(/<[^>]+>/g, ""),
-      tags: [...(m.subject || []).slice(0, 2), "Research"],
-      source: "Crossref",
-      total: 1,
-      unit: "papers",
-      url: "https://doi.org/" + m.DOI,
-    }));
+    return (d.message?.items || []).map((m) => {
+      const citations = Number(m["is-referenced-by-count"]) || 0;
+      const year =
+        m.published?.["date-parts"]?.[0]?.[0] ||
+        m.issued?.["date-parts"]?.[0]?.[0] ||
+        0;
+      return {
+        id: "doi:" + m.DOI.toLowerCase(),
+        identifiers: { doi: m.DOI },
+        title: m.title?.[0] || "Untitled paper",
+        kind: "paper",
+        creator:
+          m.author
+            ?.slice(0, 3)
+            .map((a) => [a.given, a.family].join(" "))
+            .join(", ") ||
+          m.publisher ||
+          "Research",
+        cover: "/assets/attention.svg",
+        year,
+        citations,
+        popularity: citations,
+        ratingSource: "Crossref citations",
+        description: (
+          m.abstract ||
+          "Research metadata from Crossref. Open the publication to check full-text access."
+        ).replace(/<[^>]+>/g, ""),
+        tags: [
+          ...new Set([
+            ...(m.subject || []).slice(0, 6),
+            ...(rule ? [rule.name] : []),
+            "Research",
+          ]),
+        ],
+        languages: m.language ? [isoFromLanguage(m.language)].filter(Boolean) : [],
+        source: "Crossref",
+        total: 1,
+        unit: "papers",
+        url: "https://doi.org/" + m.DOI,
+      };
+    });
   }
   if (kind === "movie" || kind === "series") {
     const d = JSON.parse(
@@ -122,25 +298,31 @@ export async function search(kind, q, page = 0) {
           : "https://cinemeta-catalogs.strem.io/top/catalog/") +
           kind +
           "/top" +
-          (q ? "/search=" + encoded : "") +
+          (q ? "/search=" + encodeURIComponent(q) : "") +
           ".json",
       ),
     );
-    return (d.metas || []).map((m) => ({
-      id: "imdb:" + m.id,
-      title: m.name,
-      kind,
-      creator: "Cinemeta",
-      cover: m.poster || "",
-      year: Number(m.releaseInfo?.slice(0, 4)) || 0,
-      description:
-        m.description || "Find metadata and install a stream addon to watch.",
-      tags: m.genres || [],
-      source: "Cinemeta",
-      total: 1,
-      unit: "movies",
-      url: "https://www.imdb.com/title/" + m.id + "/",
-    }));
+    const items = (d.metas || []).map((m) => {
+      const imdb = String(m.imdbRating || "");
+      return {
+        id: "imdb:" + m.id,
+        title: m.name,
+        kind,
+        creator: "Cinemeta",
+        cover: m.poster || "",
+        year: Number(m.releaseInfo?.slice(0, 4)) || 0,
+        ...(/^\d+(?:\.\d+)?$/.test(imdb) ? { score: imdb, ratingSource: "IMDb" } : {}),
+        popularity: Number(m.popularity) || 0,
+        description:
+          m.description || "Find metadata and install a stream addon to watch.",
+        tags: m.genres || [],
+        source: "Cinemeta",
+        total: 1,
+        unit: kind === "series" ? "series" : "movies",
+        url: "https://www.imdb.com/title/" + m.id + "/",
+      };
+    });
+    return filterSearchItems(items, options, [kind]);
   }
   return [];
 }
@@ -292,19 +474,29 @@ function kitsuPoster(image) {
       : {}),
   };
 }
-export async function searchKitsu(kind, q, page = 0) {
+export async function searchKitsu(kind, q, page = 0, filters = {}) {
+  const options = normalizeSearchOptions(filters);
   const offset =
     Math.max(0, Math.min(100, Math.trunc(Number(page)) || 0)) * 20;
+  const params = new URLSearchParams();
+  if (q) params.set("filter[text]", q);
+  const rule = options.genre ? genreRule(options.genre, kind) : undefined;
+  if (rule?.kitsu) params.set("filter[categories]", rule.kitsu);
+  const sortMap = {
+    score: "-averageRating",
+    popular: "-userCount",
+    newest: "-startDate",
+    oldest: "startDate",
+    title: "canonicalTitle",
+  };
+  if (sortMap[options.sort]) params.set("sort", sortMap[options.sort]);
+  else if (!q) params.set("sort", "-averageRating");
+  params.set("page[limit]", "20");
+  params.set("page[offset]", String(offset));
+  params.set("include", "mappings,categories");
   const data = JSON.parse(
     await remote(
-      "https://kitsu.app/api/edge/" +
-        kind +
-        (q
-          ? "?filter%5Btext%5D=" + encodeURIComponent(q) + "&"
-          : "?sort=-averageRating&") +
-        "page%5Blimit%5D=20&page%5Boffset%5D=" +
-        offset +
-        "&include=mappings",
+      "https://kitsu.app/api/edge/" + kind + "?" + params,
       12000,
       "application/vnd.api+json",
     ),
@@ -314,17 +506,39 @@ export async function searchKitsu(kind, q, page = 0) {
       .filter((x) => x.type === "mappings")
       .map((x) => [x.id, x.attributes]),
   );
+  const categories = new Map(
+    (data.included || [])
+      .filter((x) => x.type === "categories")
+      .map((x) => [x.id, x.attributes?.title || x.attributes?.slug]),
+  );
   return (data.data || []).map((m) => {
     const a = m.attributes || {};
     const mapping = (m.relationships?.mappings?.data || [])
       .map((x) => mappings.get(x.id))
       .find((x) => x?.externalSite === "myanimelist/" + kind);
+    const categoryTags = (m.relationships?.categories?.data || [])
+      .map((x) => categories.get(x.id))
+      .map((name) => genreRule(name)?.name)
+      .filter(Boolean);
+    const tags = [
+      ...new Set([
+        ...(categoryTags.length
+          ? categoryTags
+          : [kind === "anime" ? "Anime" : "Manga"]),
+        ...(rule?.kitsu ? [rule.name] : []),
+      ]),
+    ];
+    const subtype =
+      typeof a.subtype === "string" && /^(manga|manhwa|manhua)$/i.test(a.subtype)
+        ? a.subtype.toLowerCase()
+        : undefined;
     return {
       id: mapping
         ? "mal:" + kind + ":" + mapping.externalId
         : "kitsu:" + kind + ":" + m.id,
       title: a.titles?.en || a.titles?.en_jp || a.canonicalTitle || "Untitled",
       kind,
+      ...(subtype ? { format: subtype } : {}),
       ...(kind === "anime"
         ? { sourceId: "kitsu:" + m.id, sourceType: "series" }
         : {}),
@@ -334,8 +548,11 @@ export async function searchKitsu(kind, q, page = 0) {
       score: a.averageRating
         ? (Number(a.averageRating) / 10).toFixed(1)
         : undefined,
+      ratingSource: "Kitsu",
+      popularity: Number(a.userCount) || Number(a.favoritesCount) || 0,
       description: a.synopsis || "",
-      tags: [kind === "anime" ? "Anime" : "Manga"],
+      tags,
+      languages: kind === "anime" ? ["ja"] : [],
       source: "Kitsu",
       total: a.episodeCount || a.chapterCount || 1,
       unit: kind === "anime" ? "episodes" : "chapters",

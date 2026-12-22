@@ -197,6 +197,10 @@ export async function expandedManga(source, action, p = {}) {
     const origin = "https://mangak.io",
       api = "https://api.mangak.io";
     if (action === "search") {
+      // MangaK's search endpoint rejects an empty query (400). Use text
+      // searches for this source and let the browse-oriented sources cover
+      // filter-only discovery.
+      if (!q) return { items: [], next: null };
       const d = await json(
         api +
           "/titles/search?" +
@@ -205,7 +209,6 @@ export async function expandedManga(source, action, p = {}) {
             page: String(1 + Math.floor(offset / 24)),
             limit: "24",
             content_rating: "safe",
-            ...(!q ? { sort: "popular", window: "week" } : {}),
           }),
       );
       return {

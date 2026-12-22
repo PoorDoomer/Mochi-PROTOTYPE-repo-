@@ -22,6 +22,12 @@ export interface Media {
   background?: string;
   year: number;
   score?: string;
+  /** Human-readable source of `score`, e.g. MyAnimeList or Open Library. */
+  ratingSource?: string;
+  /** Platform popularity/followers count used for "most popular" sorting. */
+  popularity?: number;
+  /** Citation count used by research providers. */
+  citations?: number;
   description: string;
   tags: string[];
   source: string;

@@ -19,7 +19,17 @@ import { catalog } from "../core/catalog";
 import { actionLabel } from "../core/journeys";
 import { Search } from "lucide-react";
 import { titleKey } from "../core/workspace";
-import type { Media } from "../core/types";
+import {
+  decadeMatches,
+  genreGroupsForKind,
+  genreMatches,
+  kindsForGenre,
+  languageGroups,
+  languageMatches,
+  sortOptionsForKind,
+  type SearchOptions,
+} from "../../shared/search-catalog";
+import type { Entry, Media } from "../core/types";
 type SearchFilters = {
   author: string;
   genre: string;
@@ -28,6 +38,14 @@ type SearchFilters = {
   avail: string;
   sort: string;
 };
+const emptyFilters = (): SearchFilters => ({
+  author: "",
+  genre: "",
+  decade: "",
+  lang: "",
+  avail: "",
+  sort: "relevance",
+});
 const decades = [
   ["2020", "2020s"],
   ["2010", "2010s"],
@@ -36,6 +54,70 @@ const decades = [
   ["1980", "1980s"],
   ["classic", "Before 1980"],
 ];
+function activeFilterCount(filters: SearchFilters) {
+  return [
+    filters.author.trim(),
+    filters.genre,
+    filters.decade,
+    filters.lang,
+    filters.avail,
+  ].filter(Boolean).length;
+}
+function hasSearchCriteria(
+  q: string,
+  kind: string,
+  filters: SearchFilters,
+) {
+  return Boolean(
+    q.trim() ||
+      kind ||
+      activeFilterCount(filters) ||
+      filters.sort !== "relevance",
+  );
+}
+function providerOptions(filters: SearchFilters): SearchOptions {
+  const options: SearchOptions = {};
+  if (filters.genre) options.genre = filters.genre;
+  if (filters.lang) options.lang = filters.lang;
+  if (filters.decade) options.decade = filters.decade;
+  if (filters.sort && filters.sort !== "relevance") options.sort = filters.sort;
+  return options;
+}
+function matchesMediaFilters(
+  m: Media,
+  filters: SearchFilters,
+  entries: Map<string, Entry | undefined>,
+) {
+  const authorTerm = filters.author.trim().toLowerCase();
+  if (authorTerm && !(m.creator || "").toLowerCase().includes(authorTerm))
+    return false;
+  if (filters.genre && !genreMatches(m.tags, filters.genre)) return false;
+  if (filters.decade && !decadeMatches(m.year, filters.decade)) return false;
+  if (filters.lang && !languageMatches(m.languages, filters.lang)) return false;
+  const entry = entries.get(m.id);
+  if (filters.avail === "library" && !entry) return false;
+  if (
+    filters.avail === "readable" &&
+    !(m.textUrl || m.localFile || m.mangaSource)
+  )
+    return false;
+  if (
+    filters.avail === "offline" &&
+    !(
+      entry?.offline ||
+      m.localFile ||
+      m.mangaSource === "mochi" ||
+      m.textUrl?.startsWith("/assets/")
+    )
+  )
+    return false;
+  return true;
+}
+function shortNumber(value: number) {
+  if (value >= 1_000_000) return (value / 1_000_000).toFixed(1) + "M";
+  if (value >= 1_000) return (value / 1_000).toFixed(1) + "k";
+  return String(value);
+}
 function filterParams(q: string, kind: string, filters: SearchFilters) {
   return withParams("/search", {
     q,
@@ -86,10 +168,17 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
       app.navigate(filterParams(committed, "", filters), { replace: true });
   }, [requested, videoAllowed]);
   const autoTimer = useRef<number | null>(null);
+  const filterTimer = useRef<number | null>(null);
   function clearAuto() {
     if (autoTimer.current !== null) {
       window.clearTimeout(autoTimer.current);
       autoTimer.current = null;
+    }
+  }
+  function clearFilterTimer() {
+    if (filterTimer.current !== null) {
+      window.clearTimeout(filterTimer.current);
+      filterTimer.current = null;
     }
   }
   function cancel() {
@@ -107,30 +196,45 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
       ),
     );
   }
+  function launchFilterSearch(next: SearchFilters, delay = 0) {
+    clearFilterTimer();
+    if (!hasSearchCriteria(query, kind, next)) {
+      void searchRef.current("", kind, false, next, false);
+      return;
+    }
+    const run = () => {
+      filterTimer.current = null;
+      void searchRef.current(query, kind, false, next, true);
+    };
+    if (delay > 0)
+      filterTimer.current = window.setTimeout(run, delay);
+    else run();
+  }
   function changeFilters(patch: Partial<SearchFilters>) {
     const next = { ...filters, ...patch };
     setFilters(next);
     setLimit(24);
     app.navigate(filterParams(committed, kind, next), { replace: true });
+    launchFilterSearch(next, "author" in patch ? 300 : 0);
   }
   function clearFilters() {
-    const next: SearchFilters = {
-      author: "",
-      genre: "",
-      decade: "",
-      lang: "",
-      avail: "",
-      sort: "relevance",
-    };
+    const next = emptyFilters();
     setFilters(next);
     setLimit(24);
     app.navigate(filterParams(committed, kind, next), { replace: true });
+    launchFilterSearch(next);
   }
-  async function search(q = query, filter = kind, restoring = false) {
+  async function search(
+    q = query,
+    filter = kind,
+    restoring = false,
+    active: SearchFilters = filters,
+    keepItems = false,
+  ) {
     q = q.trim();
-    app.navigate(filterParams(q, filter, filters), { replace: true });
+    app.navigate(filterParams(q, filter, active), { replace: true });
     if (!restoring) setLimit(24);
-    if (!q.trim()) {
+    if (!hasSearchCriteria(q, filter, active)) {
       cancel();
       setItems([]);
       setStates({});
@@ -142,36 +246,65 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
     const signal = controller.current.signal;
     setBusy(true);
     setComplete(false);
+    const genreKinds = active.genre
+      ? new Set<string>(kindsForGenre(active.genre))
+      : null;
     const accepts = (type: string) =>
-      (!filter || type === filter) && allowedKind(type);
+      (!filter || type === filter) &&
+      allowedKind(type) &&
+      (!genreKinds || genreKinds.size === 0 || genreKinds.has(type));
+    const entryMap = new Map(app.entries.map((e) => [e.media.id, e]));
+    const qLower = q.toLowerCase();
     const local = [...app.entries.map((e) => e.media), ...catalog].filter(
       (m) =>
         (accepts(m.kind) || (!videoAllowed && !!m.localFile)) &&
-        [m.title, m.creator, ...(m.alternateTitles || [])].some((t) =>
-          t?.toLowerCase().includes(q.toLowerCase()),
-        ),
+        matchesMediaFilters(m, active, entryMap) &&
+        (!q ||
+          [m.title, m.creator, ...(m.alternateTitles || [])].some((t) =>
+            t?.toLowerCase().includes(qLower),
+          )),
     );
-    if (!restoring)
-      setItems([
-        ...new Map(local.map((m) => [m.id + "@" + m.source, m])).values(),
-      ]);
+    const localItems = [
+      ...new Map(local.map((m) => [m.id + "@" + m.source, m])).values(),
+    ];
+    if (!restoring && !keepItems) setItems(localItems);
+    else if (!restoring && keepItems)
+      setItems((v) => {
+        const map = new Map(v.map((m) => [m.id + "@" + m.source, m]));
+        localItems.forEach((m) => map.set(m.id + "@" + m.source, m));
+        return [...map.values()];
+      });
+    const options = providerOptions(active);
     const jobs: { name: string; run: () => Promise<Media[]> }[] = [];
-    if (app.online) {
-      if (accepts("book"))
+    const browseProviders = Boolean(
+      q || filter || options.genre || options.lang || options.decade || options.sort,
+    );
+    if (app.online && browseProviders) {
+      if (accepts("book")) {
+        const bookParams = new URLSearchParams({ q });
+        if (options.genre) bookParams.set("genre", options.genre);
+        if (options.lang) bookParams.set("lang", options.lang);
+        if (options.sort) bookParams.set("sort", options.sort);
         jobs.push({
           name: "Gutenberg",
           run: async () =>
             (
               await cachedSearchApi<{ items: Media[] }>(
-                "/books/public?q=" + encodeURIComponent(q),
+                "/books/public?" + bookParams,
                 signal,
               )
             ).items,
         });
+      }
       const sources = [
         ...mangaSources,
         ...app.workspace.mangaAddons.filter((a) => a.enabled),
       ];
+      const mangaParams: Record<string, string> = { q };
+      if (options.genre) mangaParams.genre = options.genre;
+      if (options.lang) mangaParams.lang = options.lang;
+      if (options.decade) mangaParams.decade = options.decade;
+      if (options.sort) mangaParams.sort = options.sort;
       function addManga(s: (typeof sources)[number]) {
         if (accepts("manga"))
           jobs.push({
@@ -181,7 +314,7 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
                 await mangaApi<{ items: Media[] }>(
                   s.id,
                   "search",
-                  { q },
+                  mangaParams,
                   signal,
                 )
               ).items,
@@ -202,15 +335,24 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
           });
         }
       }
-      for (const [type, name] of [
-        ...(videoAllowed ? [["anime", "MAL / Kitsu"]] : []),
+      const providerTypes: [string, string][] = [
+        ...(videoAllowed
+          ? [
+              ["anime", "MAL / Kitsu · anime"] as [string, string],
+              ["movie", "Cinemeta · movie"] as [string, string],
+              ["series", "Cinemeta · series"] as [string, string],
+            ]
+          : []),
+        ["manga", "MAL / Kitsu · manga"],
         ["paper", "Crossref"],
         ["book", "Open Library"],
-      ]) {
+      ];
+      for (const [type, name] of providerTypes) {
         if (accepts(type))
           jobs.push({
             name,
-            run: async () => (await searchProvider(type, q, signal)).items,
+            run: async () =>
+              (await searchProvider(type, q, signal, 0, options)).items,
           });
       }
       sources.slice(1).forEach(addManga);
@@ -225,17 +367,23 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
           accepts(
             ["standardebooks", "archive"].includes(source) ? "book" : "paper",
           )
-        )
+        ) {
+          const catalogParams = new URLSearchParams({ source, q });
+          if (options.genre) catalogParams.set("genre", options.genre);
+          if (options.lang) catalogParams.set("lang", options.lang);
+          if (options.decade) catalogParams.set("decade", options.decade);
+          if (options.sort) catalogParams.set("sort", options.sort);
           jobs.push({
             name: source,
             run: async () =>
               (
                 await cachedSearchApi<{ items: Media[] }>(
-                  "/catalogs?" + new URLSearchParams({ source, q }),
+                  "/catalogs?" + catalogParams,
                   signal,
                 )
               ).items,
           });
+        }
       }
     }
     if (restoring) {
@@ -326,7 +474,7 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
     void searchRef.current(next);
   }, [committed]);
   useEffect(() => {
-    if (committed && !complete)
+    if (hasSearchCriteria(committed, kind, filters) && !complete)
       void search(
         committed,
         kind,
@@ -334,110 +482,67 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
       );
     return () => {
       clearAuto();
+      clearFilterTimer();
       generation.current++;
       controller.current?.abort();
     };
   }, []);
   const entries = new Map(app.entries.map((e) => [e.media.id, e]));
-  const authorTerm = filters.author.trim().toLowerCase();
-  const genreTerm = filters.genre.toLowerCase();
-  const langTerm = filters.lang.toLowerCase();
-  const matchesFilters = (m: Media) => {
-    if (authorTerm && !(m.creator || "").toLowerCase().includes(authorTerm))
-      return false;
-    if (
-      genreTerm &&
-      !(m.tags || []).some((t) => t.toLowerCase() === genreTerm)
-    )
-      return false;
-    if (filters.decade) {
-      const year = m.year || 0;
-      if (!year) return false;
-      if (filters.decade === "classic") {
-        if (year >= 1980) return false;
-      } else if (Math.floor(year / 10) * 10 !== Number(filters.decade))
-        return false;
-    }
-    if (
-      langTerm &&
-      !(m.languages || []).some((l) => l.toLowerCase() === langTerm)
-    )
-      return false;
-    const entry = entries.get(m.id);
-    if (filters.avail === "library" && !entry) return false;
-    if (
-      filters.avail === "readable" &&
-      !(m.textUrl || m.localFile || m.mangaSource)
-    )
-      return false;
-    if (
-      filters.avail === "offline" &&
-      !(
-        entry?.offline ||
-        m.localFile ||
-        m.mangaSource === "mochi" ||
-        m.textUrl?.startsWith("/assets/")
-      )
-    )
-      return false;
-    return true;
-  };
-  const activeFilters = [
-    filters.author.trim(),
-    filters.genre,
-    filters.decade,
-    filters.lang,
-    filters.avail,
-  ].filter(Boolean).length;
+  const activeFilters = activeFilterCount(filters);
+  const hasCriteria = hasSearchCriteria(committed, kind, filters);
+  const genreGroups = genreGroupsForKind(kind);
+  const hasSelectedGenre = genreGroups.some((group) =>
+    group.genres.includes(filters.genre),
+  );
+  const shownGenreGroups =
+    filters.genre && !hasSelectedGenre
+      ? [{ label: "Selected", genres: [filters.genre] }, ...genreGroups]
+      : genreGroups;
+  const languageGroupsList = languageGroups();
+  const hasSelectedLanguage = languageGroupsList.some((group) =>
+    group.languages.some((language) => language.code === filters.lang),
+  );
+  const shownLanguageGroups =
+    filters.lang && !hasSelectedLanguage
+      ? [
+          {
+            label: "Selected",
+            languages: [{ code: filters.lang, label: filters.lang }],
+          },
+          ...languageGroupsList,
+        ]
+      : languageGroupsList;
+  const sortOptions = sortOptionsForKind(kind);
+  const hasSelectedSort = sortOptions.some(
+    (option) => option.value === filters.sort,
+  );
+  if (!hasSelectedSort && filters.sort)
+    sortOptions.push({ value: filters.sort, label: filters.sort });
   const universe = [
     ...items,
     ...app.entries.map((e) => e.media),
     ...catalog,
   ].filter((m) => allowedKind(m.kind) || !!m.localFile);
-  const genres = new Map<string, string>();
-  const languages = new Map<string, string>();
   const authors = new Set<string>();
-  for (const m of universe) {
-    for (const t of m.tags || [])
-      if (t && !genres.has(t.toLowerCase())) genres.set(t.toLowerCase(), t);
-    for (const l of m.languages || [])
-      if (l && !languages.has(l.toLowerCase()))
-        languages.set(l.toLowerCase(), l);
-    if (m.creator) authors.add(m.creator);
-  }
-  if (genreTerm && !genres.has(genreTerm)) genres.set(genreTerm, filters.genre);
-  if (langTerm && !languages.has(langTerm))
-    languages.set(langTerm, filters.lang);
-  const genreOptions = [...genres.values()].sort((a, b) => a.localeCompare(b));
-  const languageNames =
-    typeof Intl.DisplayNames === "function"
-      ? new Intl.DisplayNames(["en"], { type: "language" })
-      : null;
-  const languageMap = new Map<string, string>([
-    ["en", "English"],
-    ["ja", "Japanese"],
-    ["ko", "Korean"],
-    ["zh", "Chinese"],
-    ["fr", "French"],
-    ["es", "Spanish"],
-    ["de", "German"],
-    ["it", "Italian"],
-    ["pt", "Portuguese"],
-  ]);
-  for (const l of languages.values()) {
-    const code = l.toLowerCase();
-    if (!languageMap.has(code))
-      languageMap.set(code, languageNames?.of(code) || l);
-  }
-  const languageOptions = [...languageMap.entries()].sort((a, b) =>
-    a[1].localeCompare(b[1]),
-  );
+  for (const m of universe) if (m.creator) authors.add(m.creator);
   const authorOptions = [...authors]
     .sort((a, b) => a.localeCompare(b))
     .slice(0, 200);
   const scoreOf = (m: Media) => {
     const value = parseFloat(m.score || "");
     return Number.isFinite(value) ? value : -1;
+  };
+  const citationsOf = (m: Media) => {
+    const value = Number(m.citations);
+    return Number.isFinite(value) ? value : 0;
+  };
+  const metricOf = (m: Media) => {
+    const score = scoreOf(m);
+    return score >= 0 ? score : citationsOf(m);
+  };
+  const popularityOf = (m: Media) => {
+    const value = Number(m.popularity);
+    return Number.isFinite(value) ? value : 0;
   };
   const groups = new Map<string, Media[]>();
   const rank = (m: Media) => {
@@ -455,40 +560,58 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
     );
   };
   for (const m of items) {
-    if (!matchesFilters(m)) continue;
+    if (!matchesMediaFilters(m, filters, entries)) continue;
     const key = titleKey(m);
     const list = groups.get(key);
     if (list) list.push(m);
     else groups.set(key, [m]);
   }
+  const searchTerm = committed.trim().toLowerCase();
   const ranked = [...groups.entries()]
     .map(([key, editions]) => {
       editions.sort((a, b) => rank(b) - rank(a));
       const first = editions[0];
-      const term = titleKey({ ...first, title: committed }).split(":")[1];
+      const term = searchTerm
+        ? titleKey({ ...first, title: committed }).split(":")[1]
+        : "";
       const title = key.split(":")[1];
+      const years = editions.map((m) => m.year || 0).filter((year) => year > 0);
       return {
         key,
         editions,
         score:
-          (title === term ? 100 : title.includes(term) ? 30 : 0) + rank(first),
+          (term === "" ? 0 : title === term ? 100 : title.includes(term) ? 30 : 0) +
+          rank(first),
+        bestMetric: Math.max(...editions.map(metricOf)),
+        bestPopularity: Math.max(...editions.map(popularityOf)),
+        newestYear: years.length ? Math.max(...years) : 0,
+        oldestYear: years.length ? Math.min(...years) : Number.POSITIVE_INFINITY,
       };
     })
-    .sort((a, b) =>
-      filters.sort === "title"
-        ? a.editions[0].title.localeCompare(b.editions[0].title) ||
+    .sort((a, b) => {
+      if (filters.sort === "title")
+        return (
+          a.editions[0].title.localeCompare(b.editions[0].title) ||
           b.score - a.score
-        : filters.sort === "newest"
-          ? (b.editions[0].year || 0) - (a.editions[0].year || 0) ||
-            b.score - a.score
-          : filters.sort === "oldest"
-            ? (a.editions[0].year || 0) - (b.editions[0].year || 0) ||
-              b.score - a.score
-            : filters.sort === "score"
-              ? scoreOf(b.editions[0]) - scoreOf(a.editions[0]) ||
-                b.score - a.score
-              : b.score - a.score,
-    );
+        );
+      if (filters.sort === "newest")
+        return b.newestYear - a.newestYear || b.score - a.score;
+      if (filters.sort === "oldest")
+        return a.oldestYear - b.oldestYear || b.score - a.score;
+      if (filters.sort === "score")
+        return (
+          b.bestMetric - a.bestMetric ||
+          b.bestPopularity - a.bestPopularity ||
+          b.score - a.score
+        );
+      if (filters.sort === "popular")
+        return (
+          b.bestPopularity - a.bestPopularity ||
+          b.bestMetric - a.bestMetric ||
+          b.score - a.score
+        );
+      return b.score - a.score;
+    });
   const statesList = Object.entries(states),
     unavailable = statesList.filter(([, v]) =>
       v.startsWith("Unavailable"),
@@ -498,7 +621,7 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
       (m) =>
         allowedKind(m.kind) &&
         (!kind || kind === m.kind) &&
-        matchesFilters(m),
+        matchesMediaFilters(m, filters, entries),
     )
     .sort((a, b) => rank(b) - rank(a))
     .slice(0, 4);
@@ -543,16 +666,23 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
           aria-label="Search all sources"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          required
           maxLength={150}
           placeholder={
             kind === "manga"
-              ? "Find manga or manhwa…"
-              : "A title, author or idea…"
+              ? "Find manga or manhwa… (leave empty to browse filters)"
+              : "A title, author or idea… (or pick a filter below)"
           }
         />
         <button className="button primary">
-          {busy ? "Search this instead" : kind ? "Search" : "Search everywhere"}
+          {busy
+            ? "Search this instead"
+            : query.trim()
+              ? kind
+                ? "Search"
+                : "Search everywhere"
+              : hasCriteria
+                ? "Refresh results"
+                : "Search everywhere"}
         </button>
         {busy && (
           <button className="button" type="button" onClick={cancel}>
@@ -560,107 +690,202 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
           </button>
         )}
       </form>
-      <div
-        className="filter-bar search-filters"
-        role="group"
-        aria-label="Search filters"
-      >
-        <label>
-          Author
-          <input
-            type="search"
-            aria-label="Filter by author"
-            list="search-author-options"
-            placeholder="Any author"
-            value={filters.author}
-            maxLength={120}
-            onChange={(e) => changeFilters({ author: e.target.value })}
-          />
-          <datalist id="search-author-options">
-            {authorOptions.map((a) => (
-              <option key={a} value={a} />
-            ))}
-          </datalist>
-        </label>
-        <label>
-          Genre
-          <select
-            aria-label="Filter by genre"
-            value={filters.genre}
-            onChange={(e) => changeFilters({ genre: e.target.value })}
-          >
-            <option value="">All genres</option>
-            {genreOptions.map((g) => (
-              <option key={g} value={g}>
-                {g}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Decade
-          <select
-            aria-label="Filter by decade"
-            value={filters.decade}
-            onChange={(e) => changeFilters({ decade: e.target.value })}
-          >
-            <option value="">Any year</option>
-            {decades.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Language
-          <select
-            aria-label="Filter by language"
-            value={filters.lang}
-            onChange={(e) => changeFilters({ lang: e.target.value })}
-          >
-            <option value="">Any language</option>
-            {languageOptions.map(([code, label]) => (
-              <option key={code} value={code}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Availability
-          <select
-            aria-label="Filter by availability"
-            value={filters.avail}
-            onChange={(e) => changeFilters({ avail: e.target.value })}
-          >
-            <option value="">Any availability</option>
-            <option value="readable">Read in Mochi</option>
-            <option value="library">In my library</option>
-            <option value="offline">Offline / downloaded</option>
-          </select>
-        </label>
-        <label>
-          Sort
-          <select
-            aria-label="Sort search results"
-            value={filters.sort}
-            onChange={(e) => changeFilters({ sort: e.target.value })}
-          >
-            <option value="relevance">Relevance</option>
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-            <option value="title">Title A–Z</option>
-            <option value="score">Highest rated</option>
-          </select>
-        </label>
+      <section className="search-filter-shell" aria-label="Search filter panel">
+        <div className="search-filter-heading">
+          <div>
+            <strong>Refine results</strong>
+            <span>
+              {kind
+                ? kindLabels[kind as keyof typeof kindLabels] + " filters"
+                : "Filters apply to every format"}
+            </span>
+          </div>
+          {(activeFilters > 0 || filters.sort !== "relevance") && (
+            <button className="button" type="button" onClick={clearFilters}>
+              Clear filters
+            </button>
+          )}
+        </div>
+        <div
+          className="filter-bar search-filters"
+          role="group"
+          aria-label="Search filters"
+        >
+          <label>
+            Author
+            <input
+              type="search"
+              aria-label="Filter by author"
+              list="search-author-options"
+              placeholder="Any author"
+              value={filters.author}
+              maxLength={120}
+              onChange={(e) => changeFilters({ author: e.target.value })}
+            />
+            <datalist id="search-author-options">
+              {authorOptions.map((a) => (
+                <option key={a} value={a} />
+              ))}
+            </datalist>
+          </label>
+          <label>
+            Genre
+            <select
+              aria-label="Filter by genre"
+              value={filters.genre}
+              onChange={(e) => changeFilters({ genre: e.target.value })}
+            >
+              <option value="">All genres</option>
+              {shownGenreGroups.map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.genres.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          <label>
+            Decade
+            <select
+              aria-label="Filter by decade"
+              value={filters.decade}
+              onChange={(e) => changeFilters({ decade: e.target.value })}
+            >
+              <option value="">Any year</option>
+              {decades.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Language
+            <select
+              aria-label="Filter by language"
+              value={filters.lang}
+              onChange={(e) => changeFilters({ lang: e.target.value })}
+            >
+              <option value="">Any language</option>
+              {shownLanguageGroups.map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.languages.map((language) => (
+                    <option key={language.code} value={language.code}>
+                      {language.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          <label>
+            Availability
+            <select
+              aria-label="Filter by availability"
+              value={filters.avail}
+              onChange={(e) => changeFilters({ avail: e.target.value })}
+            >
+              <option value="">Any availability</option>
+              <option value="readable">Read in Mochi</option>
+              <option value="library">In my library</option>
+              <option value="offline">Offline / downloaded</option>
+            </select>
+          </label>
+          <label>
+            Sort
+            <select
+              aria-label="Sort search results"
+              value={filters.sort}
+              onChange={(e) => changeFilters({ sort: e.target.value })}
+            >
+              {sortOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         {(activeFilters > 0 || filters.sort !== "relevance") && (
-          <button className="button" type="button" onClick={clearFilters}>
-            Clear filters
-          </button>
+          <div className="search-filter-chips" aria-label="Active filters">
+            {filters.author.trim() && (
+              <button
+                type="button"
+                className="pill filter-chip"
+                onClick={() => changeFilters({ author: "" })}
+              >
+                Author: {filters.author.trim()} <span aria-hidden>×</span>
+              </button>
+            )}
+            {filters.genre && (
+              <button
+                type="button"
+                className="pill filter-chip"
+                onClick={() => changeFilters({ genre: "" })}
+              >
+                Genre: {filters.genre} <span aria-hidden>×</span>
+              </button>
+            )}
+            {filters.decade && (
+              <button
+                type="button"
+                className="pill filter-chip"
+                onClick={() => changeFilters({ decade: "" })}
+              >
+                Year:{" "}
+                {decades.find(([value]) => value === filters.decade)?.[1] ||
+                  filters.decade}{" "}
+                <span aria-hidden>×</span>
+              </button>
+            )}
+            {filters.lang && (
+              <button
+                type="button"
+                className="pill filter-chip"
+                onClick={() => changeFilters({ lang: "" })}
+              >
+                Language:{" "}
+                {languageGroupsList
+                  .flatMap((group) => group.languages)
+                  .find((language) => language.code === filters.lang)?.label ||
+                  filters.lang}{" "}
+                <span aria-hidden>×</span>
+              </button>
+            )}
+            {filters.avail && (
+              <button
+                type="button"
+                className="pill filter-chip"
+                onClick={() => changeFilters({ avail: "" })}
+              >
+                Availability:{" "}
+                {filters.avail === "readable"
+                  ? "Read in Mochi"
+                  : filters.avail === "library"
+                    ? "In my library"
+                    : "Offline"}{" "}
+                <span aria-hidden>×</span>
+              </button>
+            )}
+            {filters.sort !== "relevance" && (
+              <button
+                type="button"
+                className="pill filter-chip"
+                onClick={() => changeFilters({ sort: "relevance" })}
+              >
+                Sort:{" "}
+                {sortOptions.find((option) => option.value === filters.sort)
+                  ?.label || filters.sort}{" "}
+                <span aria-hidden>×</span>
+              </button>
+            )}
+          </div>
         )}
-      </div>
-      {!committed && (
+      </section>
+      {!hasCriteria && (
         <section className="search-start">
           <div className="shelf-options">
             <h2>{kind === "manga" ? "Manga & manhwa" : "From your shelves"}</h2>
@@ -694,7 +919,7 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
           </div>
         </section>
       )}
-      {committed && (
+      {hasCriteria && (
         <div className="search-feedback">
           <p role="status">
             {groups.size} titles
@@ -749,8 +974,30 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
                       : action === "Find editions"
                         ? " · Metadata"
                         : ""}
+                    {m.score
+                      ? " · ★ " +
+                        m.score +
+                        (m.ratingSource && m.ratingSource !== m.source
+                          ? " " + m.ratingSource
+                          : "")
+                      : m.citations
+                        ? " · " +
+                          shortNumber(m.citations) +
+                          " citations" +
+                          (m.ratingSource && m.ratingSource !== m.source
+                            ? " · " + m.ratingSource
+                            : "")
+                        : ""}
                     {e?.offline ? " · On this device" : ""}
                   </p>
+                  {m.tags?.length ? (
+                    <p className="edition-tags">
+                      {m.tags
+                        .filter((tag) => tag !== "Read in Mochi")
+                        .slice(0, 5)
+                        .join(" · ")}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="edition-actions">
                   {action !== "Find editions" && (
@@ -822,12 +1069,15 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
           Show more titles
         </button>
       )}
-      {!busy && committed && complete && !groups.size && (
+      {!busy && hasCriteria && complete && !groups.size && (
         <div className="reader-notice">
-          {items.length ? (
+          {items.length || activeFilters || filters.sort !== "relevance" ? (
             <>
               <h3>No titles match these filters</h3>
-              <p>Loosen the author, genre, decade or availability filters.</p>
+              <p>
+                Loosen the {committed.trim() ? "" : "genre, language, "}
+                author, decade or availability filters.
+              </p>
               <button className="button" onClick={clearFilters}>
                 Clear filters
               </button>

@@ -12,6 +12,11 @@ import { createSingleFlightCache } from "./cache.mjs";
 import { integrationApi, opdsAuthorization } from "./integrations.mjs";
 import { portableSnapshot } from "../shared/portable.ts";
 import { validateSnapshot } from "../shared/workspace.ts";
+import {
+  canonicalLanguage,
+  genreRule,
+  isoFromLanguage,
+} from "../shared/search-catalog.ts";
 const catalogCache = createSingleFlightCache({
   ttlMs: 2 * 60 * 1000,
   limit: 128,
@@ -159,10 +164,16 @@ export async function enhancedApi(request, env, user) {
   if (path === "/api/catalogs" && request.method === "GET") {
     const source = u.searchParams.get("source");
     const q = clean(u.searchParams.get("q"), 150);
+    const options = {
+      genre: clean(u.searchParams.get("genre"), 80),
+      lang: clean(u.searchParams.get("lang"), 20).toLowerCase(),
+      sort: clean(u.searchParams.get("sort"), 20),
+      decade: clean(u.searchParams.get("decade"), 20),
+    };
     return json({
       items: await catalogCache.get(
-        JSON.stringify([source, q, u.origin]),
-        () => publicCatalog(source, q, u.origin),
+        JSON.stringify([source, q, u.origin, options]),
+        () => publicCatalog(source, q, u.origin, options),
       ),
     });
   }
@@ -198,14 +209,31 @@ export async function enhancedApi(request, env, user) {
   }
   if (path === "/api/books/public" && request.method === "GET") {
     const q = clean(u.searchParams.get("q"), 150);
+    const genre = clean(u.searchParams.get("genre"), 80);
+    const lang = canonicalLanguage(clean(u.searchParams.get("lang"), 20));
+    const sort = clean(u.searchParams.get("sort"), 20);
+    const genreRuleForBook = genre ? genreRule(genre, "book") : undefined;
+    const genreTag = genreRuleForBook?.name || genre;
     const items = await bookSearchCache.get(
-      JSON.stringify([q, u.origin]),
+      JSON.stringify([q, genre, lang, sort, u.origin]),
       async () => {
         let results = [];
         try {
+          const params = new URLSearchParams();
+          if (q) params.set("search", q);
+          if (genre) {
+            params.set(
+              "topic",
+              (genreRuleForBook?.subject || genreRuleForBook?.name || genre)
+                .toLowerCase(),
+            );
+          }
+          if (lang) params.set("languages", lang);
+          const queryString = params.toString();
           const d = JSON.parse(
             await remote(
-              "https://gutendex.com/books/?search=" + encodeURIComponent(q),
+              "https://gutendex.com/books/" +
+                (queryString ? "?" + queryString : ""),
               6000,
             ),
           );
@@ -218,12 +246,15 @@ export async function enhancedApi(request, env, user) {
               creator: m.authors.map((a) => a.name).join(", "),
               cover: m.formats["image/jpeg"] || "",
               tags: m.subjects.slice(0, 8),
+              languages: m.languages || [],
+              popularity: Number(m.download_count) || 0,
             }));
         } catch {
+          const fallbackQuery = [q, genreTag].filter(Boolean).join(" ");
           const { document } = parseHTML(
             await remote(
               "https://www.gutenberg.org/ebooks/search.opds/?query=" +
-                encodeURIComponent(q),
+                encodeURIComponent(fallbackQuery),
               12000,
             ),
           );
@@ -249,6 +280,8 @@ export async function enhancedApi(request, env, user) {
                         id +
                         ".cover.medium.jpg",
                       tags: ["Public domain in the USA"],
+                      languages: [],
+                      popularity: 0,
                     },
                   ]
                 : [];
@@ -261,9 +294,22 @@ export async function enhancedApi(request, env, user) {
           creator: m.creator,
           cover: m.cover,
           year: 0,
+          popularity: m.popularity || 0,
           description:
             "Project Gutenberg text edition. Public-domain status can differ by country.",
-          tags: m.tags,
+          tags: [
+            ...new Set([
+              ...(m.tags || []),
+              ...(genre ? [genreTag] : []),
+            ]),
+          ],
+          languages: [
+            ...new Set(
+              (m.languages || [])
+                .map((language) => isoFromLanguage(language))
+                .filter(Boolean),
+            ),
+          ],
           source: "Project Gutenberg",
           total: 100,
           unit: "%",

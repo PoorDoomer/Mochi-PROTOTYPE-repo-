@@ -1,5 +1,11 @@
 import { parseHTML } from "linkedom";
 import { remote, safeUrl } from "./security.mjs";
+import {
+  genreRule,
+  isoFromLanguage,
+  languageMatches,
+  marcForLanguage,
+} from "../shared/search-catalog.ts";
 
 const base = (id, title, kind, source, creator = "") => ({
   id,
@@ -20,12 +26,22 @@ const json = async (url) => JSON.parse(await remote(url, 15000));
 
 // Catalogs expose acquisitions separately from metadata. Deferred book files
 // resolve only the selected edition, avoiding one request per search result.
-export async function publicCatalog(source, q = "", origin = "") {
+export async function publicCatalog(source, q = "", origin = "", filters = {}) {
   q = String(q).trim().slice(0, 150);
+  const option = (value, max) =>
+    typeof value === "string" ? value.trim().slice(0, max) : "";
+  const genre = option(filters?.genre, 80);
+  const lang = option(filters?.lang, 20).toLowerCase();
+  const sort = option(filters?.sort, 20);
   if (source === "standardebooks") {
+    if (lang && !languageMatches(["en"], lang)) return [];
+    const bookRule = genre ? genreRule(genre, "book") : undefined;
+    const query = [q, bookRule?.subject || bookRule?.name || genre]
+      .filter(Boolean)
+      .join(" ");
     const { document } = parseHTML(
       await remote(
-        "https://standardebooks.org/ebooks?query=" + encodeURIComponent(q),
+        "https://standardebooks.org/ebooks?query=" + encodeURIComponent(query),
         15000,
         "text/html",
       ),
@@ -76,7 +92,12 @@ export async function publicCatalog(source, q = "", origin = "") {
             coverHeight > 0
               ? { coverWidth, coverHeight }
               : {}),
-            tags: ["Public domain", "EPUB"],
+            tags: [
+              "Public domain",
+              "EPUB",
+              ...(genre ? [bookRule?.name || genre] : []),
+            ],
+            languages: ["en"],
             description:
               "Edited, illustrated public-domain EPUB edition. Check availability in your country.",
             url: "https://standardebooks.org" + path,
@@ -91,19 +112,33 @@ export async function publicCatalog(source, q = "", origin = "") {
       .slice(0, 24);
   }
   if (source === "archive") {
+    const bookRule = genre ? genreRule(genre, "book") : undefined;
+    const subject = (bookRule?.subject || bookRule?.name || genre).replace(
+      /["\\]/g,
+      " ",
+    );
+    const marc = lang ? marcForLanguage(lang) : "";
     const expression =
       "mediatype:texts AND format:EPUB AND NOT access-restricted-item:true" +
       (q
         ? ' AND title:("' + q.replace(/["\\]/g, " ") + '")'
-        : " AND collection:gutenberg");
+        : " AND collection:gutenberg") +
+      (subject ? ' AND subject:("' + subject + '")' : "") +
+      (marc ? ' AND language:("' + marc + '")' : "");
+    const sortOption =
+      sort === "newest"
+        ? "publicdate desc"
+        : sort === "oldest"
+          ? "publicdate asc"
+          : "downloads desc";
     const d = await json(
       "https://archive.org/advancedsearch.php?" +
         new URLSearchParams({
           q: expression,
-          "fl[]": "identifier,title,creator,date,description",
+          "fl[]": "identifier,title,creator,date,description,language,downloads",
           rows: "24",
           output: "json",
-          sort: "downloads desc",
+          sort: sortOption,
         }),
     );
     return (d.response?.docs || []).map((m) => ({
@@ -117,10 +152,19 @@ export async function publicCatalog(source, q = "", origin = "") {
       cover:
         "https://archive.org/services/img/" + encodeURIComponent(m.identifier),
       year: Number(String(m.date || "").slice(0, 4)) || 0,
+      popularity: Number(m.downloads) || 0,
       description: String([].concat(m.description || []).join(" "))
         .replace(/<[^>]*>/g, "")
         .slice(0, 2000),
-      tags: ["Public EPUB"],
+      tags: ["Public EPUB", ...(genre ? [bookRule?.name || genre] : [])],
+      languages: [
+        ...new Set(
+          []
+            .concat(m.language || [])
+            .map((value) => isoFromLanguage(value))
+            .filter(Boolean),
+        ),
+      ],
       url: "https://archive.org/details/" + encodeURIComponent(m.identifier),
       fileType: "epub",
       textUrl:
@@ -130,15 +174,33 @@ export async function publicCatalog(source, q = "", origin = "") {
     }));
   }
   if (source === "arxiv") {
+    const paperRule = genre ? genreRule(genre, "paper") : undefined;
+    const subject = paperRule?.subject || paperRule?.name || genre;
+    const term = [q, subject]
+      .filter(Boolean)
+      .map((value) => 'all:"' + String(value).replace(/["\\]/g, " ") + '"')
+      .join(" AND ");
+    let sortBy = "submittedDate",
+      sortOrder = "descending";
+    if (sort === "score" || sort === "popular") {
+      if (term) {
+        sortBy = "relevance";
+        sortOrder = "descending";
+      }
+    } else if (sort === "oldest") sortOrder = "ascending";
+    else if (sort === "title" && term) {
+      sortBy = "relevance";
+      sortOrder = "descending";
+    }
     const { document } = parseHTML(
       await remote(
         "https://export.arxiv.org/api/query?" +
           new URLSearchParams({
-            search_query: q ? "all:" + q : "cat:cs.LG",
+            search_query: term || "cat:cs.LG",
             start: "0",
             max_results: "24",
-            sortBy: "submittedDate",
-            sortOrder: "descending",
+            sortBy,
+            sortOrder,
           }),
         15000,
         "application/atom+xml",
@@ -147,6 +209,15 @@ export async function publicCatalog(source, q = "", origin = "") {
     return [...document.querySelectorAll("entry")]
       .map((e) => {
         const id = e.querySelector("id")?.textContent.split("/abs/")[1] || "";
+        const tags = [
+          ...new Set([
+            ...[...document.querySelectorAll("category")]
+              .map((c) => c.getAttribute("term"))
+              .filter(Boolean)
+              .slice(0, 5),
+            ...(genre ? [paperRule?.name || genre] : []),
+          ]),
+        ];
         return {
           ...base(
             "arxiv:" + id.replace(/v\d+$/, ""),
@@ -163,10 +234,7 @@ export async function publicCatalog(source, q = "", origin = "") {
           year:
             Number(e.querySelector("published")?.textContent.slice(0, 4)) || 0,
           description: e.querySelector("summary")?.textContent.trim() || "",
-          tags: [...e.querySelectorAll("category")]
-            .map((c) => c.getAttribute("term"))
-            .filter(Boolean)
-            .slice(0, 5),
+          tags,
           url: "https://arxiv.org/abs/" + id,
           fileType: "pdf",
           textUrl: fileUrl(origin, "https://arxiv.org/pdf/" + id),
@@ -175,13 +243,24 @@ export async function publicCatalog(source, q = "", origin = "") {
       .filter((m) => m.identifiers.arxiv);
   }
   if (source === "openalex") {
+    const paperRule = genre ? genreRule(genre, "paper") : undefined;
+    const term = [q, paperRule?.subject || paperRule?.name || genre]
+      .filter(Boolean)
+      .join(" ");
+    const sortMap = {
+      score: "cited_by_count:desc",
+      popular: "cited_by_count:desc",
+      newest: "publication_date:desc",
+      oldest: "publication_date:asc",
+      title: "display_name:asc",
+    };
     const d = await json(
       "https://api.openalex.org/works?" +
         new URLSearchParams({
           filter: "is_oa:true",
-          ...(q ? { search: q } : {}),
+          ...(term ? { search: term } : {}),
           "per-page": "24",
-          sort: "publication_date:desc",
+          sort: sortMap[sort] || "publication_date:desc",
         }),
     );
     return (d.results || [])
@@ -197,6 +276,7 @@ export async function publicCatalog(source, q = "", origin = "") {
       })
       .map((m) => {
         const doi = m.doi?.replace(/^https:\/\/doi.org\//, "");
+        const citations = Number(m.cited_by_count) || 0;
         return {
           ...base(
             doi
@@ -212,7 +292,19 @@ export async function publicCatalog(source, q = "", origin = "") {
           ),
           identifiers: doi ? { doi } : undefined,
           year: m.publication_year || 0,
-          tags: ["Open access"],
+          citations,
+          popularity: citations,
+          ratingSource: "OpenAlex citations",
+          tags: [
+            ...new Set([
+              "Open access",
+              ...(genre ? [paperRule?.name || genre] : []),
+              ...(m.concepts || []).slice(0, 4).map((c) => c.display_name),
+            ]),
+          ],
+          languages: m.language
+            ? [isoFromLanguage(m.language)].filter(Boolean)
+            : [],
           description: "Open-access PDF located by OpenAlex.",
           url: m.doi || m.primary_location?.landing_page_url,
           fileType: "pdf",
@@ -221,36 +313,66 @@ export async function publicCatalog(source, q = "", origin = "") {
       });
   }
   if (source === "europepmc") {
+    const paperRule = genre ? genreRule(genre, "paper") : undefined;
+    const subject = paperRule?.subject || paperRule?.name || genre;
+    const term = [q, subject]
+      .filter(Boolean)
+      .map((value) => '"' + String(value).replace(/["\\]/g, " ") + '"')
+      .join(" AND ");
+    const marc = lang ? marcForLanguage(lang) : "";
+    const query =
+      "OPEN_ACCESS:Y AND HAS_FT:Y" +
+      (term ? " AND (" + term + ")" : "") +
+      (marc ? ' AND LANG:"' + marc + '"' : "");
+    const sortOption =
+      sort === "score" || sort === "popular"
+        ? "CITED desc"
+        : sort === "oldest"
+          ? "FIRST_PDATE_D asc"
+          : "FIRST_PDATE_D desc";
     const d = await json(
       "https://www.ebi.ac.uk/europepmc/webservices/rest/search?" +
         new URLSearchParams({
-          query: "OPEN_ACCESS:Y AND HAS_FT:Y" + (q ? " AND (" + q + ")" : ""),
+          query,
           format: "json",
           pageSize: "24",
           resultType: "core",
-          sort: "FIRST_PDATE_D desc",
+          sort: sortOption,
         }),
     );
     return (d.resultList?.result || [])
       .filter((m) => /^PMC\d+$/.test(m.pmcid || ""))
-      .map((m) => ({
-        ...base(
-          m.doi ? "doi:" + m.doi.toLowerCase() : "pmc:" + m.pmcid,
-          m.title,
-          "paper",
-          "Europe PMC",
-          m.authorString || "",
-        ),
-        identifiers: m.doi ? { doi: m.doi } : undefined,
-        year: Number(m.pubYear) || 0,
-        description: (
-          m.abstractText || "Open-access full text from Europe PMC."
-        ).replace(/<[^>]*>/g, ""),
-        tags: ["Open access", "Biomedicine"],
-        url: "https://europepmc.org/articles/" + m.pmcid,
-        fileType: "txt",
-        textUrl: origin + "/api/papers/fulltext?id=" + m.pmcid,
-      }));
+      .map((m) => {
+        const citations = Number(m.citedByCount) || 0;
+        return {
+          ...base(
+            m.doi ? "doi:" + m.doi.toLowerCase() : "pmc:" + m.pmcid,
+            m.title,
+            "paper",
+            "Europe PMC",
+            m.authorString || "",
+          ),
+          identifiers: m.doi ? { doi: m.doi } : undefined,
+          year: Number(m.pubYear) || 0,
+          citations,
+          popularity: citations,
+          ratingSource: "Europe PMC citations",
+          description: (
+            m.abstractText || "Open-access full text from Europe PMC."
+          ).replace(/<[^>]*>/g, ""),
+          tags: [
+            "Open access",
+            "Biomedicine",
+            ...(genre ? [paperRule?.name || genre] : []),
+          ],
+          languages: m.language
+            ? [isoFromLanguage(m.language)].filter(Boolean)
+            : [],
+          url: "https://europepmc.org/articles/" + m.pmcid,
+          fileType: "txt",
+          textUrl: origin + "/api/papers/fulltext?id=" + m.pmcid,
+        };
+      });
   }
   throw new Error("Choose an available public catalog.");
 }

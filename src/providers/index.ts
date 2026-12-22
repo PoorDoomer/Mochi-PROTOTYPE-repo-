@@ -1,4 +1,5 @@
 import type { Media, Addon } from "../core/types";
+import type { SearchOptions } from "../../shared/search-catalog";
 import { communityRequest, connectCommunity } from "../core/community";
 import { createBoundedCache } from "../core/cache";
 import { apiOrigin } from "../core/platform";
@@ -427,13 +428,16 @@ export const searchProvider = (
   query: string,
   signal?: AbortSignal,
   page = 0,
+  filters?: SearchOptions,
 ) => {
-  const path =
-    "/search?kind=" +
-    encodeURIComponent(kind) +
-    "&q=" +
-    encodeURIComponent(query) +
-    (page > 0 ? "&page=" + page : "");
+  const params = new URLSearchParams({ kind, q: query });
+  if (page > 0) params.set("page", String(page));
+  for (const key of ["genre", "lang", "decade", "sort"] as const) {
+    const value = filters?.[key];
+    if (typeof value === "string" && value && !(key === "sort" && value === "relevance"))
+      params.set(key, value);
+  }
+  const path = "/search?" + params;
   return providerSearchCache.load(
     path,
     (loaderSignal) =>
