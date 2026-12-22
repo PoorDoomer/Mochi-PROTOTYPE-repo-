@@ -162,6 +162,9 @@ export function Reader({
   } | null>(null);
   const torrentRequest = useRef(0);
   const activeTorrentStart = useRef(false);
+  const nativeSubtitleCache = useRef<{ key: string; tracks: Subtitle[] } | null>(
+    null,
+  );
   const streamRecovery = useRef<HTMLElement>(null);
   const [streamFailure, setStreamFailure] = useState<(PlaybackFailure & { stream: Stream; key: string }) | null>(null);
   useLayoutEffect(() => {
@@ -1047,12 +1050,23 @@ export function Reader({
       .toLowerCase()
       .includes(filtering);
   });
+  function cachedNativeSubtitles(): Subtitle[] | null {
+    if (subtitles.length > 0) return subtitles;
+    return nativeSubtitleCache.current?.key === playbackKey
+      ? nativeSubtitleCache.current.tracks
+      : null;
+  }
   async function fetchSubtitleTracksForNative(): Promise<Subtitle[]> {
+    const cached = cachedNativeSubtitles();
+    if (cached) return cached;
     const target = streamTarget(streamMedia);
     const sources = addons.filter((a) =>
       supportsResource(a, "subtitles", target.type, target.id),
     );
-    if (!sources.length) return [];
+    if (!sources.length) {
+      nativeSubtitleCache.current = { key: playbackKey, tracks: [] };
+      return [];
+    }
     const seen = new Set<string>();
     const tracks: Subtitle[] = [];
     const results = await Promise.allSettled(
@@ -1075,8 +1089,16 @@ export function Reader({
         }
       }),
     );
+    let fulfilled = false;
     for (const result of results)
-      if (result.status === "fulfilled") tracks.push(...result.value);
+      if (result.status === "fulfilled") {
+        fulfilled = true;
+        tracks.push(...result.value);
+      }
+    // Cache successful lookups so reopening the native player does not wait on
+    // another addon round-trip. Failed lookups stay uncached for a later retry.
+    if (fulfilled)
+      nativeSubtitleCache.current = { key: playbackKey, tracks };
     return tracks;
   }
   async function startTorrent(s: Stream) {
@@ -1122,6 +1144,8 @@ export function Reader({
         return;
       }
       if (nativeStream?.playTorrent) {
+        const nativeSubtitleTracks = await fetchSubtitleTracksForNative();
+        if (request !== torrentRequest.current) return;
         setNativeTorrent({
           token: d.token,
           index: selected.index,
@@ -1129,10 +1153,6 @@ export function Reader({
           key: playbackKey,
         });
         stage = "native-player";
-        const nativeSubtitleTracks =
-          subtitles.length > 0
-            ? subtitles
-            : await fetchSubtitleTracksForNative();
         const result = await nativeStream.playTorrent(
           {
             index: selected.index,
@@ -1840,9 +1860,8 @@ export function Reader({
                 setError("");
                 try {
                   const nativeSubtitleTracks =
-                    subtitles.length > 0
-                      ? subtitles
-                      : await fetchSubtitleTracksForNative();
+                    cachedNativeSubtitles() ??
+                    (await fetchSubtitleTracksForNative());
                   const result = await nativeStream.playTorrent!({
                     index: nativeTorrent.index,
                     token: nativeTorrent.token,
@@ -1874,6 +1893,7 @@ export function Reader({
               className="button"
               onClick={() => {
                 ++torrentRequest.current;
+                activeTorrentStart.current = false;
                 void nativeStream.stopTorrent?.();
                 setNativeTorrent(null);
                 setTorrentLoading(false);
