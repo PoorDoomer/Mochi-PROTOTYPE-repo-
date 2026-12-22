@@ -4,12 +4,16 @@ Use Node 24+, `npm ci`, and Chromium installed through `npx playwright install c
 
 ```sh
 npm run typecheck
+npm test
 npm run test:coverage
 npm run build
+node scripts/verify-studio.mjs
 npm run test:e2e:deterministic
 npm audit --audit-level=moderate
 npm run db:generate
 ```
+
+The current Node suite has **311 tests (304 passed, 7 skipped, 0 failed)** on this worktree; skips are environment/native/live opt-ins. Rerun `npm test` and update the recorded count in [VERIFICATION.md](../VERIFICATION.md) when suites change; do not carry old counts forward in release notes.
 
 The deterministic runner is portable across shells. It sets `MOCHI_QA_OFFLINE=1` and excludes `@live` stories; the QA Worker's outbound seam returns only explicit fixtures and rejects other outbound requests. Playwright always starts its own Worker and refuses an occupied QA port, preventing stale builds or the wrong outbound mode from passing unnoticed. Stop a manually started audit Worker before running suites. CI pins actions by commit, uses read-only repository permissions and saves traces/screenshots on failures. The workflow must be executed in the repository's own GitHub environment before claiming hosted CI success.
 
@@ -34,7 +38,7 @@ With the QA Worker running, execute `node scripts/audit-workspace.mjs` and `node
 
 ## v4.1 checklist suites
 
-`npm test` now includes the v4.1 checklist coverage: `tests/playback.test.mjs` (recovery, audio selection and mid-playback switching), `tests/playback-soak.test.mjs` (4 simulated hours), `tests/content-store.test.mjs` and `tests/reader-anchors.test.mjs` (content-addressed vault, durable anchors), `tests/addon-probe.test.mjs` (15 offline addon fixtures), `tests/source-health.test.mjs` (recorded source-health cases), `tests/community-sync.test.mjs` (409 review/merge, moderation, pairing), `tests/monitoring.test.mjs` and `tests/backup-local.test.mjs`.
+`npm test` includes the v4.1 checklist coverage: `tests/playback.test.mjs` (recovery, audio selection and mid-playback switching), `tests/playback-soak.test.mjs` (4 simulated hours), `tests/content-store.test.mjs` and `tests/reader-anchors.test.mjs` (content-addressed vault, durable anchors), `tests/addon-probe.test.mjs` (15 offline addon fixtures), `tests/source-health.test.mjs` (recorded source-health cases), `tests/community-sync.test.mjs` (409 review/merge, moderation, pairing), `tests/monitoring.test.mjs` and `tests/backup-local.test.mjs`.
 
 ```sh
 npm run benchmark:stream-network   # public HTTPS range sample; exits 0 with status SKIPPED off-network
@@ -49,7 +53,7 @@ No new dependencies were added for these. `benchmark:stream-network` and `soak:s
 
 ## v5 library and streaming suites
 
-`npm test` includes the v5 suites: `tests/library-delete.test.mjs`, `tests/history-visits.test.mjs` and `tests/rating-personal.test.mjs` (20 tests, 20 pass) plus the extended id-mapping cases in `tests/torrentio.test.mjs`.
+`npm test` includes `tests/library-delete.test.mjs`, `tests/history-visits.test.mjs` and `tests/rating-personal.test.mjs` plus the extended id-mapping cases in `tests/torrentio.test.mjs`. `npm run test:library` runs the three focused suites directly.
 
 ```sh
 npm run test:library        # the three library/history/rating suites
@@ -60,6 +64,18 @@ MOCHI_LIVE=1 npx playwright test tests/e2e/live-naruto.spec.ts --project=desktop
 ```
 
 `browser:library` expects `npm run dev` on 127.0.0.1:5173 and reuses the installed Playwright Chromium; it checks grid and bulk delete, the sync tombstone, history-only visits, rating persistence across reload and a 360 px overflow pass. `tests/e2e/live-naruto.spec.ts` is `@live` and therefore excluded from the deterministic run. Root causes, evidence and limitations are in [audits/v5-library-streaming-report.md](audits/v5-library-streaming-report.md).
+
+## 5.0 docs, OpenAPI and payload checks
+
+`npm test` also runs `tests/openapi.test.mjs` (asserts OpenAPI 3.1 validity basics, `info.version: 5.0.0`, and that the documented routes/methods/security flags cover the Worker, local-auth, OIDC and native-desktop inventory — currently 60 paths) and `tests/build-config.test.mjs` (canonical/OG/Twitter origin rewriting, meta CSP injection and service-worker precache filtering).
+
+```sh
+npm run build
+node scripts/verify-studio.mjs
+VITE_MOCHI_PUBLIC_ORIGIN=https://mochi.example.test npm run build
+```
+
+The build logs embedded asset and precache totals. The precache keeps shell icons/manifest/fonts/artwork and built route JS/CSS chunks but omits the PDF worker, optional HLS/Shaka engines, catalog/demo covers and public-domain texts; `verify-studio.mjs` checks the 60 OpenAPI paths, precached offline graph and source ZIP. For canonical URL testing, inspect `dist/client/index.html` after building with and without `VITE_MOCHI_PUBLIC_ORIGIN`/`MOCHI_PUBLIC_ORIGIN`; unset builds keep the default `https://mochi.bnadm.com` origin. Remaining embedded payload sizes are documented in [deployment](deployment.md#payload-and-precache-footprint).
 
 ## Reproducing optimization evidence
 

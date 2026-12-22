@@ -2,9 +2,9 @@
 
 A cozy, open-source media library and reader for manga, manhwa, books, anime, films and research papers. Built with React, TypeScript, a small HTTP backend and SQLite/D1. MIT licensed.
 
-[**Download the Android test APK**](https://github.com/PoorDoomer/Mochi-PROTOTYPE-repo-/releases/tag/android-v4.0.2-test) · [Try the web app](https://mochi-media-garden.poordoomer.chatgpt.site) · [Source ZIP](https://github.com/PoorDoomer/Mochi-PROTOTYPE-repo-/archive/refs/heads/main.zip) · [User guide](docs/user-guide.md) · [Developer guide](CONTRIBUTING.md)
+[**Download Android and desktop builds**](https://github.com/PoorDoomer/Mochi-PROTOTYPE-repo-/releases) · [Try the web app](https://mochi.bnadm.com/) · [Source ZIP](https://github.com/PoorDoomer/Mochi-PROTOTYPE-repo-/archive/refs/heads/main.zip) · [User guide](docs/user-guide.md) · [Developer guide](CONTRIBUTING.md)
 
-Android 4.0.2 is a debug-signed build for testing on Android 7+ (ARM64 or x86-64). Choose `Mochi-4.0.2-test.apk` on the release page. See the [installation guide](docs/android.md) before replacing an existing install. The hosted site and desktop builds may run earlier versions.
+Published Android test APKs and desktop packages live on the [GitHub releases page](https://github.com/PoorDoomer/Mochi-PROTOTYPE-repo-/releases). Android test packages are **debug-signed** for Android 7+ (ARM64 or x86-64) and desktop test packages are **unsigned**; check asset checksums and the [installation guide](docs/android.md) before replacing an existing install. Signed Android/Windows/macOS 5.0 artifacts and iOS validation remain release gates tracked in [releases](docs/releases.md) and the [5.0 release checklist](docs/audits/mochi-5.0-release-checklist.md).
 
 ![The Last Delivery, the illustrated home feature in Mochi](public/assets/mochi-journey.webp)
 
@@ -48,11 +48,11 @@ npm run gate:reader         # virtual soak + reading/playback soaks + benchmark 
 
 Read the receipts: [before/after report](docs/audits/mochi-before-after.md) · [SOTA build journal](docs/audits/reader-sota-journal.md) · [head-to-head benchmark](docs/audits/sota-benchmark.md) · [realistic browser benchmark](docs/audits/reader-benchmark.json) · [reader checklist](docs/audits/ultimate-reader-checklist.md) · [embed `@mochi/reader-core`](packages/reader-core/README.md).
 
-Verified by **200 passing unit tests**, **34 targeted desktop + mobile Playwright reader/format/offline/security tests**, a clean production build, and `gate:reader` **PASS** (5,000-page virtual soak, reading/playback soaks, head-to-head and realistic browser gates).
+Verified by the current Node suite (**311 tests: 304 passed, 7 environment/native-gated skips**) and a clean production build; browser, reader-gate, native-device and signing evidence is recorded in [VERIFICATION.md](VERIFICATION.md), [testing](docs/testing.md) and the [5.0 release checklist](docs/audits/mochi-5.0-release-checklist.md). Node count is updated from the current `npm test` run; rerun the suite for the exact count on your checkout.
 
-## Try Mochi 4
+## Try Mochi
 
-[Read The Last Delivery](https://mochi-media-garden.poordoomer.chatgpt.site/read/manga/mochi/delivery/letter) · [Explore direct-play films](https://mochi-media-garden.poordoomer.chatgpt.site/explore?kind=movie&source=org.mochi.open-cinema) · [Release checks and measurements](docs/verification-v4.md)
+[Read The Last Delivery](https://mochi.bnadm.com/read/manga/mochi/delivery/letter) · [Explore direct-play films](https://mochi.bnadm.com/explore?kind=movie&source=org.mochi.open-cinema) · [Current verification status](VERIFICATION.md)
 
 Start as a guest. Select **Read now** on a story, or open a cover for its editions, progress and discussion. **Ctrl / Cmd + K** opens the quick switcher. Press **/** to focus search. For films and episodes, compare ranked sources, filter by language or codec and open **Audio**, **Subtitles** (including desktop OpenSubtitles Sync) or **Settings** while watching. Source availability varies by location and device.
 
@@ -67,7 +67,7 @@ The screenshots below the feature illustration document the earlier 3.x interfac
 ## What you can do
 
 - Browse populated discovery shelves, including **Manhwa**, and search sources. Metadata titles lead to matching editions; unrelated popular results are not substituted.
-- Read manga directly: **MangaDex, MangaPill, Weeb Central, MangaFreak, MangaKatana, MangaK (MangaBuddy), and Asura** ship bundled. Install more through the versioned manga addon contract.
+- Read manga directly: **27 bundled source adapters** cover English, Arabic, French, Italian, Spanish and Japanese catalogues, including **MangaDex, MangaPill, Weeb Central, MangaFreak, MangaKatana, MangaK (MangaBuddy), Asura, MangaWorld and WEBTOON FR**. Install more through the versioned manga addon contract.
 - Read public books from **Project Gutenberg, Standard Ebooks and unrestricted Internet Archive EPUBs**. Connect **OPDS 1/2** libraries or import EPUB, PDF, TXT and CBZ files.
 - Read open research from **arXiv, Europe PMC and OpenAlex**; resolve DOIs, import BibTeX/RIS and Zotero, and export citations.
 - Install HTTPS **Stremio manifests** for catalogs, metadata, streams and subtitles. Mochi Open Cinema, Cinemeta, **Torrentio**, OpenSubtitles v3 and WatchHub ship installed. [Configure Torrentio](docs/addons/torrentio.md) for your preferred providers and direct HTTPS playback; the web app is reader-only (manga, books, imported files), while raw torrents stream through [Mochi Stream](docs/native-stream.md) on-device in Mochi Desktop, Mochi for Android and Mochi for iOS. Desktop includes on-device audio compatibility, selectable languages, **OpenSubtitles Sync** automatic subtitle timing, update notifications with one-click downloads, and unified playback panels; installed mpv/VLC remain available for unsupported video codecs.
@@ -102,11 +102,13 @@ npm start
 
 Open **http://127.0.0.1:8788**. Use the first-run setup code in `.mochi/owner-setup.txt` on the in-app sign-in screen to create the owner. Accounts and forum records persist in SQLite under `.mochi/`; guest media files stay in the browser. The server binds to loopback.
 
+For a fork or self-hosted origin, set `VITE_MOCHI_PUBLIC_ORIGIN` (and `MOCHI_PUBLIC_ORIGIN` for the runtime/OIDC) before `npm run build`; the built `index.html` derives its canonical, `og:url`, `og:image` and `twitter:image` URLs from that origin and falls back to the existing default when unset.
+
 See [local installation and backups](docs/local.md), [desktop installation/builds](docs/desktop.md), [Android installation/builds](docs/android.md), and [web deployment](docs/deployment.md).
 
 ## Desktop and Android
 
-The [Windows download page](https://mochi-browser-player.poordoomer.chatgpt.site/downloads/windows/index.html) provides an earlier unsigned test installer and checksums. Linux AppImage and Android debug APK build instructions are included. Android packages are development builds, not Play Store releases. Windows/macOS signing and iOS device validation remain separate platform work.
+The [GitHub releases page](https://github.com/PoorDoomer/Mochi-PROTOTYPE-repo-/releases) provides desktop test packages and checksums when published; desktop test packages are unsigned and Android test packages are debug-signed. Linux AppImage and Android debug APK build instructions are included. Android packages are development builds, not Play Store releases. Windows/macOS signing and iOS device validation remain separate platform work.
 
 ```sh
 npm run build
@@ -118,7 +120,7 @@ cd android
 ./gradlew assembleDebug            # JDK 21 + Android SDK 36
 ```
 
-**Desktop and mobile browsers share the live forum** when they visit the same web origin. Mochi 4 native clients default to the shared forum. Open Accounts, sign in through your browser and paste a single-use connection code. Desktop can also use a separate local SQLite community. See the platform guides before choosing a shared backend.
+**Desktop and mobile browsers share the live forum** when they visit the same web origin. Mochi native clients default to the shared forum. Open Accounts, sign in through your browser and paste a single-use connection code. Desktop can also use a separate local SQLite community. See the platform guides before choosing a shared backend.
 
 ![Desktop audio choices in the original codec test fixture](docs/images/player-audio-desktop.png)
 
