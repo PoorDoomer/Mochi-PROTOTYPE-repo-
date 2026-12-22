@@ -404,7 +404,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <div className="sidebar-version">
             <span>{t("Made for your kind of magic")}</span>
             <span>
-              {`v${(import.meta.env.VITE_MOCHI_VERSION || "5.0.0").split(".").slice(0, 2).join(".")} ♡`}
+              {`v${(import.meta.env?.VITE_MOCHI_VERSION || "5.0.0").split(".").slice(0, 2).join(".")} ♡`}
             </span>
           </div>
         </div>
