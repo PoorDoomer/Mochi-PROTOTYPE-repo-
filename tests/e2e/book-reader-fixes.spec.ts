@@ -18,9 +18,11 @@ async function seedBook(page: Page, media: Record<string, unknown>) {
 test("TXT reader is a bounded scroll container, resets on page turn and restores intra-page scroll", async ({
   page,
 }) => {
-  const text = "A quiet paragraph with enough words to fill the page and keep scrolling.\n\n".repeat(
-    180,
-  );
+  const text = Array.from(
+    { length: 180 },
+    (_, index) =>
+      `Paragraph ${index + 1}: a quiet paragraph with enough words to fill the page and keep scrolling.\n\n`,
+  ).join("");
   await seedBook(page, {
     id: "qa:long-scroll-text",
     title: "Long scroll book",
@@ -65,9 +67,9 @@ test("TXT reader is a bounded scroll container, resets on page turn and restores
   await expect.poll(() => reader.textContent()).not.toBe(firstPageText);
   await expect(page.locator(".reader-page-count")).not.toContainText("1 of");
 
-  await reader.evaluate((node) => {
-    node.scrollTop = savedScroll;
-  });
+  await reader.evaluate((node, scroll) => {
+    node.scrollTop = scroll;
+  }, savedScroll);
   await expect.poll(() => reader.evaluate((node) => node.scrollTop)).toBe(savedScroll);
   await page.waitForTimeout(250);
   await page
