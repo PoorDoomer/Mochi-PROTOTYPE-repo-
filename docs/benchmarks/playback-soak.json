@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-22T21:18:56.377Z",
+  "generatedAt": "2026-12-22T22:23:01.845Z",
   "node": "v26.12.1",
   "cpu": "13th Gen Intel(R) Core(TM) i7-1355U",
   "platform": "win32",
@@ -63,10 +63,10 @@
     "eventLogBound": 64
   },
   "performance": {
-    "wallMs": 14.2,
-    "msPerSimulatedHour": 3.55,
-    "heapDeltaBytes": 2874688,
-    "rssBytes": 115064832
+    "wallMs": 11.2,
+    "msPerSimulatedHour": 2.8,
+    "heapDeltaBytes": 2906848,
+    "rssBytes": 104812544
   },
   "limitations": [
     "Simulated clock: 4 hours of media time runs in milliseconds of wall time",

@@ -48,7 +48,7 @@ npm run gate:reader         # virtual soak + reading/playback soaks + benchmark 
 
 Read the receipts: [before/after report](docs/audits/mochi-before-after.md) · [SOTA build journal](docs/audits/reader-sota-journal.md) · [head-to-head benchmark](docs/audits/sota-benchmark.md) · [realistic browser benchmark](docs/audits/reader-benchmark.json) · [reader checklist](docs/audits/ultimate-reader-checklist.md) · [embed `@mochi/reader-core`](packages/reader-core/README.md).
 
-Verified by the current Node suite (**311 tests: 304 passed, 7 environment/native-gated skips**) and a clean production build; browser, reader-gate, native-device and signing evidence is recorded in [VERIFICATION.md](VERIFICATION.md), [testing](docs/testing.md) and the [5.0 release checklist](docs/audits/mochi-5.0-release-checklist.md). Node count is updated from the current `npm test` run; rerun the suite for the exact count on your checkout.
+Verified by the current Node suite (**333 tests: 330 passed, 3 environment/native-gated skips**), a clean production build, reader/player gates and Playwright browser matrices; release evidence and residual platform limits are recorded in [VERIFICATION.md](VERIFICATION.md), [testing](docs/testing.md) and the [5.0 verification report](docs/audits/mochi-5.0-verification.md). Rerun the suite for the exact count on your checkout.
 
 ## Try Mochi
 
