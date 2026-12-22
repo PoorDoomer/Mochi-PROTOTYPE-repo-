@@ -1,4 +1,6 @@
 name: Native build checks
+env:
+  VITE_MOCHI_PUBLIC_ORIGIN: ${{ vars.MOCHI_PUBLIC_ORIGIN }}
 on:
   workflow_dispatch:
   push:
