@@ -1,7 +1,18 @@
 import { existsSync } from "node:fs";
 import { transform } from "esbuild";
-import { cp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
+import { cp, mkdir, readdir, writeFile, readFile, rm } from "node:fs/promises";
+import path from "node:path";
 const root = JSON.parse(await readFile("package.json", "utf8"));
+const rewriteSharedImports = (code) =>
+  code.replace(
+    /((?:from\s+|import\s*\(\s*)["'](?:\.\.?\/)+shared\/[\w.-]+)\.ts(["'])/g,
+    "$1.mjs$2",
+  );
+const rewriteRelativeTsImports = (code) =>
+  code.replace(
+    /((?:from\s+|import\s*\(\s*)["']\.\/[\w.-]+)\.ts(["'])/g,
+    "$1.mjs$2",
+  );
 await rm("desktop/dist", { recursive: true, force: true });
 await mkdir("desktop/dist", { recursive: true });
 await cp("dist/client", "desktop/dist/client", { recursive: true });
@@ -10,24 +21,36 @@ await cp("server", "desktop/server", { recursive: true });
 // backend entirely ESM, including the validation shared with the web client.
 await rm("desktop/shared", { recursive: true, force: true });
 await mkdir("desktop/shared", { recursive: true });
-for (const name of ["media-identity", "portable", "workspace"]) {
-  const file = "shared/" + name;
-  const { code } = await transform(await readFile(file + ".ts", "utf8"), {
-    loader: "ts",
-    format: "esm",
-    target: "es2022",
-  });
-  await writeFile("desktop/" + file + ".mjs", code);
+for (const entry of await readdir("shared", { withFileTypes: true })) {
+  if (!entry.isFile()) continue;
+  const source = path.join("shared", entry.name);
+  if (entry.name.endsWith(".ts")) {
+    const { code } = await transform(await readFile(source, "utf8"), {
+      loader: "ts",
+      format: "esm",
+      target: "es2022",
+    });
+    await writeFile(
+      path.join("desktop/shared", entry.name.replace(/\.ts$/, ".mjs")),
+      rewriteRelativeTsImports(code),
+    );
+  } else {
+    await cp(source, path.join("desktop/shared", entry.name));
+  }
 }
-await cp("shared/open-films.json", "desktop/shared/open-films.json");
-for (const module of ["discussions", "enhanced", "local/backup"]) {
-  const path = "desktop/server/" + module + ".mjs";
-  const code = await readFile(path, "utf8");
-  await writeFile(
-    path,
-    code.replace(/(from "(?:\.\.\/)+shared\/[\w-]+)\.ts"/g, '$1.mjs"'),
-  );
+async function rewriteServerDir(directory) {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const target = path.join(directory, entry.name);
+    if (entry.isDirectory()) {
+      await rewriteServerDir(target);
+    } else if (entry.isFile() && entry.name.endsWith(".mjs")) {
+      const code = await readFile(target, "utf8");
+      const next = rewriteSharedImports(code);
+      if (next !== code) await writeFile(target, next);
+    }
+  }
 }
+await rewriteServerDir("desktop/server");
 await cp("drizzle", "desktop/drizzle", { recursive: true });
 const pkg = JSON.parse(await readFile("desktop/package.json", "utf8"));
 // The app directory intentionally has runtime dependencies only. Tell the
