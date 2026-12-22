@@ -156,13 +156,13 @@ export const providerDefinitions = [
   {
     id: "internetarchive",
     name: "Internet Archive",
-    subtitle: "Public EPUB acquisitions · in Mochi",
+    subtitle: "Unrestricted Internet Archive EPUB · in Mochi",
     initial: "I",
     color: "#87b8a6",
     category: "Books",
     status: "Read in Mochi",
     description:
-      "Search archived collections. Lending and download terms depend on the item.",
+      "Search archived collections for unrestricted EPUBs. Collection and license terms vary; lending items stay on archive.org.",
     searchUrl: "https://archive.org/search?query={query}",
   },
   {

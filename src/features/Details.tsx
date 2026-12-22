@@ -139,8 +139,15 @@ export function Details({
               {t(kindLabels[media.kind])}
             </span>
             <span className="muted">{media.year || "Unknown year"}</span>
-            {media.score && (
-              <span className="rating">
+            {media.score && Number.isFinite(parseFloat(media.score)) && (
+              <span
+                className="rating"
+                title={
+                  media.ratingSource
+                    ? "Rating source: " + media.ratingSource
+                    : undefined
+                }
+              >
                 <Star size={14} />
                 {media.score}
               </span>

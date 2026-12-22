@@ -1,5 +1,5 @@
 import { parseHTML } from "linkedom";
-import { remote, safeUrl } from "./security.mjs";
+import { readLimited, remote, safeUrl } from "./security.mjs";
 import {
   genreRule,
   isoFromLanguage,
@@ -153,10 +153,19 @@ export async function publicCatalog(source, q = "", origin = "", filters = {}) {
         "https://archive.org/services/img/" + encodeURIComponent(m.identifier),
       year: Number(String(m.date || "").slice(0, 4)) || 0,
       popularity: Number(m.downloads) || 0,
-      description: String([].concat(m.description || []).join(" "))
-        .replace(/<[^>]*>/g, "")
+      description: [
+        String([].concat(m.description || []).join(" "))
+          .replace(/<[^>]*>/g, "")
+          .trim(),
+        "Unrestricted Internet Archive EPUB; collection and license terms vary.",
+      ]
+        .filter(Boolean)
+        .join(" ")
         .slice(0, 2000),
-      tags: ["Public EPUB", ...(genre ? [bookRule?.name || genre] : [])],
+      tags: [
+        "Unrestricted Internet Archive EPUB",
+        ...(genre ? [bookRule?.name || genre] : []),
+      ],
       languages: [
         ...new Set(
           []
@@ -377,8 +386,38 @@ export async function publicCatalog(source, q = "", origin = "", filters = {}) {
   throw new Error("Choose an available public catalog.");
 }
 
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const MAX_BOOK_BYTES = 100 * 1024 * 1024;
+const MAX_INTERSTITIAL_BYTES = 512 * 1024;
+const MAX_DOWNLOAD_REDIRECTS = 4;
+const MAX_TOKEN_HOPS = 2;
+const PAGE_NOT_EPUB =
+  "The source returned a page instead of an EPUB. Try another edition.";
+
+function metaRefreshTarget(html, base) {
+  try {
+    const { document } = parseHTML(html);
+    for (const meta of document.querySelectorAll("meta")) {
+      if (
+        (meta.getAttribute("http-equiv") || "").trim().toLowerCase() !==
+        "refresh"
+      )
+        continue;
+      const content = meta.getAttribute("content") || "";
+      const match =
+        /^\s*\d+(?:\.\d+)?\s*;\s*url\s*=\s*(?:"([^"]*)"|'([^']*)'|(\S+))/i.exec(
+          content,
+        );
+      const target = match ? (match[1] ?? match[2] ?? match[3] ?? "") : "";
+      if (target) return new URL(target, base).href;
+    }
+  } catch {}
+  return "";
+}
+
 export async function bookFile(source, id) {
   let url;
+  let expectedPath = "";
   if (source === "standardebooks") {
     if (
       !/^[a-z0-9-]+\/[a-z0-9-]+(?:\/[a-z0-9-]+){0,4}$/.test(id || "") ||
@@ -390,6 +429,7 @@ export async function bookFile(source, id) {
         "https://standardebooks.org/ebooks/" + id,
         15000,
         "text/html",
+        { followSameOrigin: true },
       ),
     );
     const href = [...document.querySelectorAll("a[href]")]
@@ -404,6 +444,7 @@ export async function bookFile(source, id) {
       !url.pathname.startsWith("/ebooks/")
     )
       throw Error("Unrecognized edition host.");
+    expectedPath = url.pathname;
     url.searchParams.set("source", "download");
   } else if (source === "archive") {
     if (!/^[\w.-]{1,180}$/.test(id || "") || [".", ".."].includes(id))
@@ -422,7 +463,7 @@ export async function bookFile(source, id) {
         !/encrypted/i.test(f.format || ""),
     );
     if (!file)
-      throw Error("This item has no public EPUB. Choose another edition.");
+      throw Error("This item has no unrestricted EPUB. Choose another edition.");
     url = safeUrl(
       "https://archive.org/download/" +
         encodeURIComponent(id) +
@@ -431,34 +472,79 @@ export async function bookFile(source, id) {
     );
   } else throw Error("Unsupported book source.");
   let response;
-  for (let i = 0; i < 4; i++) {
+  let redirects = 0;
+  let tokenHops = 0;
+  const isHtmlResponse = (r) =>
+    /^(?:text\/html|application\/xhtml\+xml|application\/xml|text\/xml)/i.test(
+      r.headers.get("content-type") || "",
+    );
+  while (true) {
     response = await fetch(url.href, {
       redirect: "manual",
       signal: AbortSignal.timeout(30000),
     });
-    if (![301, 302, 303, 307, 308].includes(response.status)) break;
-    const location = response.headers.get("location");
-    await response.body?.cancel();
-    if (!location) throw Error("The source returned an invalid redirect.");
-    url = safeUrl(new URL(location, url).href);
-    if (
-      source === "archive"
-        ? !(
-            url.hostname === "archive.org" ||
-            url.hostname.endsWith(".archive.org")
-          )
-        : url.hostname !== "standardebooks.org"
-    )
-      throw Error("The download moved to an unrecognized host.");
+    if (REDIRECT_STATUSES.has(response.status)) {
+      const location = response.headers.get("location");
+      await response.body?.cancel();
+      redirects++;
+      if (redirects > MAX_DOWNLOAD_REDIRECTS)
+        throw Error("The download redirects too many times.");
+      if (!location) throw Error("The source returned an invalid redirect.");
+      url = safeUrl(new URL(location, url).href);
+      if (
+        source === "archive"
+          ? !(
+              url.hostname === "archive.org" ||
+              url.hostname.endsWith(".archive.org")
+            )
+          : url.hostname !== "standardebooks.org"
+      )
+        throw Error("The download moved to an unrecognized host.");
+      continue;
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw Error(
+        "The edition could not be downloaded. Retry or choose another book.",
+      );
+    }
+    const declared = Number(response.headers.get("content-length") || 0);
+    if (declared > MAX_BOOK_BYTES) {
+      await response.body?.cancel();
+      throw Error("Book exceeds 100 MB.");
+    }
+    if (source === "standardebooks" && isHtmlResponse(response)) {
+      let html;
+      try {
+        html = await readLimited(response, MAX_INTERSTITIAL_BYTES);
+      } catch {
+        throw Error(PAGE_NOT_EPUB);
+      }
+      const target = metaRefreshTarget(html, url.href);
+      if (!target) throw Error(PAGE_NOT_EPUB);
+      let next;
+      try {
+        next = safeUrl(target);
+      } catch {
+        throw Error("The edition moved to an unrecognized host.");
+      }
+      if (next.hostname !== "standardebooks.org")
+        throw Error("The edition moved to an unrecognized host.");
+      if (next.pathname !== expectedPath)
+        throw Error("The edition moved to an unexpected address.");
+      if (tokenHops >= MAX_TOKEN_HOPS)
+        throw Error("The source redirects too many times.");
+      tokenHops++;
+      url = next;
+      continue;
+    }
+    break;
   }
-  if (!response?.ok)
-    throw Error(
-      "The edition could not be downloaded. Retry or choose another book.",
-    );
-  if (Number(response.headers.get("content-length")) > 100 * 1024 * 1024) {
+  if (isHtmlResponse(response)) {
     await response.body?.cancel();
-    throw Error("Book exceeds 100 MB.");
+    throw Error(PAGE_NOT_EPUB);
   }
+  if (!response.body) throw Error(PAGE_NOT_EPUB);
   const reader = response.body.getReader(),
     prefix = [];
   let size = 0;
@@ -466,7 +552,7 @@ export async function bookFile(source, id) {
     const chunk = await reader.read();
     if (chunk.done) break;
     size += chunk.value.length;
-    if (size > 100 * 1024 * 1024) {
+    if (size > MAX_BOOK_BYTES) {
       await reader.cancel();
       throw Error("Book exceeds 100 MB.");
     }
@@ -487,9 +573,7 @@ export async function bookFile(source, id) {
     signature[3] !== 4
   ) {
     await reader.cancel();
-    throw Error(
-      "The source returned a page instead of an EPUB. Try another edition.",
-    );
+    throw Error(PAGE_NOT_EPUB);
   }
   return new Response(
     new ReadableStream({
@@ -504,7 +588,7 @@ export async function bookFile(source, id) {
             return;
           }
           size += chunk.value.length;
-          if (size > 100 * 1024 * 1024) {
+          if (size > MAX_BOOK_BYTES) {
             await reader.cancel();
             throw Error("Book exceeds 100 MB.");
           }

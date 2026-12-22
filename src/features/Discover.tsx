@@ -140,7 +140,7 @@ export function Discover() {
         ? [
             { id: "builtin", name: t("Project Gutenberg · read now") },
             { id: "standardebooks", name: t("Standard Ebooks · EPUB") },
-            { id: "archive", name: t("Internet Archive · public EPUBs") },
+            { id: "archive", name: t("Internet Archive · unrestricted EPUB") },
             {
               id: "metadata",
               name: t("Open Library · metadata / lending"),

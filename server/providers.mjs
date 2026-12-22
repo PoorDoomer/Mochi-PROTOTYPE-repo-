@@ -8,6 +8,11 @@ import {
   languageMatches,
   marcForLanguage,
 } from "../shared/search-catalog.ts";
+import {
+  matchBundledBookEdition,
+  normalizeIsbn,
+  pickOpenLibraryTitle,
+} from "../shared/book-editions.ts";
 const searchCache = createSingleFlightCache({
   ttlMs: 2 * 60 * 1000,
   limit: 128,
@@ -163,7 +168,7 @@ export async function search(kind, q, page = 0, filters = {}) {
       q: parts.join(" AND ") || 'subject:"fiction"',
       limit: options.sort === "score" ? "40" : "24",
       fields:
-        "key,title,author_name,first_publish_year,cover_i,isbn,language,subject,ratings_average,ratings_count,edition_count",
+        "key,title,author_name,first_publish_year,cover_i,isbn,language,subject,ratings_average,ratings_count,edition_count,editions",
     });
     const sortMap = {
       score: "editions",
@@ -188,11 +193,26 @@ export async function search(kind, q, page = 0, filters = {}) {
             .filter(Boolean),
         ),
       ].slice(0, 20);
+      const bundled = matchBundledBookEdition({
+        isbn: m.isbn,
+        key: m.key,
+      });
+      const isbn = bundled
+        ? normalizeIsbn(bundled.isbn)
+        : (m.isbn || []).map(normalizeIsbn).find(Boolean) || "";
       return {
-        id: m.isbn?.[0] ? "isbn:" + m.isbn[0] : "openlibrary:" + m.key,
-        title: m.title,
+        id: bundled
+          ? bundled.id
+          : isbn
+            ? "isbn:" + isbn
+            : "openlibrary:" + m.key,
+        ...(isbn ? { identifiers: { isbn } } : {}),
+        title: pickOpenLibraryTitle(m.title, m.editions, bundled),
         kind: "book",
-        creator: m.author_name?.join(", ") || "Unknown author",
+        creator:
+          bundled?.creator ||
+          m.author_name?.join(", ") ||
+          "Unknown author",
         cover: m.cover_i
           ? "https://covers.openlibrary.org/b/id/" + m.cover_i + "-L.jpg"
           : "",

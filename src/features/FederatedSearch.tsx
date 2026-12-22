@@ -1019,7 +1019,7 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
                       : action === "Find editions"
                         ? " · " + t("Metadata")
                         : ""}
-                    {m.score
+                    {m.score && Number.isFinite(parseFloat(m.score))
                       ? " · ★ " +
                         m.score +
                         (m.ratingSource && m.ratingSource !== m.source

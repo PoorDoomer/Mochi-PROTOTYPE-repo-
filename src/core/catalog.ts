@@ -72,10 +72,9 @@ export const catalog: Media[] = [
     creator: "Vaswani et al.",
     cover: "/assets/attention.svg",
     year: 2017,
-    score: "Open access",
     description:
       "The foundational Transformer paper proposes a network architecture based solely on attention mechanisms, dispensing with recurrence and convolutions entirely.",
-    tags: ["Machine learning", "Transformers"],
+    tags: ["Open access", "Machine learning", "Transformers"],
     source: "arXiv",
     total: 11,
     unit: "pages",

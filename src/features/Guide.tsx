@@ -37,7 +37,7 @@ const topics = [
   ],
   [
     "Books, ready to read",
-    "Discover → Books browses Gutenberg without a query. Choose Standard Ebooks for edited EPUBs or Internet Archive for public EPUB acquisitions. Open Library offers metadata and lending availability. Research shelves include arXiv PDFs, Europe PMC full text and OpenAlex PDF locations. Each edition shows its source and an unavailable acquisition has a retry path.",
+    "Discover → Books browses Gutenberg without a query. Choose Standard Ebooks for edited EPUBs or Internet Archive for unrestricted EPUBs. Open Library offers metadata and lending availability. Research shelves include arXiv PDFs, Europe PMC full text and OpenAlex PDF locations. Each edition shows its source and an unavailable acquisition has a retry path.",
   ],
   [
     "Make your own book addon",
@@ -271,7 +271,7 @@ export function Developers() {
         </p>
         <p>
           Gutenberg, Standard Ebooks public acquisitions, Internet Archive
-          public EPUBs, arXiv, Europe PMC and OpenAlex are integrated catalogs.
+          unrestricted EPUBs, arXiv, Europe PMC and OpenAlex are integrated catalogs.
           Anna’s Archive / Z-Library remain external search; Kindle supports
           official reading and DRM-free file imports. There is no universal
           provider API that makes these services interchangeable.
@@ -383,7 +383,7 @@ export function Developers() {
         </p>
         <p>
           Gutenberg, Standard Ebooks public acquisitions, Internet Archive
-          public EPUBs, arXiv, Europe PMC and OpenAlex are integrated catalogs.
+          unrestricted EPUBs, arXiv, Europe PMC and OpenAlex are integrated catalogs.
           Anna’s Archive / Z-Library remain external search; Kindle supports
           official reading and DRM-free file imports. There is no universal
           provider API that makes these services interchangeable.
