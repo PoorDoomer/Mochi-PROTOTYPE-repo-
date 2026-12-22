@@ -3668,6 +3668,19 @@ Object.assign(ru, {
   "Import public profile": "Импортировать публичный профиль",
 });
 
+Object.assign(fr, {
+  "Internet Archive · unrestricted EPUB": "Internet Archive · EPUB sans restriction",
+});
+Object.assign(es, {
+  "Internet Archive · unrestricted EPUB": "Internet Archive · EPUB sin restricciones",
+});
+Object.assign(ar, {
+  "Internet Archive · unrestricted EPUB": "Internet Archive · EPUB غير مقيّد",
+});
+Object.assign(ru, {
+  "Internet Archive · unrestricted EPUB": "Internet Archive · EPUB без ограничений",
+});
+
 const dictionaries: Record<InterfaceLanguageCode, Dictionary> = {
   en: {},
   fr,
