@@ -131,9 +131,11 @@ async function fixture(page: Page, protocol = "direct", series = false) {
       ? "application/vnd.apple.mpegurl"
       : name.endsWith(".mpd")
         ? "application/dash+xml"
-        : name.endsWith(".ts")
-          ? "video/mp2t"
-          : "video/mp4";
+        : name.endsWith(".vtt")
+          ? "text/vtt"
+          : name.endsWith(".ts")
+            ? "video/mp2t"
+            : "video/mp4";
     const range = /^bytes=(\d+)-(\d*)$/.exec(
       route.request().headers()["range"] || "",
     );

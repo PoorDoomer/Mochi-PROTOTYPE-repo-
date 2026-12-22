@@ -289,7 +289,7 @@
     box-shadow 0.18s var(--ease-ui, ease);
 }
 .selectable-card.library-card:hover {
-  transform: translateY(-2px);
+  box-shadow: 0 10px 24px #71627814;
 }
 .selectable-card.library-card.is-selected {
   outline: 2px solid var(--accent, #d89dbb);

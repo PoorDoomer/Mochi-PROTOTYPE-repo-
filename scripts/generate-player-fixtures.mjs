@@ -4,6 +4,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 const root = path.resolve("tests/fixtures/player-generated");
 await mkdir(root, { recursive: true });
+await writeFile(
+  path.join(root, "en.vtt"),
+  "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nHello\n",
+);
+await writeFile(
+  path.join(root, "fr.vtt"),
+  "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nBonjour\n",
+);
 async function run(args, cwd = process.cwd()) {
   await new Promise((resolve, reject) => {
     const child = spawn(
