@@ -22,6 +22,7 @@ test("interface language translates the shell, sets RTL, persists and prioritize
   await expect(page.locator(".intro-banner h2").first()).toContainText(
     "خذ راحتك",
   );
+  const viewportWidth = await page.evaluate(() => innerWidth);
   // The navbar world icon opens a styled language menu inside the viewport.
   await page.getByRole("button", { name: "تغيير اللغة" }).click();
   const languageMenu = page.locator(".language-menu");
@@ -29,7 +30,9 @@ test("interface language translates the shell, sets RTL, persists and prioritize
   const languageBox = await languageMenu.boundingBox();
   expect(languageBox).not.toBeNull();
   expect(languageBox!.x).toBeGreaterThanOrEqual(0);
-  expect(languageBox!.x + languageBox!.width).toBeLessThanOrEqual(1400);
+  expect(languageBox!.x + languageBox!.width).toBeLessThanOrEqual(
+    viewportWidth + 0.5,
+  );
   await page.keyboard.press("Escape");
   // The profile popover is also no longer clipped off the left edge in RTL.
   await page.getByRole("button", { name: "فتح قائمة الملف الشخصي" }).click();
@@ -39,7 +42,9 @@ test("interface language translates the shell, sets RTL, persists and prioritize
   const profileBox = await profileMenu.boundingBox();
   expect(profileBox).not.toBeNull();
   expect(profileBox!.x).toBeGreaterThanOrEqual(0);
-  expect(profileBox!.x + profileBox!.width).toBeLessThanOrEqual(1400);
+  expect(profileBox!.x + profileBox!.width).toBeLessThanOrEqual(
+    viewportWidth + 0.5,
+  );
   await page.keyboard.press("Escape");
 
   await page.reload();
@@ -49,12 +54,24 @@ test("interface language translates the shell, sets RTL, persists and prioritize
   await page.getByRole("button", { name: "فتح التنقل" }).click();
   const sidebar = page.locator(".sidebar.mobile-open");
   await expect(sidebar).toBeVisible();
+  // RTL drawer slides in from the right edge of the actual viewport.
   await expect
-    .poll(async () => Math.round((await sidebar.boundingBox())?.x || 0))
-    .toBe(1130);
+    .poll(async () => {
+      const box = await sidebar.boundingBox();
+      return box ? Math.round(box.x + box.width) : null;
+    })
+    .toBe(viewportWidth);
   const sidebarBox = await sidebar.boundingBox();
   expect(sidebarBox).not.toBeNull();
-  expect(sidebarBox!.x + sidebarBox!.width).toBeLessThanOrEqual(1440.5);
+  expect(sidebarBox!.x).toBeGreaterThan(0);
+  expect(sidebarBox!.x + sidebarBox!.width).toBeLessThanOrEqual(
+    viewportWidth + 0.5,
+  );
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth + 2,
+    ),
+  ).toBe(true);
   const logoMascotBox = await sidebar.locator(".station-logo img").boundingBox();
   const closeBox = await sidebar.locator(".mobile-close").boundingBox();
   expect(logoMascotBox).not.toBeNull();
@@ -67,15 +84,15 @@ test("interface language translates the shell, sets RTL, persists and prioritize
   await expect(sidebar.locator(".sidebar-version")).toBeVisible();
   await sidebar.locator(".mobile-close").click();
   await expect(sidebar).toHaveCount(0);
-  // Directional chevrons are mirrored in RTL.
+  // Directional chevrons are mirrored in RTL. Use the spotlight arrows since
+  // the format-rail chevrons are hidden on narrow screens.
   await page.goto("/");
+  const spotlightChevron = page
+    .locator(".spotlight .scene-nav button svg")
+    .first();
+  await expect(spotlightChevron).toBeVisible();
   await expect
-    .poll(() =>
-      page
-        .locator(".format-rail button svg")
-        .first()
-        .evaluate((el) => getComputedStyle(el).transform),
-    )
+    .poll(() => spotlightChevron.evaluate((el) => getComputedStyle(el).transform))
     .toMatch(/matrix\(-1/);
   await page.goto("/manga");
   await expect(

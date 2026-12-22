@@ -1302,27 +1302,26 @@ export function MangaReader({
     openedChapter.current = visitKey;
     app.visit(media);
   }, [source, chapter, loading, pages.length, media?.id]);
-  // Write library progress at navigation, not at every image intersection.
-  useEffect(
-    () => () => {
-      const m = mediaRef.current;
-      if (m && pages.length)
-        app.update(m.id, {
-          progress: Math.round(
-            (Math.min(pages.length, lastVisible.current) / pages.length) *
-              m.total,
-          ),
-          shelf: "In progress",
-          reader: {
-            source,
-            mangaId: id,
-            chapterId: chapter,
-            page: pageRef.current,
-          },
-        });
-    },
-    [chapter, pages.length],
-  );
+  // Persist reading progress when the page or chapter changes (not on every
+  // image intersection), so history and an immediate reload never lose the
+  // last chapter or page even if the reader unmounts afterwards.
+  useEffect(() => {
+    if (loading || !pages.length) return;
+    const m = mediaRef.current;
+    if (!m) return;
+    app.update(m.id, {
+      progress: Math.round(
+        (Math.min(pages.length, lastVisible.current) / pages.length) * m.total,
+      ),
+      shelf: "In progress",
+      reader: {
+        source,
+        mangaId: id,
+        chapterId: chapter,
+        page: pageRef.current,
+      },
+    });
+  }, [page, source, id, chapter, pages.length, loading, media?.id]);
   // Durable comic anchor: best effort fingerprint of the page image on screen,
   // so a re-collected edition can find the page again by content. The scan is
   // deferred to idle time and cancelled when the reader moves on, so it never

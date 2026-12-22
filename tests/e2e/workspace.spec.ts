@@ -350,22 +350,27 @@ test("spoiler protection, scoped discussions and subscriptions", async ({
   expect(response.status()).toBe(201);
   await page.reload();
   await page.getByRole("button", { name, exact: true }).click();
-  const threadDialog = page.getByRole("dialog", { name });
+  const dialog = page.getByRole("dialog", { name });
+  await expect(dialog).toBeVisible();
   await expect(
-    threadDialog.getByText("Chapter 12", { exact: true }),
+    dialog.getByText("Chapter 12", { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText("The secret flower blooms at midnight.", { exact: true }),
+    dialog.getByText("The secret flower blooms at midnight.", {
+      exact: true,
+    }),
   ).toHaveCount(0);
-  await page
+  await dialog
     .getByRole("button", { name: "Reveal spoiler", exact: true })
     .click();
   await expect(
-    page.getByText("The secret flower blooms at midnight.", { exact: true }),
+    dialog.getByText("The secret flower blooms at midnight.", {
+      exact: true,
+    }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Follow discussion" }).click();
+  await dialog.getByRole("button", { name: "Follow discussion" }).click();
   await expect(
-    page.getByRole("button", { name: "Unfollow discussion" }),
+    dialog.getByRole("button", { name: "Unfollow discussion" }),
   ).toBeVisible();
 });
 test("citation import/export and invalid backups fail safely", async ({

@@ -73,9 +73,9 @@
   color: var(--accent-dark);
 }
 .language-menu {
-  position: absolute;
-  top: calc(100% + 10px);
-  inset-inline-end: 0;
+  position: fixed;
+  top: 70px;
+  left: 12px;
   z-index: 45;
   width: min(272px, calc(100vw - 24px));
   padding: 10px;
