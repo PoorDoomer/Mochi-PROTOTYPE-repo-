@@ -1,0 +1,205 @@
+/* Kawaii launch animation for the Android shell. */
+.kawaii-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  cursor: pointer;
+  background:
+    radial-gradient(circle at 18% 16%, #ffe0eb 0, transparent 38%),
+    radial-gradient(circle at 84% 86%, #ffe8f0 0, transparent 42%),
+    #fff6f9;
+  color: #c52f61;
+  opacity: 1;
+  transition:
+    opacity 420ms var(--ease-ui, ease),
+    visibility 420ms linear;
+}
+.kawaii-intro.leaving {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.kawaii-bloom {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 35% 30%,
+    #ffd5e5 0%,
+    #ffeaf1 52%,
+    rgba(255, 234, 241, 0) 72%
+  );
+  filter: blur(2px);
+  pointer-events: none;
+}
+.kawaii-bloom-one {
+  width: 54vmin;
+  height: 54vmin;
+  left: -18vmin;
+  top: -16vmin;
+  animation: kawaii-breathe 2.4s ease-in-out infinite alternate;
+}
+.kawaii-bloom-two {
+  width: 60vmin;
+  height: 60vmin;
+  right: -20vmin;
+  bottom: -22vmin;
+  opacity: 0.9;
+  animation: kawaii-breathe 2.8s 180ms ease-in-out infinite alternate-reverse;
+}
+.kawaii-sparkles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.kawaii-sparkles span {
+  position: absolute;
+  color: #e88cb0;
+  opacity: 0;
+  font-size: clamp(16px, 4vw, 28px);
+  animation: kawaii-twinkle 1.7s ease-in-out infinite;
+}
+.kawaii-sparkles span:nth-child(1) {
+  left: 16%;
+  top: 23%;
+  animation-delay: 60ms;
+}
+.kawaii-sparkles span:nth-child(2) {
+  right: 18%;
+  top: 28%;
+  animation-delay: 320ms;
+}
+.kawaii-sparkles span:nth-child(3) {
+  left: 21%;
+  bottom: 22%;
+  animation-delay: 520ms;
+}
+.kawaii-sparkles span:nth-child(4) {
+  right: 17%;
+  bottom: 25%;
+  animation-delay: 180ms;
+}
+.kawaii-sparkles span:nth-child(5) {
+  left: 48%;
+  top: 14%;
+  animation-delay: 420ms;
+}
+.kawaii-sparkles span:nth-child(6) {
+  right: 44%;
+  bottom: 14%;
+  animation-delay: 250ms;
+}
+.kawaii-lockup {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 0 22px;
+}
+.kawaii-brandrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(4px, 1.5vw, 12px);
+  animation: kawaii-pop 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.kawaii-cat {
+  width: clamp(98px, 26vw, 168px);
+  height: auto;
+  user-select: none;
+  filter: drop-shadow(0 10px 18px rgba(197, 47, 97, 0.15));
+  animation: kawaii-bob 1500ms 700ms ease-in-out infinite alternate;
+}
+.kawaii-word {
+  font-family: Fredoka, Mochi, sans-serif;
+  font-size: clamp(58px, 15vw, 106px);
+  font-weight: 700;
+  line-height: 0.92;
+  letter-spacing: -0.055em;
+  color: #c52f61;
+  text-shadow: 0 8px 20px rgba(197, 47, 97, 0.12);
+}
+.kawaii-tagline {
+  margin: 10px 0 0;
+  font-family: Fredoka, Mochi, sans-serif;
+  font-size: clamp(13px, 3.1vw, 18px);
+  font-weight: 500;
+  letter-spacing: 0.015em;
+  color: #9b5f76;
+  animation: kawaii-rise 900ms 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes kawaii-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.8) translateY(14px);
+    filter: blur(7px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0);
+  }
+}
+@keyframes kawaii-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes kawaii-bob {
+  from {
+    transform: translateY(1px) rotate(-1.2deg);
+  }
+  to {
+    transform: translateY(-7px) rotate(1.2deg);
+  }
+}
+@keyframes kawaii-twinkle {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.55) rotate(-10deg);
+  }
+  45% {
+    opacity: 0.85;
+    transform: scale(1) rotate(8deg);
+  }
+}
+@keyframes kawaii-breathe {
+  from {
+    transform: scale(0.96);
+    opacity: 0.7;
+  }
+  to {
+    transform: scale(1.05);
+    opacity: 1;
+  }
+}
+@media (max-width: 360px) {
+  .kawaii-cat {
+    width: 88px;
+  }
+  .kawaii-word {
+    font-size: 56px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kawaii-brandrow,
+  .kawaii-cat,
+  .kawaii-tagline,
+  .kawaii-sparkles span,
+  .kawaii-bloom {
+    animation: none !important;
+  }
+  .kawaii-sparkles span {
+    opacity: 0.55;
+  }
+}

@@ -38,6 +38,7 @@ const Details = lazy(() =>
 );
 import { Loading } from "./components/Loading";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { KawaiiIntro } from "./components/KawaiiIntro";
 const Guide = lazy(() =>
   import("./features/Guide").then((m) => ({ default: m.Guide })),
 );
@@ -85,6 +86,7 @@ import "./library.css";
 import "./community.css";
 import "./discovery.css";
 import "./i18n.css";
+import "./intro.css";
 const ProviderHub = lazy(() =>
   import("./features/ProviderHub").then((m) => ({ default: m.ProviderHub })),
 );
@@ -322,6 +324,7 @@ createRoot(document.getElementById("root")!).render(
     <Store>
       <SyncService />
       <App />
+      <KawaiiIntro />
     </Store>
   </ErrorBoundary>,
 );
