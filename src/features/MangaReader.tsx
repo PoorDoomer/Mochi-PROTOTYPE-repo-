@@ -843,24 +843,126 @@ export function MangaReader({
     m.addEventListener("change", f);
     return () => m.removeEventListener("change", f);
   }, []);
-  useEffect(() => {
-    const changed = () => {
-      if (!document.fullscreenElement) {
-        setChrome(true);
-        setCleanMode(false);
-      }
-    };
-    document.addEventListener("fullscreenchange", changed);
-    return () => document.removeEventListener("fullscreenchange", changed);
-  }, []);
   const abortDownload = useRef<AbortController | null>(null),
     pageRef = useRef(page),
     mediaRef = useRef(media),
     resume = useRef(false),
     jumpTarget = useRef<number | null>(null),
-    reader = useRef<HTMLElement>(null);
+    reader = useRef<HTMLElement>(null),
+    fullscreenAnchor = useRef<{ index: number; top: number } | null>(null),
+    fullscreenRestoreToken = useRef(0),
+    lastScrollAnchor = useRef<{ index: number; top: number } | null>(null);
   if (pages.length) pageRef.current = page;
   mediaRef.current = media;
+  // Fullscreen moves scrolling from the document to the reader element. Keep
+  // one scroll-root abstraction so virtualisation, resume, auto-scroll and
+  // chapter-edge gestures all follow whichever surface actually scrolls.
+  function scrollRoot() {
+    return document.fullscreenElement === reader.current && reader.current
+      ? reader.current
+      : null;
+  }
+  function scrollTopNow() {
+    return scrollRoot()?.scrollTop ?? window.scrollY;
+  }
+  function viewportHeightNow() {
+    return scrollRoot()?.clientHeight ?? innerHeight;
+  }
+  function scrollToNow(top: number) {
+    const root = scrollRoot();
+    const next = Math.max(0, top);
+    if (root) root.scrollTop = next;
+    else window.scrollTo({ top: next, behavior: "auto" });
+  }
+  function scrollByNow(delta: number) {
+    const root = scrollRoot();
+    if (root) root.scrollTop = Math.max(0, root.scrollTop + delta);
+    else window.scrollBy(0, delta);
+  }
+  function atScrollEndNow() {
+    const root = scrollRoot();
+    if (root)
+      return root.scrollTop + root.clientHeight >= root.scrollHeight - 24;
+    return (
+      window.scrollY + innerHeight >=
+      document.documentElement.scrollHeight - 24
+    );
+  }
+  function captureReadingAnchor() {
+    const strip = stripRef.current;
+    if (!strip || !urls.length) return null;
+    const index = Math.max(
+      0,
+      Math.min(urls.length - 1, pageRef.current),
+    );
+    return {
+      index,
+      top:
+        strip.getBoundingClientRect().top +
+        heightIndexRef.current.offsetOf(index),
+    };
+  }
+  function restoreReadingAnchor(anchor: { index: number; top: number }) {
+    const strip = stripRef.current;
+    if (!strip) return false;
+    const currentTop =
+      strip.getBoundingClientRect().top +
+      heightIndexRef.current.offsetOf(anchor.index);
+    const delta = currentTop - anchor.top;
+    if (Math.abs(delta) > 0.5) scrollToNow(scrollTopNow() + delta);
+    lastScrollY.current = scrollTopNow();
+    if (pageRef.current !== anchor.index) {
+      pageRef.current = anchor.index;
+      setPage(anchor.index);
+    }
+    lastScrollAnchor.current = {
+      index: anchor.index,
+      top:
+        strip.getBoundingClientRect().top +
+        heightIndexRef.current.offsetOf(anchor.index),
+    };
+    return true;
+  }
+  function scheduleReadingRestore(anchor: { index: number; top: number }) {
+    fullscreenAnchor.current = anchor;
+    lastScrollAnchor.current = anchor;
+    const token = ++fullscreenRestoreToken.current;
+    const apply = () => {
+      if (fullscreenRestoreToken.current !== token) return;
+      restoreReadingAnchor(anchor);
+    };
+    apply();
+    requestAnimationFrame(() => {
+      if (fullscreenRestoreToken.current !== token) return;
+      apply();
+      requestAnimationFrame(() => {
+        if (fullscreenRestoreToken.current !== token) return;
+        apply();
+        fullscreenAnchor.current = null;
+      });
+    });
+  }
+  useEffect(() => {
+    const changed = () => {
+      const fullscreen = document.fullscreenElement === reader.current;
+      if (!fullscreen) {
+        setChrome(true);
+        setCleanMode(false);
+      }
+      if (prefs.mode === "paged") {
+        fullscreenAnchor.current = null;
+        fullscreenRestoreToken.current++;
+        return;
+      }
+      const anchor =
+        fullscreenAnchor.current ||
+        lastScrollAnchor.current ||
+        captureReadingAnchor();
+      if (anchor) scheduleReadingRestore(anchor);
+    };
+    document.addEventListener("fullscreenchange", changed);
+    return () => document.removeEventListener("fullscreenchange", changed);
+  }, [prefs.mode, urls.length]);
   function captureScrollAnchor() {
     if (!resume.current || jumpTarget.current !== null) return;
     const index = pageRef.current;
@@ -873,8 +975,8 @@ export function MangaReader({
     );
     if (!target) return;
     const rect = target.getBoundingClientRect();
-    if (rect.bottom < 0 || rect.top > innerHeight) return;
-    scrollAnchor.current = { index, top: rect.top, scrollY: window.scrollY };
+    if (rect.bottom < 0 || rect.top > viewportHeightNow()) return;
+    scrollAnchor.current = { index, top: rect.top, scrollY: scrollTopNow() };
   }
   function restoreScrollAnchor() {
     const snapshot = scrollAnchor.current;
@@ -889,8 +991,8 @@ export function MangaReader({
     );
     if (!target) return;
     const delta = target.getBoundingClientRect().top - snapshot.top;
-    if (Math.abs(delta) > 0.5 && Math.abs(delta) < innerHeight * 2)
-      window.scrollBy(0, delta);
+    if (Math.abs(delta) > 0.5 && Math.abs(delta) < viewportHeightNow() * 2)
+      scrollByNow(delta);
   }
   useEffect(() => {
     try {
@@ -1271,13 +1373,16 @@ export function MangaReader({
     const strip = stripRef.current;
     if (!strip) return;
     const index = heightIndexRef.current;
-    const stripTop = strip.getBoundingClientRect().top + window.scrollY;
-    const y = Math.max(0, stripTop + index.offsetOf(target) - 68);
-    window.scrollTo({ top: y, behavior: "auto" });
+    const y = Math.max(
+      0,
+      strip.getBoundingClientRect().top + scrollTopNow() + index.offsetOf(target) - 68,
+    );
+    scrollToNow(y);
   }, []);
   // One passive scroll listener owns the reading anchor. Page lookup is an
   // O(log N) binary-lifting query over the height index: no observer teardown,
-  // no elementFromPoint hit tests, no O(N) spacer DOM.
+  // no elementFromPoint hit tests, no O(N) spacer DOM. The reader element is
+  // listened to as well because fullscreen makes it the scroll container.
   useEffect(() => {
     if (prefs.mode === "paged" || loading || !urls.length) return;
     let frame = 0;
@@ -1285,7 +1390,8 @@ export function MangaReader({
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        const y = window.scrollY;
+        if (fullscreenAnchor.current) return;
+        const y = scrollTopNow();
         if (Math.abs(y - lastScrollY.current) > 2) {
           const now = performance.now();
           if (scrollProbe.current.time)
@@ -1299,11 +1405,14 @@ export function MangaReader({
           lastScrollY.current = y;
           scrollAnchor.current = null;
         }
-        if (!resume.current || jumpTarget.current !== null) return;
+        if (!resume.current || jumpTarget.current !== null) {
+          lastScrollAnchor.current = captureReadingAnchor();
+          return;
+        }
         const strip = stripRef.current;
         if (!strip) return;
-        const stripTop = strip.getBoundingClientRect().top + window.scrollY;
-        const probe = Math.max(0, y + innerHeight * 0.2 - stripTop);
+        const stripTop = strip.getBoundingClientRect().top + y;
+        const probe = Math.max(0, y + viewportHeightNow() * 0.2 - stripTop);
         const next = Math.max(
           0,
           Math.min(urls.length - 1, heightIndexRef.current.indexAt(probe)),
@@ -1312,11 +1421,15 @@ export function MangaReader({
           pageRef.current = next;
           setPage(next);
         }
+        lastScrollAnchor.current = captureReadingAnchor();
       });
     };
+    const element = reader.current;
     window.addEventListener("scroll", onScroll, { passive: true });
+    element?.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       window.removeEventListener("scroll", onScroll);
+      element?.removeEventListener("scroll", onScroll);
       if (frame) cancelAnimationFrame(frame);
     };
   }, [prefs.mode, loading, urls.length]);
@@ -1458,19 +1571,26 @@ export function MangaReader({
     ],
   );
   function toggleFullscreen() {
+    const releaseFullscreen = () => {
+      fullscreenAnchor.current = null;
+      fullscreenRestoreToken.current++;
+    };
+    const anchor = prefs.mode === "paged" ? null : captureReadingAnchor();
+    if (anchor) fullscreenAnchor.current = anchor;
     setSettings(false);
     setChrome(false);
     setCleanMode(true);
     reader.current?.focus();
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else if (reader.current?.requestFullscreen)
-      void reader.current
-        ?.requestFullscreen()
-        .catch(() =>
-          app.toast(
-            "Immersive mode is on. Tap the center or press Escape to show controls.",
-          ),
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(releaseFullscreen);
+    } else if (reader.current?.requestFullscreen) {
+      void reader.current.requestFullscreen().catch(() => {
+        releaseFullscreen();
+        app.toast(
+          "Immersive mode is on. Tap the center or press Escape to show controls.",
         );
+      });
+    }
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -1808,7 +1928,7 @@ export function MangaReader({
       const dt = Math.min(64, now - last);
       last = now;
       if (now >= autoPauseUntil.current && !document.hidden)
-        window.scrollBy(0, (prefs.autoScroll * dt) / 1000);
+        scrollByNow((prefs.autoScroll * dt) / 1000);
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
@@ -1910,8 +2030,7 @@ export function MangaReader({
           !canContinue ||
           !nextChapter ||
           prefs.chapterEdge === "button" ||
-          window.scrollY + innerHeight <
-            document.documentElement.scrollHeight - 24
+          !atScrollEndNow()
         )
           return;
         if (prefs.chapterEdge === "auto") {
@@ -2592,8 +2711,7 @@ export function MangaReader({
                 end &&
                 canContinue &&
                 nextChapter &&
-                window.scrollY + innerHeight >=
-                  document.documentElement.scrollHeight - 24
+                atScrollEndNow()
               ) {
                 const pull = touch.current.y - point.clientY;
                 if (pull > 0) armEdgePull(pull);

@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 
 test.use({ serviceWorkers: "block" });
 
-async function mangaFixture(page: Page) {
+async function mangaFixture(page: Page, pageCount = 2) {
   await page.route("**/api/manga?**", (route) => {
     const params = new URL(route.request().url()).searchParams;
     const action = params.get("action");
@@ -37,7 +37,7 @@ async function mangaFixture(page: Page) {
       });
     return route.fulfill({
       json: {
-        pages: [0, 1].map((index) => ({
+        pages: Array.from({ length: pageCount }, (_, index) => ({
           index,
           url:
             "https://uploads.mangadex.org/data-saver/ux/" +
@@ -165,6 +165,96 @@ test("manga chapter end comments never teleport and pull-to-continue is delibera
   });
   await expect(page).toHaveURL(/\/two$/);
   await expect(page.locator(".reader-title")).toContainText("Chapter 2");
+});
+
+test("webtoon fullscreen keeps the reading position and loads pages while scrolling", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "mochi.manga.reader",
+      JSON.stringify({
+        mode: "webtoon",
+        autoLayout: false,
+        direction: "ltr",
+        fit: "width",
+        width: 900,
+        chapterEdge: "pull",
+      }),
+    );
+  });
+  await mangaFixture(page, 8);
+  await page.goto("/read/manga/mangadex/garden/one");
+  await expect(page.getByAltText("Manga page 1", { exact: true })).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.evaluate(() => window.scrollTo(0, 2600));
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThan(1500);
+  const beforeTitle = await page.locator(".reader-title span").textContent();
+
+  await page
+    .getByRole("button", { name: "Fullscreen reader", exact: true })
+    .click();
+  await expect
+    .poll(() => page.evaluate(() => !!document.fullscreenElement))
+    .toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (document.querySelector(".manga-reader") as HTMLElement).scrollTop,
+      ),
+    )
+    .toBeGreaterThan(1500);
+  await expect
+    .poll(() => page.locator(".reader-title span").textContent())
+    .toBe(beforeTitle);
+
+  const expectVisiblePagesLoaded = async () => {
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const issues: number[] = [];
+          document
+            .querySelectorAll(".manga-virtual-strip > .manga-page")
+            .forEach((node) => {
+              const figure = node as HTMLElement;
+              const rect = figure.getBoundingClientRect();
+              if (rect.bottom <= 0 || rect.top >= innerHeight) return;
+              const img = figure.querySelector("img");
+              if (
+                !img ||
+                !figure.classList.contains("is-ready") ||
+                getComputedStyle(img).opacity === "0"
+              )
+                issues.push(Number(figure.dataset.page));
+            });
+          return issues;
+        }),
+      )
+      .toEqual([]);
+  };
+  await expectVisiblePagesLoaded();
+
+  const pageBeforeScroll = await page.locator(".reader-title span").textContent();
+  await page.evaluate(() => {
+    const main = document.querySelector(".manga-reader") as HTMLElement;
+    main.scrollTop += 3200;
+  });
+  await expect
+    .poll(() => page.locator(".reader-title span").textContent())
+    .not.toBe(pageBeforeScroll);
+  await expectVisiblePagesLoaded();
+
+  await page.keyboard.press("f");
+  await expect
+    .poll(() => page.evaluate(() => !!document.fullscreenElement))
+    .toBe(false);
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThan(1500);
+  await expectVisiblePagesLoaded();
 });
 
 test("book reader opens comments in a drawer without leaving the book", async ({
