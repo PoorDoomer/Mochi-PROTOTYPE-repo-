@@ -22,7 +22,7 @@ export function safeUrl(value) {
     host.endsWith(".localhost") ||
     host.endsWith(".local") ||
     host.endsWith(".internal") ||
-    /^\d/.test(host) ||
+    /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) ||
     host.includes(":") ||
     host === "metadata.google.internal"
   )

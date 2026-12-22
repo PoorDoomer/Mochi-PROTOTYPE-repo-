@@ -18,6 +18,10 @@ test("source URLs reject private addresses, insecure protocols, credentials, and
     safeUrl("stremio://v3-cinemeta.strem.io/manifest.json").protocol,
     "https:",
   );
+  assert.equal(
+    safeUrl("https://3asq.online/manga/test").hostname,
+    "3asq.online",
+  );
 });
 test("untrusted chunked bodies are bounded and addon path parameters cannot traverse", async () => {
   const { readLimited, body } = await import("../server/security.mjs");

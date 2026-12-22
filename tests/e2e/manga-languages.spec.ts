@@ -71,6 +71,12 @@ test("manga reading language filters sources and asks MangaDex for that language
     page.getByRole("button", { name: "Mangalek", exact: true }),
   ).toBeVisible();
   await expect(
+    page.getByRole("button", { name: "3Asq", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Manga Time", exact: true }),
+  ).toBeVisible();
+  await expect(
     page.getByRole("button", { name: "MangaKatana", exact: true }),
   ).toHaveCount(0);
   await expect(
