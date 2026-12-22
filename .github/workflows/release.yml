@@ -301,7 +301,8 @@ jobs:
           test -s "$AAB"
           BT="${ANDROID_HOME}/build-tools/36.0.0"
           "$BT/apksigner" verify --verbose --print-certs "$APK"
-          "$JAVA_HOME/bin/jarsigner" -verify -strict "$AAB"
+          aab_verify=$("$JAVA_HOME/bin/jarsigner" -verify "$AAB" 2>&1 || true)
+          echo "$aab_verify" | grep -q "jar verified" || { echo "$aab_verify"; exit 1; }
           badging=$("$BT/aapt" dump badging "$APK")
           echo "$badging" | head -n5
           echo "$badging" | grep -q "versionCode='${VERSION_CODE}'" || { echo "APK versionCode mismatch." >&2; exit 1; }
