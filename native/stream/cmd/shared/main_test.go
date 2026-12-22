@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+//go:build cgo
+
 package main
 
 import (
