@@ -8,12 +8,14 @@ import (
 	"crypto/subtle"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"path"
 	"regexp"
 	"strconv"
@@ -52,19 +54,25 @@ type Ready struct {
 // Session owns one swarm. The host closes it on source change or app exit.
 // No settings/proxy/control routes are exposed to web content.
 type Session struct {
-	Ready      Ready
-	client     *torrent.Client
-	torrent    *torrent.Torrent
-	cache      *memStorage
-	server     *http.Server
-	streams    chan struct{}
-	once       sync.Once
-	refetchMu  sync.Mutex
-	refetching map[int]chan struct{}
-	lifecycle  sync.RWMutex
-	closed     atomic.Bool
-	lifeCtx    context.Context
-	cancel     context.CancelFunc
+	Ready         Ready
+	client        *torrent.Client
+	torrent       *torrent.Torrent
+	cache         *memStorage
+	server        *http.Server
+	streams       chan struct{}
+	once          sync.Once
+	refetchMu     sync.Mutex
+	refetching    map[int]chan struct{}
+	lifecycle     sync.RWMutex
+	closed        atomic.Bool
+	lifeCtx       context.Context
+	cancel        context.CancelFunc
+	statsMu       sync.Mutex
+	lastStatsAt   time.Time
+	lastReadData  int64
+	lastWriteData int64
+	downBps       int64
+	upBps         int64
 }
 
 // privatePeers blocks peer-discovery attempts toward local/metadata addresses.
@@ -187,7 +195,7 @@ func Open(ctx context.Context, hash string, options Options) (_ *Session, err er
 	cfg.HalfOpenConnsPerTorrent = 25
 	cfg.TorrentPeersHighWater = 500
 	cfg.MaxUnverifiedBytes = 8 << 20
-	cfg.DownloadRateLimiter = rate.NewLimiter(20<<20, 1<<20)
+	cfg.DownloadRateLimiter = rate.NewLimiter(50<<20, 4<<20)
 	cfg.UploadRateLimiter = rate.NewLimiter(1<<20, 1<<20)
 	cfg.Slogger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	if options.TestPeer != "" {
@@ -208,7 +216,15 @@ func Open(ctx context.Context, hash string, options Options) (_ *Session, err er
 	}
 	magnet := "magnet:?xt=urn:btih:" + strings.ToLower(hash)
 	if options.TestPeer == "" { // pinned discovery, never addon-supplied tracker URLs
-		magnet += "&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce&tr=udp%3A%2F%2Fopen.demonii.com%3A1337%2Fannounce"
+		for _, tracker := range []string{
+			"udp://tracker.opentrackr.org:1337/announce",
+			"udp://open.demonii.com:1337/announce",
+			"udp://tracker.torrent.eu.org:451/announce",
+			"udp://open.stealth.si:80/announce",
+			"udp://explodie.org:6969/announce",
+		} {
+			magnet += "&tr=" + url.QueryEscape(tracker)
+		}
 	}
 	s.torrent, err = s.client.AddMagnet(magnet)
 	if err != nil {
@@ -281,6 +297,11 @@ func Open(ctx context.Context, hash string, options Options) (_ *Session, err er
 	}
 	s.Ready.Token = hex.EncodeToString(secret)
 	s.Ready.Engine = "mochi-anacrolix"
+	// Warm the first playable file's container head and tail immediately so
+	// the first HTTP range/probe does not wait behind sequential piece order.
+	if len(s.Ready.Files) > 0 {
+		s.prioritizeFile(s.Ready.Files[0].Index)
+	}
 	listener, e := net.Listen("tcp4", "127.0.0.1:0")
 	if e != nil {
 		return nil, e
@@ -380,13 +401,155 @@ func (r deadlineReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// prioritizeFile marks the first 2 MiB and last 1 MiB of a file's pieces as
+// high priority. This lets the player read container headers and seek indexes
+// without waiting for a sequential download of the start of the film.
+func (s *Session) prioritizeFile(index int) {
+	if s == nil || s.torrent == nil {
+		return
+	}
+	info := s.torrent.Info()
+	files := s.torrent.Files()
+	if info == nil || info.PieceLength <= 0 || index < 0 || index >= len(files) {
+		return
+	}
+	file := files[index]
+	begin, end := file.BeginPieceIndex(), file.EndPieceIndex()
+	if end <= begin {
+		return
+	}
+	headPieces := int((2 << 20) / info.PieceLength)
+	if headPieces < 1 {
+		headPieces = 1
+	}
+	tailPieces := int((1 << 20) / info.PieceLength)
+	if tailPieces < 1 {
+		tailPieces = 1
+	}
+	for i := begin; i < end && i < begin+headPieces; i++ {
+		s.torrent.Piece(i).SetPriority(torrent.PiecePriorityHigh)
+	}
+	for i := end - 1; i >= begin && i > end-1-tailPieces; i-- {
+		s.torrent.Piece(i).SetPriority(torrent.PiecePriorityHigh)
+	}
+}
+
 // URL-free diagnostics for the native host's explicit loopback test mode.
-func (s *Session) Snapshot() map[string]int64 {
+func (s *Session) Snapshot() map[string]any {
+	if s == nil || s.torrent == nil {
+		return map[string]any{
+			"peers": 0, "seeders": 0, "pieces": 0, "residentBytes": 0,
+			"receivedBytes": 0, "pieceCount": 0, "pieceLength": 0,
+			"cacheCapacity": 0, "downBps": 0, "upBps": 0,
+			"headTailReady": false, "bitmap": []int{},
+		}
+	}
 	stats := s.torrent.Stats()
 	s.cache.mu.Lock()
 	resident := s.cache.used
+	capacity := s.cache.capacity
 	s.cache.mu.Unlock()
-	return map[string]int64{"peers": int64(stats.ActivePeers), "seeders": int64(stats.ConnectedSeeders), "pieces": int64(stats.PiecesComplete), "residentBytes": resident, "receivedBytes": stats.BytesReadData.Int64()}
+	pieces := 0
+	pieceLength := int64(0)
+	info := s.torrent.Info()
+	if info != nil {
+		pieces = info.NumPieces()
+		pieceLength = info.PieceLength
+	}
+	now := time.Now()
+	readData := stats.BytesReadUsefulData.Int64()
+	writeData := stats.BytesWrittenData.Int64()
+	s.statsMu.Lock()
+	var downBps, upBps int64
+	if !s.lastStatsAt.IsZero() {
+		elapsed := now.Sub(s.lastStatsAt).Seconds()
+		if elapsed > 0.05 {
+			downBps = int64(float64(readData-s.lastReadData) / elapsed)
+			upBps = int64(float64(writeData-s.lastWriteData) / elapsed)
+			if downBps < 0 {
+				downBps = 0
+			}
+			if upBps < 0 {
+				upBps = 0
+			}
+			s.downBps = downBps
+			s.upBps = upBps
+		}
+	}
+	s.lastStatsAt = now
+	s.lastReadData = readData
+	s.lastWriteData = writeData
+	downBps, upBps = s.downBps, s.upBps
+	s.statsMu.Unlock()
+	bitmap := make([]int, 0, 200)
+	if pieces > 0 {
+		const bins = 200
+		for b := 0; b < bins; b++ {
+			start := b * pieces / bins
+			end := (b + 1) * pieces / bins
+			if end <= start {
+				end = start + 1
+			}
+			complete, total := 0, 0
+			for i := start; i < end && i < pieces; i++ {
+				if s.torrent.PieceState(i).Complete {
+					complete++
+				}
+				total++
+			}
+			if total > 0 {
+				bitmap = append(bitmap, complete*100/total)
+			}
+		}
+	}
+	headTailReady := s.headTailReady(info, pieceLength)
+	return map[string]any{
+		"peers":         int64(stats.ActivePeers),
+		"seeders":       int64(stats.ConnectedSeeders),
+		"pieces":        int64(stats.PiecesComplete),
+		"residentBytes": resident,
+		"cacheCapacity": capacity,
+		"receivedBytes": stats.BytesReadData.Int64(),
+		"downBps":       downBps,
+		"upBps":         upBps,
+		"pieceCount":    pieces,
+		"pieceLength":   pieceLength,
+		"headTailReady": headTailReady,
+		"bitmap":        bitmap,
+	}
+}
+
+func (s *Session) headTailReady(info *metainfo.Info, pieceLength int64) bool {
+	if info == nil || pieceLength <= 0 {
+		return false
+	}
+	files := s.torrent.Files()
+	if len(files) == 0 {
+		return false
+	}
+	begin, end := files[0].BeginPieceIndex(), files[0].EndPieceIndex()
+	if end <= begin {
+		return false
+	}
+	head := int((2<<20 + pieceLength - 1) / pieceLength)
+	tail := int((1<<20 + pieceLength - 1) / pieceLength)
+	if head < 1 {
+		head = 1
+	}
+	if tail < 1 {
+		tail = 1
+	}
+	for i := begin; i < end && i < begin+head; i++ {
+		if !s.torrent.PieceState(i).Complete {
+			return false
+		}
+	}
+	for i := end - 1; i >= begin && i >= end-tail; i-- {
+		if !s.torrent.PieceState(i).Complete {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Session) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -396,13 +559,26 @@ func (s *Session) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if capability == "" {
 		capability = r.URL.Query().Get("token")
 	} // AVFoundation cannot set HTTP headers on all requests.
-	if "http://"+r.Host != s.Ready.URL || r.URL.Path != "/" || r.Header.Get("Origin") != "" || subtle.ConstantTimeCompare([]byte(capability), []byte(s.Ready.Token)) != 1 {
+	if "http://"+r.Host != s.Ready.URL || r.Header.Get("Origin") != "" || subtle.ConstantTimeCompare([]byte(capability), []byte(s.Ready.Token)) != 1 {
 		http.Error(w, "invalid stream capability", 403)
 		return
 	}
 	if r.Method != "GET" && r.Method != "HEAD" {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "method not allowed", 405)
+		return
+	}
+	if r.URL.Path == "/stats" {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == "HEAD" {
+			w.WriteHeader(200)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(s.Snapshot())
+		return
+	}
+	if r.URL.Path != "/" {
+		http.Error(w, "invalid stream capability", 403)
 		return
 	}
 	index, e := strconv.Atoi(r.URL.Query().Get("index"))
@@ -419,6 +595,7 @@ func (s *Session) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown video file", 404)
 		return
 	}
+	s.prioritizeFile(file.Index)
 	start, end, e := parseRange(r.Header.Get("Range"), file.Size)
 	if e != nil {
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", file.Size))
@@ -450,7 +627,7 @@ func (s *Session) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Readahead grows only after contiguous reads. Seeks immediately reset it.
 	// No File.Download(): siblings and unwatched remainder stay unrequested.
 	reader.SetReadaheadFunc(func(c torrent.ReadaheadContext) int64 {
-		return min(8<<20, max(1<<20, 2*(c.CurrentPos-c.ContiguousReadStartPos)))
+		return min(32<<20, max(2<<20, 4*(c.CurrentPos-c.ContiguousReadStartPos)))
 	})
 	if _, e = reader.Seek(start, io.SeekStart); e != nil {
 		http.Error(w, "seek failed", 503)

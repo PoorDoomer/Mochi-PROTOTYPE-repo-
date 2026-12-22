@@ -131,47 +131,27 @@ function PdfCanvasPage({
             ? entry.analysis.contentBounds
             : { x: 0, y: 0, width: 1, height: 1 };
         setCroppedPage(bounds.width < 0.999 || bounds.height < 0.999);
-        if (night) {
-          target.width = Math.max(
-            1,
-            Math.floor(entry.width * bounds.width),
-          );
-          target.height = Math.max(
-            1,
-            Math.floor(entry.height * bounds.height),
-          );
-          target.style.width = target.width / density + "px";
-          target.style.height = target.height / density + "px";
-          if (bounds.width < 0.999 || bounds.height < 0.999) {
-            const source = document.createElement("canvas");
-            source.width = target.width;
-            source.height = target.height;
-            const sourceContext = source.getContext("2d");
-            sourceContext?.drawImage(
-              entry.canvas,
-              bounds.x * entry.width,
-              bounds.y * entry.height,
-              bounds.width * entry.width,
-              bounds.height * entry.height,
-              0,
-              0,
-              target.width,
-              target.height,
-            );
-            drawPageToCanvas(target, source, "invert", 1, true);
-          } else {
-            drawPageToCanvas(target, entry.canvas, "invert", 1, true);
-          }
-        } else {
-          const dstWidth = Math.max(1, Math.floor(entry.width * bounds.width));
-          const dstHeight = Math.max(1, Math.floor(entry.height * bounds.height));
-          target.width = dstWidth;
-          target.height = dstHeight;
-          target.style.width = dstWidth / density + "px";
-          target.style.height = dstHeight / density + "px";
-          const context = target.getContext("2d");
-          context?.clearRect(0, 0, target.width, target.height);
-          context?.drawImage(
+        const dstWidth = Math.max(1, Math.floor(entry.width * bounds.width));
+        const dstHeight = Math.max(1, Math.floor(entry.height * bounds.height));
+        target.width = dstWidth;
+        target.height = dstHeight;
+        target.style.width = dstWidth / density + "px";
+        target.style.height = dstHeight / density + "px";
+        // The page canvas always owns a 2D context. Night mode runs the GPU
+        // shader on a scratch canvas and blits the result here: mixing WebGL
+        // and 2D contexts on one canvas permanently locks it to the first
+        // type, which blanked pages when night mode was toggled back off.
+        const context = target.getContext("2d");
+        if (!context) throw new Error("Canvas 2D is unavailable.");
+        context.clearRect(0, 0, target.width, target.height);
+        let source: HTMLCanvasElement = entry.canvas;
+        if (bounds.width < 0.999 || bounds.height < 0.999) {
+          source = document.createElement("canvas");
+          source.width = dstWidth;
+          source.height = dstHeight;
+          const sourceContext = source.getContext("2d");
+          if (!sourceContext) throw new Error("Canvas 2D is unavailable.");
+          sourceContext.drawImage(
             entry.canvas,
             bounds.x * entry.width,
             bounds.y * entry.height,
@@ -179,9 +159,18 @@ function PdfCanvasPage({
             bounds.height * entry.height,
             0,
             0,
-            target.width,
-            target.height,
+            dstWidth,
+            dstHeight,
           );
+        }
+        if (night) {
+          const shaded = document.createElement("canvas");
+          shaded.width = dstWidth;
+          shaded.height = dstHeight;
+          drawPageToCanvas(shaded, source, "invert", 1, true);
+          context.drawImage(shaded, 0, 0);
+        } else {
+          context.drawImage(source, 0, 0, dstWidth, dstHeight);
         }
         setReady(true);
         onReady(pageIndex);

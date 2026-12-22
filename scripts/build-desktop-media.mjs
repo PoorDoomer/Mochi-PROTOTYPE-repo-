@@ -32,10 +32,10 @@ const flags = [
   "--enable-ffprobe",
   "--enable-protocol=http,tcp,file,pipe",
   "--enable-demuxer=matroska,mov,avi",
-  "--enable-muxer=mp4,s16le",
+  "--enable-muxer=mp4,s16le,webvtt",
   "--enable-parser=h264,hevc,av1,aac,ac3,dca,flac,mpegaudio,opus,vorbis",
-  "--enable-decoder=aac,aac_fixed,ac3,eac3,dca,flac,mp3,mp3float,opus,vorbis,pcm_s16le,pcm_s24le,pcm_f32le,h264,hevc",
-  "--enable-encoder=aac,pcm_s16le",
+  "--enable-decoder=aac,aac_fixed,ac3,eac3,dca,flac,mp3,mp3float,opus,vorbis,pcm_s16le,pcm_s24le,pcm_f32le,h264,hevc,ass,subrip,webvtt,mov_text",
+  "--enable-encoder=aac,pcm_s16le,webvtt,subrip",
   "--enable-bsf=extract_extradata,aac_adtstoasc",
   "--enable-filter=aresample,aformat,anull,abuffer,abuffersink,buffer,buffersink,format,null",
 ];

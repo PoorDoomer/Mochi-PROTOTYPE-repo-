@@ -8,8 +8,16 @@ contextBridge.exposeInMainWorld(
     stopMedia: () => ipcRenderer.invoke("mochi:stop-media"),
     playExternal: (options) =>
       ipcRenderer.invoke("mochi:play-external", options),
+    startMpv: (options) => ipcRenderer.invoke("mochi:start-mpv", options),
+    stopMpv: () => ipcRenderer.invoke("mochi:stop-mpv"),
+    onMpvProgress: (callback) => {
+      ipcRenderer.on("mochi:mpv-progress", (_event, update) =>
+        callback(update),
+      );
+    },
     streamTorrent: (hash) => ipcRenderer.invoke("mochi:stream-torrent", hash),
     stopTorrent: () => ipcRenderer.invoke("mochi:stop-torrent"),
+    torrentStats: () => ipcRenderer.invoke("mochi:torrent-stats"),
     openTorrent: (hash) => ipcRenderer.invoke("mochi:open-torrent", hash),
     checkUpdate: (options) => ipcRenderer.invoke("mochi:check-update", options),
     openUpdate: (url) => ipcRenderer.invoke("mochi:open-update", url),

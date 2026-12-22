@@ -2,7 +2,11 @@ package org.mochi.mobile;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.app.PictureInPictureParams;
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -11,10 +15,15 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.TextUtils;
+import android.util.Rational;
 import android.util.TypedValue;
 import android.view.GestureDetector;
 import android.view.Gravity;
@@ -46,6 +55,7 @@ import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.AspectRatioFrameLayout;
@@ -56,9 +66,12 @@ import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /** Plays a selected loopback file from MochiStreamPlugin with a custom in-app transport. */
 public class MochiPlayerActivity extends Activity {
@@ -67,7 +80,8 @@ public class MochiPlayerActivity extends Activity {
     private static final int PINK = 0xfff2adce;
     private static final int HIDE_DELAY_MS = 3800;
     private static final int SEEK_STEP_MS = 10000;
-    private static final int SEEK_BAR_STEPS = 1000;
+    private static final int SEEK_BAR_STEPS = 10000;
+    private static final float GESTURE_SLOP_DP = 18f;
 
     private interface Picker {
         void pick(int index);
@@ -124,6 +138,18 @@ public class MochiPlayerActivity extends Activity {
     private TrackSelectionParameters selection;
     private float speed = 1f;
     private Dialog chooser;
+    private float gestureStartX, gestureStartY;
+    private int gestureMode = 0; // 0 none, 1 seek, 2 volume, 3 brightness
+    private boolean gestureMoved = false;
+    private boolean longPressActive = false;
+    private float savedSpeed = 1f;
+    private long gestureSeekStart = 0;
+    private long gestureSeekTarget = 0;
+    private int gestureStartVolume = 0;
+    private float gestureStartBrightness = 0.5f;
+    private boolean gestureBrightnessAbsolute = false;
+    private SharedPreferences playerPrefs;
+    private String positionKey = "";
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
@@ -183,6 +209,9 @@ public class MochiPlayerActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        playerPrefs = getSharedPreferences("mochi_player", Context.MODE_PRIVATE);
+        positionKey = getIntent().getStringExtra("positionKey");
+        if (positionKey == null) positionKey = "";
         position = state == null ? getIntent().getDoubleExtra("resume", 0) : state.getDouble("position", 0);
         resumePlay = state == null || state.getBoolean("playing", true);
         speed = state == null ? 1f : state.getFloat("speed", 1f);
@@ -292,6 +321,13 @@ public class MochiPlayerActivity extends Activity {
         subtitlesButton = iconButton(R.drawable.ic_player_subtitles, "Subtitles", TEXT, false, v -> choose(C.TRACK_TYPE_TEXT));
         topBar.addView(subtitlesButton, new LinearLayout.LayoutParams(dp(42), dp(42)));
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            ImageButton pipButton = iconButton(R.drawable.ic_player_pip, "Picture in picture", TEXT, false, v -> enterPip());
+            LinearLayout.LayoutParams pipLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+            pipLp.setMargins(dp(6), 0, 0, 0);
+            topBar.addView(pipButton, pipLp);
+        }
+
         controls.addView(topBar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
         bottomBar = new LinearLayout(this);
@@ -312,6 +348,7 @@ public class MochiPlayerActivity extends Activity {
         seekBar.setProgressTintList(ColorStateList.valueOf(PINK));
         seekBar.setThumbTintList(ColorStateList.valueOf(PINK));
         seekBar.setProgressBackgroundTintList(ColorStateList.valueOf(0x55ffffff));
+        seekBar.setSecondaryProgressTintList(ColorStateList.valueOf(0x66ffffff));
         seekBar.setSplitTrack(false);
         seekBar.setPadding(0, 0, 0, 0);
         seekBar.setContentDescription("Seek video");
@@ -430,10 +467,144 @@ public class MochiPlayerActivity extends Activity {
                 seekBy(forward ? SEEK_STEP_MS : -SEEK_STEP_MS);
                 return true;
             }
+            @Override public void onLongPress(MotionEvent e) {
+                if (player == null || !player.isPlaying()) return;
+                longPressActive = true;
+                savedSpeed = player.getPlaybackParameters().speed;
+                player.setPlaybackSpeed(2f);
+                showStickyHint("2\u00d7 \u00bb fast forward");
+            }
         });
-        view.setOnTouchListener((v, event) -> gestures.onTouchEvent(event));
+        view.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                gestureStartX = event.getX();
+                gestureStartY = event.getY();
+                gestureMoved = false;
+                gestureMode = 0;
+                gestureSeekStart = player == null ? 0 : player.getCurrentPosition();
+                gestureSeekTarget = gestureSeekStart;
+                AudioManager audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                gestureStartVolume = audio == null ? 0
+                    : audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                gestureBrightnessAbsolute = lp.screenBrightness >= 0;
+                gestureStartBrightness = gestureBrightnessAbsolute ? lp.screenBrightness : 0.5f;
+            } else if (action == MotionEvent.ACTION_MOVE && !longPressActive && player != null) {
+                float dx = event.getX() - gestureStartX;
+                float dy = event.getY() - gestureStartY;
+                float slop = dp(18);
+                if (!gestureMoved && Math.hypot(dx, dy) > slop) {
+                    gestureMoved = true;
+                    gestureMode = Math.abs(dx) > Math.abs(dy) ? 1 : (event.getX() < view.getWidth() / 2f ? 3 : 2);
+                    if (gestureMode == 1 && player.getDuration() != C.TIME_UNSET) {
+                        gestureSeekStart = player.getCurrentPosition();
+                        gestureSeekTarget = gestureSeekStart;
+                    }
+                }
+                if (gestureMoved) {
+                    if (gestureMode == 1) {
+                        long total = player.getDuration();
+                        long span = total == C.TIME_UNSET || total <= 0 ? 60000 : Math.max(30000, total / 2);
+                        long max = total == C.TIME_UNSET ? Long.MAX_VALUE : total;
+                        gestureSeekTarget = Math.max(0, Math.min(max,
+                            gestureSeekStart + (long) (dx / Math.max(1, view.getWidth()) * span)));
+                        showStickyHint(formatTime(gestureSeekTarget) + "  " +
+                            (gestureSeekTarget >= gestureSeekStart ? "+" : "\u2212") +
+                            formatTime(Math.abs(gestureSeekTarget - gestureSeekStart)));
+                    } else if (gestureMode == 2) {
+                        AudioManager audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                        if (audio != null) {
+                            int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                            int value = Math.max(0, Math.min(max,
+                                Math.round(gestureStartVolume - dy / Math.max(1, view.getHeight() * 0.6f) * max)));
+                            audio.setStreamVolume(AudioManager.STREAM_MUSIC, value, 0);
+                            showStickyHint("Volume  " + Math.round(value * 100f / Math.max(1, max)) + "%");
+                        }
+                    } else if (gestureMode == 3) {
+                        float brightness = Math.max(0.02f, Math.min(1f,
+                            gestureStartBrightness - dy / Math.max(1, view.getHeight() * 0.6f)));
+                        WindowManager.LayoutParams lp = getWindow().getAttributes();
+                        lp.screenBrightness = brightness;
+                        getWindow().setAttributes(lp);
+                        showStickyHint("Brightness  " + Math.round(brightness * 100) + "%");
+                    }
+                    return true;
+                }
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (longPressActive) {
+                    longPressActive = false;
+                    if (player != null) player.setPlaybackSpeed(savedSpeed);
+                    hideStickyHint();
+                    return true;
+                }
+                if (gestureMode == 1 && action == MotionEvent.ACTION_UP && player != null) {
+                    player.seekTo(gestureSeekTarget);
+                    gestureMode = 0;
+                    hideStickyHint();
+                    return true;
+                }
+                if (gestureMode != 0) {
+                    gestureMode = 0;
+                    hideStickyHint();
+                    return true;
+                }
+            }
+            return gestures.onTouchEvent(event);
+        });
 
         setContentView(root);
+    }
+
+    private void showStickyHint(String text) {
+        if (seekHint == null) return;
+        handler.removeCallbacks(hideHintRunnable);
+        seekHint.setText(text);
+        seekHint.setVisibility(View.VISIBLE);
+        seekHint.setAlpha(1f);
+    }
+
+    private void hideStickyHint() {
+        if (seekHint == null) return;
+        handler.removeCallbacks(hideHintRunnable);
+        seekHint.animate().alpha(0f).setDuration(160)
+            .withEndAction(() -> { if (seekHint != null) seekHint.setVisibility(View.GONE); }).start();
+    }
+
+    private void enterPip() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || player == null) return;
+        try {
+            PictureInPictureParams.Builder params = new PictureInPictureParams.Builder();
+            int width = player.getVideoSize().width;
+            int height = player.getVideoSize().height;
+            if (width > 0 && height > 0)
+                params.setAspectRatio(new Rational(width, height));
+            enterPictureInPictureMode(params.build());
+        } catch (Exception ignored) {}
+    }
+
+    @Override public void onUserLeaveHint() {
+        if (player != null && player.isPlaying() && !failed) enterPip();
+        super.onUserLeaveHint();
+    }
+
+    @Override public void onPictureInPictureModeChanged(boolean inPip, Configuration config) {
+        super.onPictureInPictureModeChanged(inPip, config);
+        if (inPip) {
+            hideIntro();
+            if (controls != null) controls.setVisibility(View.INVISIBLE);
+            if (intro != null) intro.setVisibility(View.GONE);
+        } else {
+            if (controls != null) controls.setVisibility(View.VISIBLE);
+            showControls();
+        }
+    }
+
+    private static String subtitleMime(String url) {
+        String lower = url.toLowerCase(Locale.US).split("[?#]")[0];
+        if (lower.endsWith(".srt")) return "application/x-subrip";
+        if (lower.endsWith(".ttml") || lower.endsWith(".dfxp")) return "application/ttml+xml";
+        return "text/vtt";
     }
 
     private String speedLabel(float value) {
@@ -504,9 +675,14 @@ public class MochiPlayerActivity extends Activity {
         if (!dragging && known) {
             long current = player.getCurrentPosition();
             seekBar.setProgress((int) Math.max(0, Math.min(SEEK_BAR_STEPS, Math.round(current * (double) SEEK_BAR_STEPS / total))));
+            long buffered = player.getBufferedPosition();
+            seekBar.setSecondaryProgress(buffered > 0
+                ? (int) Math.max(0, Math.min(SEEK_BAR_STEPS, Math.round(buffered * (double) SEEK_BAR_STEPS / total)))
+                : 0);
             currentTime.setText(formatTime(current));
             durationView.setText(formatTime(total));
         } else if (!known && !dragging) {
+            seekBar.setSecondaryProgress(0);
             currentTime.setText(formatTime(player.getCurrentPosition()));
             durationView.setText("--:--");
         }
@@ -856,9 +1032,13 @@ public class MochiPlayerActivity extends Activity {
             .setDefaultRequestProperties(
                 java.util.Collections.singletonMap("x-mochi-native-token", token == null ? "" : token)
             );
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+            .setBufferDurationsMs(1500, 30000, 500, 1500)
+            .build();
         player = new ExoPlayer.Builder(this)
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
+            .setLoadControl(loadControl)
             .setMediaSourceFactory(new DefaultMediaSourceFactory(http))
             .build();
         if (selection != null) player.setTrackSelectionParameters(selection);
@@ -907,10 +1087,34 @@ public class MochiPlayerActivity extends Activity {
                 else handler.removeCallbacks(hideRunnable);
             }
         });
-        player.setMediaItem(
-            MediaItem.fromUri(getIntent().getStringExtra("url")),
-            (long) (position * 1000)
-        );
+        MediaItem.Builder itemBuilder = new MediaItem.Builder()
+            .setUri(getIntent().getStringExtra("url"));
+        ArrayList<MediaItem.SubtitleConfiguration> subtitleConfigs = new ArrayList<>();
+        String subtitleJson = getIntent().getStringExtra("subtitles");
+        if (subtitleJson != null && !subtitleJson.isEmpty()) {
+            try {
+                JSONArray array = new JSONArray(subtitleJson);
+                for (int i = 0; i < array.length() && i < 30; i++) {
+                    JSONObject entry = array.optJSONObject(i);
+                    if (entry == null) continue;
+                    String url = entry.optString("url", "");
+                    if (!url.startsWith("https://")) continue;
+                    String lang = entry.optString("lang", "");
+                    String label = entry.optString("label", "");
+                    if (lang.length() > 35) lang = lang.substring(0, 35);
+                    if (label.length() > 120) label = label.substring(0, 120);
+                    MediaItem.SubtitleConfiguration.Builder sub =
+                        new MediaItem.SubtitleConfiguration.Builder(Uri.parse(url))
+                            .setMimeType(subtitleMime(url))
+                            .setLabel(label.isEmpty() ? "Subtitle" : label);
+                    if (!lang.isEmpty()) sub.setLanguage(lang);
+                    subtitleConfigs.add(sub.build());
+                }
+            } catch (Exception ignored) {}
+        }
+        if (!subtitleConfigs.isEmpty())
+            itemBuilder.setSubtitleConfigurations(subtitleConfigs);
+        player.setMediaItem(itemBuilder.build(), (long) (position * 1000));
         player.prepare();
         player.setPlayWhenReady(resumePlay);
         handler.removeCallbacks(tickRunnable);
@@ -931,6 +1135,11 @@ public class MochiPlayerActivity extends Activity {
 
     @Override protected void onStop() {
         snapshot();
+        if (playerPrefs != null && !positionKey.isEmpty()) {
+            playerPrefs.edit()
+                .putFloat("position:" + positionKey, (float) position)
+                .apply();
+        }
         handler.removeCallbacks(tickRunnable);
         handler.removeCallbacks(hideRunnable);
         handler.removeCallbacks(hideHintRunnable);

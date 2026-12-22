@@ -76,24 +76,54 @@ export function torrentBridge({
   engineBinary,
 } = {}) {
   if (engineBinary) spawnWorker = nativeWorker(engineBinary);
-  let child, state, capability, cancelPending;
+  let child, state, capability, cancelPending, activeHash = "", activeTestPeer = "";
   const stop = () => {
     cancelPending?.(Error("Torrent worker stopped or superseded."));
     cancelPending = null;
     const previous = child;
     child = state = capability = null;
+    activeHash = activeTestPeer = "";
     if (!previous) return;
     if (previous.connected) previous.send({ type: "stop" }, () => {});
     const timer = setTimeout(() => previous.kill(), 3000);
     timer.unref();
     previous.once("exit", () => clearTimeout(timer));
   };
+  async function readStats() {
+    if (!state || !child) return null;
+    try {
+      const response = await streamFetch(state.url + "/stats", {
+        dispatcher: loopbackAgent,
+        headers: { "x-mochi-native-token": state.token },
+        signal: AbortSignal.timeout(2000),
+      });
+      if (!response.ok) return null;
+      return await response.json();
+    } catch {
+      return null;
+    }
+  }
   return {
     stop,
+    stats: readStats,
     async start(hash, testPeer) {
-      if (!/^[a-f0-9]{40}$/i.test(hash || ""))
+      const normalized = String(hash || "").toLowerCase();
+      if (!/^[a-f0-9]{40}$/.test(normalized))
         throw Error("Invalid torrent identifier.");
+      // Season-pack / same-release continuity: reusing the live swarm keeps
+      // DHT, peers and verified pieces warm when moving between episodes that
+      // live in the same torrent (the engine already streams any file index).
+      if (
+        state &&
+        child &&
+        activeHash === normalized &&
+        activeTestPeer === String(testPeer || "")
+      ) {
+        return { files: state.files, token: capability, reused: true };
+      }
       stop();
+      activeHash = normalized;
+      activeTestPeer = String(testPeer || "");
       const current = spawnWorker(
         new URL("./torrent-child.mjs", import.meta.url),
         [],
@@ -170,6 +200,8 @@ export function torrentBridge({
       if (child !== current) throw Error("Torrent startup was superseded.");
       state = ready;
       capability = token;
+      activeHash = normalized;
+      activeTestPeer = String(testPeer || "");
       return { files: ready.files, token };
     },
     resolveInput(url) {
@@ -192,12 +224,30 @@ export function torrentBridge({
     async handle(request) {
       const u = new URL(request.url),
         session = state;
-      if (u.pathname !== "/api/native-torrent/stream") return null;
+      if (
+        u.pathname !== "/api/native-torrent/stream" &&
+        u.pathname !== "/api/native-torrent/stats"
+      )
+        return null;
       if (!session || u.searchParams.get("token") !== capability)
         return new Response("Invalid stream capability", { status: 403 });
       const origin = request.headers.get("origin");
       if (origin && origin !== u.origin)
         return new Response("Invalid origin", { status: 403 });
+      if (u.pathname === "/api/native-torrent/stats") {
+        if (!["GET", "HEAD"].includes(request.method))
+          return new Response("Method not allowed", { status: 405 });
+        const stats = await readStats();
+        return stats
+          ? new Response(JSON.stringify(stats), {
+              headers: {
+                "Content-Type": "application/json",
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+              },
+            })
+          : new Response("Telemetry unavailable", { status: 503 });
+      }
       const index = Number(u.searchParams.get("index"));
       if (!session.files.some((f) => f.index === index))
         return new Response("Unknown file", { status: 404 });

@@ -199,8 +199,9 @@ export function desktopMedia({ ffmpeg, ffprobe, resolveInput }) {
               ffprobe,
               [
                 ...args,
+                "-show_chapters",
                 "-show_entries",
-                "format=duration:stream=index,codec_type,codec_name:stream_disposition=attached_pic:stream_tags=language,title",
+                "format=duration,format_name:stream=index,codec_type,codec_name,channels:stream_disposition=attached_pic,default,forced:stream_tags=language,title",
                 "-of",
                 "json",
               ],
@@ -210,6 +211,29 @@ export function desktopMedia({ ffmpeg, ffprobe, resolveInput }) {
       const duration = Number(metadata.format?.duration);
       if (!Number.isFinite(duration) || duration <= 0 || duration > 86400)
         throw Error("This media has no supported finite timeline.");
+      const chapters = (metadata.chapters || [])
+        .map((chapter) => ({
+          start: Number(chapter.start_time),
+          end: Number(chapter.end_time),
+          title: String(chapter.tags?.title || "").trim().slice(0, 200),
+        }))
+        .filter(
+          (chapter) =>
+            Number.isFinite(chapter.start) &&
+            Number.isFinite(chapter.end) &&
+            chapter.end > chapter.start,
+        )
+        .sort((a, b) => a.start - b.start);
+      const subtitles = (metadata.streams || [])
+        .filter((stream) => stream.codec_type === "subtitle")
+        .map((stream) => ({
+          id: stream.index,
+          codec: stream.codec_name || "",
+          language: String(stream.tags?.language || "").slice(0, 35),
+          title: String(stream.tags?.title || "").trim().slice(0, 120),
+          forced: !!stream.disposition?.forced,
+          default: !!stream.disposition?.default,
+        }));
       const video = metadata.streams?.find(
         (t) => t.codec_type === "video" && !t.disposition?.attached_pic,
       );
@@ -305,6 +329,7 @@ export function desktopMedia({ ffmpeg, ffprobe, resolveInput }) {
         offset,
         controller,
         consumed: false,
+        subtitles,
       };
       return {
         path: "/api/native-media/play?ticket=" + ticket,
@@ -315,11 +340,17 @@ export function desktopMedia({ ffmpeg, ffprobe, resolveInput }) {
         videoCodec: video.codec_name,
         mime: `video/mp4; codecs="${codec}${chosen ? ",mp4a.40.2" : ""}"`,
         converted: !!chosen && chosen.codec !== "aac",
+        chapters,
+        subtitles,
       };
     },
     async handle(request) {
       const u = new URL(request.url);
-      if (u.pathname !== "/api/native-media/play") return null;
+      if (
+        u.pathname !== "/api/native-media/play" &&
+        u.pathname !== "/api/native-media/subtitle"
+      )
+        return null;
       if (!active || u.searchParams.get("ticket") !== active.ticket)
         return new Response("Expired playback", {
           status: 403,
@@ -333,6 +364,57 @@ export function desktopMedia({ ffmpeg, ffprobe, resolveInput }) {
       if (request.method !== "GET")
         return new Response("Method not allowed", { status: 405 });
       const job = active;
+      if (u.pathname === "/api/native-media/subtitle") {
+        const index = Number(u.searchParams.get("index"));
+        if (!job.subtitles.some((track) => track.id === index))
+          return new Response("Unknown subtitle track", {
+            status: 404,
+            headers: noCache,
+          });
+        const child = spawn(
+          ffmpeg,
+          [
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-nostdin",
+            ...inputArgs(job.input),
+            "-i",
+            job.input.url,
+            "-map",
+            "0:" + index,
+            "-c:s",
+            "webvtt",
+            "-f",
+            "webvtt",
+            "pipe:1",
+          ],
+          {
+            shell: false,
+            windowsHide: true,
+            stdio: ["ignore", "pipe", "ignore"],
+          },
+        );
+        const kill = () => killChild(child);
+        job.controller.signal.addEventListener("abort", kill, { once: true });
+        request.signal.addEventListener("abort", kill, { once: true });
+        const timer = setTimeout(kill, 25000);
+        child.once("error", () => clearTimeout(timer));
+        child.once("close", () => {
+          clearTimeout(timer);
+          job.controller.signal.removeEventListener("abort", kill);
+          request.signal.removeEventListener("abort", kill);
+        });
+        child.stdout.on("close", () => {
+          if (child.exitCode === null) kill();
+        });
+        return new Response(Readable.toWeb(child.stdout), {
+          headers: {
+            ...noCache,
+            "Content-Type": "text/vtt; charset=utf-8",
+          },
+        });
+      }
       if (job.consumed)
         return new Response("Restart playback to reconnect", { status: 409 });
       job.consumed = true;

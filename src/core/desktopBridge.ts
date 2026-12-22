@@ -69,12 +69,36 @@ export interface NativeBridge {
     data?: Uint8Array;
     extension?: string;
   }) => Promise<{ ok: boolean; error?: string }>;
+  startMpv?: (options: {
+    url: string;
+    startSeconds?: number;
+    title?: string;
+    subtitleFiles?: string[];
+    audioLanguage?: string;
+    fullscreen?: boolean;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  stopMpv?: () => Promise<{ ok: boolean }>;
+  onMpvProgress?: (callback: (update: { name: string; data?: unknown }) => void) => void;
   streamTorrent?: (hash: string) => Promise<{
     base: string;
     token: string;
     files: { index: number; name: string; size: number }[];
   }>;
   stopTorrent?: () => Promise<void>;
+  torrentStats?: () => Promise<{
+    peers?: number;
+    seeders?: number;
+    pieces?: number;
+    residentBytes?: number;
+    cacheCapacity?: number;
+    receivedBytes?: number;
+    downBps?: number;
+    upBps?: number;
+    pieceCount?: number;
+    pieceLength?: number;
+    headTailReady?: boolean;
+    bitmap?: number[];
+  } | null>;
   playTorrent?: (options: {
     index: number;
     token: string;
@@ -82,6 +106,8 @@ export interface NativeBridge {
     resume: number;
     logo?: string;
     background?: string;
+    subtitles?: { url: string; lang?: string; label?: string }[];
+    positionKey?: string;
   }) => Promise<{ seconds?: number; duration?: number; error?: string }>;
   openTorrent: (hash: string) => Promise<void>;
   checkUpdate?: (options?: { force?: boolean }) => Promise<DesktopUpdateInfo>;

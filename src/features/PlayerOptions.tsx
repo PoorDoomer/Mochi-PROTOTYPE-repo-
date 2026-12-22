@@ -18,6 +18,18 @@ import type { PlaybackState } from "./PlaybackSession";
 import type { DesktopMediaInfo } from "./useDesktopMedia";
 import { languageName } from "./trackLabels";
 import {
+  SUBTITLE_COLORS,
+  type SubtitleStyle,
+} from "../core/player/subtitle-style";
+import {
+  AUDIO_ENHANCEMENTS,
+  type AudioEnhancement,
+} from "../core/player/audio-master";
+import {
+  VIDEO_SHADERS,
+  type VideoShaderPreset,
+} from "../core/player/video-shaders";
+import {
   describeSubtitleSync,
   subtitleSyncStageLabel,
   type SubtitleSyncProgress,
@@ -43,6 +55,14 @@ interface OptionsProps {
   retrySubtitleScan?: () => void;
   subtitleLoading: boolean;
   subtitleError: string;
+  subtitleStyle?: SubtitleStyle;
+  onSubtitleStyleChange?: (style: SubtitleStyle) => void;
+  secondarySubtitle?: string;
+  onSecondarySubtitleChange?: (url: string) => void;
+  audioEnhancement?: AudioEnhancement;
+  onAudioEnhancementChange?: (value: AudioEnhancement) => void;
+  videoShader?: VideoShaderPreset;
+  onVideoShaderChange?: (value: VideoShaderPreset) => void;
   syncAvailable?: boolean;
   canSyncSubtitle?: boolean;
   syncingSubtitle?: boolean;
@@ -84,6 +104,14 @@ export function PlayerOptions({
   retrySubtitleScan,
   subtitleLoading,
   subtitleError,
+  subtitleStyle,
+  onSubtitleStyleChange,
+  secondarySubtitle = "",
+  onSecondarySubtitleChange,
+  audioEnhancement = "off",
+  onAudioEnhancementChange,
+  videoShader = "off",
+  onVideoShaderChange,
   syncAvailable = false,
   canSyncSubtitle = false,
   syncingSubtitle = false,
@@ -458,6 +486,27 @@ export function PlayerOptions({
               </div>
             )}
             <div className="player-panel-divider" />
+            {onSecondarySubtitleChange && subtitleTracks.length > 0 && (
+              <label className="player-setting">
+                Secondary subtitle (dual subtitles)
+                <select
+                  aria-label="Secondary subtitle"
+                  value={secondarySubtitle}
+                  onChange={(event) =>
+                    onSecondarySubtitleChange(event.target.value)
+                  }
+                >
+                  <option value="">Off</option>
+                  {subtitleTracks.map((track, index) => (
+                    <option key={track.url} value={track.url}>
+                      {languageName(track.lang || "") ||
+                        track.label ||
+                        `Track ${index + 1}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label className="player-setting-label" htmlFor="subtitle-offset">
               Subtitle timing{" "}
               <small>Positive values show subtitles later.</small>
@@ -514,6 +563,116 @@ export function PlayerOptions({
                 Reset
               </button>
             </div>
+            {subtitleStyle && onSubtitleStyleChange && (
+              <div className="subtitle-style-panel">
+                <div className="player-panel-divider" />
+                <label className="player-setting-label">
+                  Subtitle appearance
+                </label>
+                <div className="subtitle-style-grid">
+                  <label>
+                    Size
+                    <select
+                      aria-label="Subtitle size"
+                      value={String(subtitleStyle.size)}
+                      onChange={(event) =>
+                        onSubtitleStyleChange({
+                          ...subtitleStyle,
+                          size: Number(event.target.value),
+                        })
+                      }
+                    >
+                      <option value="0.8">Small</option>
+                      <option value="1">Default</option>
+                      <option value="1.25">Large</option>
+                      <option value="1.5">Extra large</option>
+                    </select>
+                  </label>
+                  <label>
+                    Color
+                    <select
+                      aria-label="Subtitle color"
+                      value={subtitleStyle.color}
+                      onChange={(event) =>
+                        onSubtitleStyleChange({
+                          ...subtitleStyle,
+                          color: event.target.value,
+                        })
+                      }
+                    >
+                      {SUBTITLE_COLORS.map((color) => (
+                        <option key={color.value} value={color.value}>
+                          {color.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Position
+                    <select
+                      aria-label="Subtitle position"
+                      value={String(subtitleStyle.position)}
+                      onChange={(event) =>
+                        onSubtitleStyleChange({
+                          ...subtitleStyle,
+                          position: Number(event.target.value),
+                        })
+                      }
+                    >
+                      <option value="4">Low</option>
+                      <option value="10">Standard</option>
+                      <option value="20">High</option>
+                    </select>
+                  </label>
+                  <label>
+                    Outline
+                    <select
+                      aria-label="Subtitle outline"
+                      value={
+                        subtitleStyle.outline === "none"
+                          ? "none"
+                          : subtitleStyle.outline.startsWith("0 1px")
+                            ? "soft"
+                            : "strong"
+                      }
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        onSubtitleStyleChange({
+                          ...subtitleStyle,
+                          outline:
+                            value === "none"
+                              ? "none"
+                              : value === "soft"
+                                ? "0 1px 2px rgba(0,0,0,.8)"
+                                : "0 2px 6px rgba(0,0,0,.95), 0 1px 2px rgba(0,0,0,.9)",
+                        });
+                      }}
+                    >
+                      <option value="strong">Strong</option>
+                      <option value="soft">Soft</option>
+                      <option value="none">None</option>
+                    </select>
+                  </label>
+                  <label>
+                    Background
+                    <select
+                      aria-label="Subtitle background"
+                      value={subtitleStyle.background}
+                      onChange={(event) =>
+                        onSubtitleStyleChange({
+                          ...subtitleStyle,
+                          background: event.target.value,
+                        })
+                      }
+                    >
+                      <option value="rgba(8, 6, 12, 0)">None</option>
+                      <option value="rgba(8, 6, 12, 0.55)">Soft box</option>
+                      <option value="rgba(0, 0, 0, 0.86)">Solid box</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+            )}
           </>
         )}
         {panel === "settings" && (
@@ -537,6 +696,60 @@ export function PlayerOptions({
                 ))}
               </select>
             </label>
+            {onAudioEnhancementChange && (
+              <label className="player-setting">
+                Audio enhancement
+                <select
+                  aria-label="Audio enhancement"
+                  value={audioEnhancement}
+                  onChange={(event) =>
+                    onAudioEnhancementChange(
+                      event.target.value as AudioEnhancement,
+                    )
+                  }
+                >
+                  {(Object.keys(AUDIO_ENHANCEMENTS) as AudioEnhancement[]).map(
+                    (key) => (
+                      <option key={key} value={key}>
+                        {AUDIO_ENHANCEMENTS[key].label}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </label>
+            )}
+            {audioEnhancement !== "off" && (
+              <p className="player-panel-note">
+                {AUDIO_ENHANCEMENTS[audioEnhancement].description}
+              </p>
+            )}
+            {onVideoShaderChange && (
+              <label className="player-setting">
+                Video effect
+                <select
+                  aria-label="Video effect"
+                  value={videoShader}
+                  onChange={(event) =>
+                    onVideoShaderChange(
+                      event.target.value as VideoShaderPreset,
+                    )
+                  }
+                >
+                  {(Object.keys(VIDEO_SHADERS) as VideoShaderPreset[]).map(
+                    (key) => (
+                      <option key={key} value={key}>
+                        {VIDEO_SHADERS[key].label}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </label>
+            )}
+            {videoShader !== "off" && (
+              <p className="player-panel-note">
+                {VIDEO_SHADERS[videoShader].description}
+              </p>
+            )}
             <label className="player-setting">
               Quality
               <select

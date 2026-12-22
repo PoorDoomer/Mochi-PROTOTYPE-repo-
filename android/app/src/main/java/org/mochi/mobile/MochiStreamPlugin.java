@@ -1,5 +1,6 @@
 package org.mochi.mobile;
 
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import androidx.activity.result.ActivityResult;
@@ -11,6 +12,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import org.json.JSONArray;
+import org.json.JSONObject;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicLong;
@@ -93,13 +95,45 @@ public class MochiStreamPlugin extends Plugin {
             Intent intent = new Intent(getActivity(), MochiPlayerActivity.class);
             intent.putExtra("url", current.getString("url") + "/?index=" + index);
             intent.putExtra("token", token);
-            intent.putExtra("title", call.getString("title", "Mochi"));
+            String title = call.getString("title", "Mochi");
+            intent.putExtra("title", title);
             String logo = call.getString("logo", "");
             String background = call.getString("background", "");
             if (safeArtwork(logo)) intent.putExtra("logo", logo);
             if (safeArtwork(background)) intent.putExtra("background", background);
-            Double resume = call.getDouble("resume", 0.0);
+            String positionKey = call.getString("positionKey", title + "|" + index);
+            if (positionKey == null || positionKey.isEmpty()) positionKey = title + "|" + index;
+            if (positionKey.length() > 300) positionKey = positionKey.substring(0, 300);
+            intent.putExtra("positionKey", positionKey);
+            double resume = call.getDouble("resume", 0.0);
+            if (!Double.isFinite(resume) || resume <= 0) {
+                float saved = getContext().getSharedPreferences("mochi_player", Context.MODE_PRIVATE)
+                    .getFloat("position:" + positionKey, 0f);
+                if (Float.isFinite(saved) && saved > 0) resume = saved;
+            }
             intent.putExtra("resume", Double.isFinite(resume) ? Math.max(0, Math.min(resume, 604800)) : 0);
+            try {
+                JSONArray subtitles = call.getArray("subtitles");
+                if (subtitles != null) {
+                    JSONArray clean = new JSONArray();
+                    for (int i = 0; i < subtitles.length() && clean.length() < 30; i++) {
+                        JSONObject item = subtitles.optJSONObject(i);
+                        if (item == null) continue;
+                        String url = item.optString("url", "");
+                        if (!url.startsWith("https://") || url.length() > 4000) continue;
+                        String lang = item.optString("lang", "");
+                        String label = item.optString("label", "");
+                        if (lang.length() > 35) lang = lang.substring(0, 35);
+                        if (label.length() > 120) label = label.substring(0, 120);
+                        JSONObject entry = new JSONObject();
+                        entry.put("url", url);
+                        entry.put("lang", lang);
+                        entry.put("label", label);
+                        clean.put(entry);
+                    }
+                    if (clean.length() > 0) intent.putExtra("subtitles", clean.toString());
+                }
+            } catch (Exception ignored) {}
             playing = true;
             startActivityForResult(call, intent, "playbackReturned");
         } catch (Exception error) {playing=false;call.reject("Native player could not open.");}

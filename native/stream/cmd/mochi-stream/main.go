@@ -24,7 +24,7 @@ func main() {
 	}
 	// Host closing the pipe cancels metadata lookup and releases an active swarm.
 	go func() { _, _ = io.Copy(io.Discard, os.Stdin); cancel() }()
-	session, err := engine.Open(ctx, input.Hash, engine.Options{TestPeer: input.TestPeer})
+	session, err := engine.Open(ctx, input.Hash, engine.Options{TestPeer: input.TestPeer, CacheBytes: 128 << 20})
 	if err != nil {
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"error": err.Error()})
 		return

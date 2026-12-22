@@ -16,6 +16,8 @@ interface MobileStream {
     resume: number;
     logo?: string;
     background?: string;
+    subtitles?: { url: string; lang?: string; label?: string }[];
+    positionKey?: string;
   }): Promise<{ seconds?: number; duration?: number; error?: string }>;
 }
 const plugin = registerPlugin<MobileStream>("MochiStream");

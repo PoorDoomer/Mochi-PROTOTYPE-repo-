@@ -9,6 +9,29 @@ export interface DesktopMediaInfo {
   converted: boolean;
   mime: string;
   target?: number;
+  chapters?: { start: number; end: number; title: string }[];
+  subtitles?: {
+    id: number;
+    codec: string;
+    language: string;
+    title: string;
+    forced: boolean;
+    default: boolean;
+  }[];
+}
+export interface TorrentStats {
+  peers?: number;
+  seeders?: number;
+  pieces?: number;
+  residentBytes?: number;
+  cacheCapacity?: number;
+  receivedBytes?: number;
+  downBps?: number;
+  upBps?: number;
+  pieceCount?: number;
+  pieceLength?: number;
+  headTailReady?: boolean;
+  bitmap?: number[];
 }
 /** Source ownership stays here; late IPC completions cannot replace a new title. */
 export function useDesktopMedia(
@@ -23,6 +46,7 @@ export function useDesktopMedia(
   const [info, setInfo] = useState<DesktopMediaInfo | null>(null);
   const [loading, setLoading] = useState(enabled);
   const [elapsed, setElapsed] = useState(0);
+  const [stats, setStats] = useState<TorrentStats | null>(null);
   const [error, setError] = useState("");
   const request = useRef(0);
   const ready = useRef(!enabled);
@@ -65,6 +89,27 @@ export function useDesktopMedia(
     }
   }
   useEffect(() => {
+    if (!enabled || !window.mochiDesktop?.torrentStats) {
+      setStats(null);
+      return;
+    }
+    let alive = true;
+    const read = () => {
+      void window.mochiDesktop
+        ?.torrentStats?.()
+        .then((value) => {
+          if (alive) setStats(value);
+        })
+        .catch(() => {});
+    };
+    read();
+    const timer = window.setInterval(read, 1500);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [enabled, source]);
+  useEffect(() => {
     setInfo(null);
     selected.current = undefined;
     if (enabled) void prepare(resumeSeconds);
@@ -86,6 +131,7 @@ export function useDesktopMedia(
     loading,
     error,
     elapsed,
+    stats,
     ready,
     source: enabled ? (!loading && !error ? info?.url || "" : "") : source,
     requestedTime: target.current,

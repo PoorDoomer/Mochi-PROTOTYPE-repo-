@@ -5730,6 +5730,426 @@ html[data-theme="midnight"] .intro-banner.mint h2 {
   animation: none !important;
 }
 
+/* ── SOTA player: cinema stage HUD, custom subtitles, smart timeline ── */
+.mochi-player .player-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 19px 19px 0 0;
+}
+.mochi-player .player-shader-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #0c0b10;
+  pointer-events: none;
+  visibility: hidden;
+}
+.mochi-player .player-frame-hold {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #0c0b10;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 100ms ease;
+}
+.mochi-player .player-frame-hold.is-visible {
+  opacity: 1;
+}
+.mochi-player .player-subtitle-overlay {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  max-width: min(92%, 1100px);
+  text-align: center;
+  font-size: calc(22px * var(--sub-size, 1));
+  line-height: 1.35;
+  font-weight: 650;
+  letter-spacing: 0.005em;
+  color: var(--sub-color, #fff);
+  background: var(--sub-bg, transparent);
+  padding: 0.12em 0.4em;
+  border-radius: 8px;
+  text-shadow: var(--sub-outline, 0 2px 6px rgba(0, 0, 0, 0.95));
+  pointer-events: none;
+  white-space: pre-line;
+  transition: bottom 140ms ease;
+}
+.mochi-player .player-controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  padding-top: 34px;
+  background: linear-gradient(
+    transparent,
+    rgba(10, 8, 14, 0.86) 42%,
+    rgba(10, 8, 14, 0.97)
+  );
+  border-radius: 0 0 19px 19px;
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease;
+}
+.mochi-player.controls-hidden .player-controls {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(6px);
+}
+.mochi-player .player-controls:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+.mochi-player:fullscreen .player-controls {
+  border-radius: 0;
+}
+.mochi-player .player-timeline {
+  position: relative;
+  padding: 8px 0;
+  margin-bottom: 2px;
+}
+.mochi-player .player-timeline-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 6px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  pointer-events: none;
+  overflow: visible;
+}
+.mochi-player .player-timeline-buffered,
+.mochi-player .player-timeline-played {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+}
+.mochi-player .player-timeline-buffered {
+  background: rgba(255, 255, 255, 0.28);
+}
+.mochi-player .player-timeline-played {
+  background: var(--player-accent);
+}
+.mochi-player .player-timeline-segment {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(241, 185, 215, 0.55);
+  pointer-events: none;
+}
+.mochi-player .player-timeline-segment.intro {
+  background: rgba(255, 224, 102, 0.85);
+}
+.mochi-player .player-timeline-segment.outro {
+  background: rgba(184, 170, 255, 0.8);
+}
+.mochi-player .player-timeline-segment.recap {
+  background: rgba(142, 232, 255, 0.75);
+}
+.mochi-player .player-timeline-marker {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.45);
+  pointer-events: none;
+}
+.mochi-player .player-seek {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  background: transparent !important;
+  cursor: pointer;
+  touch-action: none;
+}
+.mochi-player .player-seek:focus-visible {
+  outline: 2px solid var(--player-accent);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.mochi-player .player-seek-hover {
+  position: absolute;
+  bottom: 26px;
+  transform: translateX(-50%);
+  z-index: 4;
+  background: #25212ef5;
+  color: #fff8fc;
+  padding: 5px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.mochi-player .player-skip-pill,
+.mochi-player .player-boost-pill {
+  position: absolute;
+  z-index: 5;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(24, 20, 31, 0.82);
+  color: #fff8fc;
+  backdrop-filter: blur(12px);
+  border-radius: 999px;
+  padding: 9px 15px;
+  font-size: 13px;
+  font-weight: 650;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.mochi-player .player-skip-pill {
+  top: 14px;
+  right: 14px;
+}
+.mochi-player .player-skip-pill:hover {
+  background: rgba(241, 185, 215, 0.25);
+}
+.mochi-player .player-skip-pill kbd {
+  font: inherit;
+  font-size: 10px;
+  opacity: 0.7;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+.mochi-player .player-boost-pill {
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  cursor: default;
+  background: rgba(241, 185, 215, 0.22);
+}
+.mochi-player .player-next-card {
+  position: absolute;
+  z-index: 5;
+  right: 16px;
+  bottom: 96px;
+  width: min(320px, calc(100% - 32px));
+  display: grid;
+  gap: 4px;
+  padding: 14px 15px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(23, 19, 30, 0.92);
+  color: #fff8fc;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(14px);
+  animation: player-panel-in 160ms ease-out;
+}
+.mochi-player .player-next-eyebrow {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--player-accent);
+}
+.mochi-player .player-next-card strong {
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.mochi-player .player-next-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.mochi-player .player-next-actions button {
+  border: 0;
+  min-height: 38px;
+  padding: 0 13px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mochi-player .player-next-play {
+  background: var(--player-accent);
+  color: #21141b;
+}
+.mochi-player .player-next-dismiss {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff8fc;
+}
+.mochi-player .player-shortcuts-sheet {
+  position: absolute;
+  top: 58px;
+  right: 16px;
+  z-index: 8;
+  width: min(360px, calc(100% - 32px));
+  padding: 14px 16px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(25, 21, 33, 0.97);
+  color: #fff8fc;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+.mochi-player .player-shortcuts-sheet header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.mochi-player .player-shortcuts-sheet header button {
+  border: 0;
+  background: transparent;
+  color: #fff8fc;
+  font-size: 22px;
+  line-height: 1;
+  min-width: 32px;
+  min-height: 32px;
+  cursor: pointer;
+}
+.mochi-player .player-shortcuts-sheet dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 7px 14px;
+  margin: 0;
+  font-size: 12px;
+}
+.mochi-player .player-shortcuts-sheet dt {
+  color: var(--player-accent);
+  font-weight: 650;
+  white-space: nowrap;
+}
+.mochi-player .player-shortcuts-sheet dd {
+  margin: 0;
+  color: var(--player-muted);
+}
+.subtitle-style-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+  padding: 0 10px 12px;
+}
+.subtitle-style-grid label {
+  display: grid;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--player-muted);
+}
+.subtitle-style-grid select {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 8px;
+  font-size: 12px;
+  max-width: none;
+}
+.mochi-player.aspect-fill .video-reader,
+.mochi-player.aspect-fill .player-shader-canvas,
+.mochi-player.aspect-fill .player-frame-hold {
+  object-fit: cover;
+}
+.mochi-player.aspect-21-9 .player-stage {
+  aspect-ratio: 21 / 9;
+}
+.mochi-player.aspect-16-9 .player-stage {
+  aspect-ratio: 16 / 9;
+}
+.mochi-player.aspect-4-3 .player-stage {
+  aspect-ratio: 4 / 3;
+}
+.mochi-player .player-drop-zone {
+  position: absolute;
+  inset: 14px;
+  z-index: 9;
+  display: grid;
+  place-items: center;
+  border: 2px dashed color-mix(in srgb, var(--accent, #d58eae) 70%, white);
+  border-radius: 16px;
+  background: rgba(8, 6, 12, 0.76);
+  color: #fff;
+  font-weight: 700;
+  pointer-events: none;
+}
+.mochi-player.is-dragging-subtitle .player-stage {
+  outline: 2px solid var(--accent, #d58eae);
+  outline-offset: -2px;
+}
+.stream-quick-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.stream-chip {
+  border: 1px solid color-mix(in srgb, var(--line, #4a4052) 78%, transparent);
+  background: transparent;
+  color: inherit;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.stream-chip[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent, #d58eae) 22%, transparent);
+  border-color: color-mix(in srgb, var(--accent, #d58eae) 62%, transparent);
+}
+.stream-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 7px;
+}
+.stream-badges span {
+  font-size: 10px;
+  line-height: 1.3;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent, #d58eae) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent, #d58eae) 28%, transparent);
+  color: var(--ink, inherit);
+  white-space: nowrap;
+}
+.shelf-options .button.primary {
+  margin-left: auto;
+}
+@media (max-width: 700px) {
+  .mochi-player .player-subtitle-overlay {
+    font-size: calc(17px * var(--sub-size, 1));
+    max-width: 94%;
+  }
+  .mochi-player .player-controls {
+    position: relative;
+    padding: 8px 8px 10px;
+    border-radius: 0 0 19px 19px;
+  }
+  .mochi-player .player-panel {
+    border-radius: 0 0 19px 19px;
+  }
+  .mochi-player .player-next-card {
+    bottom: 142px;
+  }
+  .mochi-player .player-skip-pill {
+    top: 10px;
+    right: 10px;
+    padding: 7px 12px;
+    font-size: 12px;
+  }
+}
+
 /* Account, about and moderation refinements */
 .account-tabs {
   margin: 0 0 22px;
@@ -6295,7 +6715,7 @@ select {
   }
 }
 
-/* Manga chapter selection for downloads */
+﻿/* Manga chapter selection for downloads */
 .chapter-row-wrap {
   display: flex;
   align-items: center;

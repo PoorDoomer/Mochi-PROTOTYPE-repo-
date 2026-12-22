@@ -50,7 +50,7 @@ func MochiStartRequest(hash *C.char, request C.ulonglong) *C.char {
 	if previous != nil {
 		previous.Close()
 	}
-	session, err := engine.Open(ctx, C.GoString(hash), engine.Options{CacheBytes: 32 << 20})
+	session, err := engine.Open(ctx, C.GoString(hash), engine.Options{CacheBytes: 64 << 20})
 	state.Lock()
 	if generation != state.generation {
 		state.Unlock()

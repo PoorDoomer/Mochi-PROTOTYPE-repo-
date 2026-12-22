@@ -10,9 +10,16 @@ import { torrentBridge } from "./server/native/torrent.mjs";
 import { subtitleSync } from "./server/native/subtitles.mjs";
 import { checkForDesktopUpdate, isOfficialReleaseUrl } from "./server/update.mjs";
 import { safeUrl } from "./server/security.mjs";
+import { MpvSession, buildMpvArgs, mpvPipePath } from "./mpv.mjs";
 const root = path.dirname(fileURLToPath(import.meta.url));
-let window, server, splash;
+let window, server, splash, mpvSession;
 const temporary = [];
+function stopMpvSession() {
+  if (!mpvSession) return;
+  const session = mpvSession;
+  mpvSession = null;
+  session.dispose();
+}
 
 function splashDocument(iconBase64) {
   const icon = iconBase64
@@ -341,6 +348,107 @@ else {
           return { ok: false, error: e.message };
         }
       });
+      ipcMain.handle("mochi:start-mpv", async (event, options) => {
+        if (!trusted(event) || !options || typeof options !== "object")
+          return { ok: false, error: "Invalid mpv request." };
+        try {
+          if (typeof options.url !== "string" || !options.url)
+            throw new Error("mpv needs a public HTTPS or local torrent stream.");
+          const url = new URL(options.url);
+          const target =
+            ownOrigin(url.href) &&
+            url.pathname === "/api/native-torrent/stream"
+              ? url.href
+              : safeUrl(options.url).href;
+          let executable = "mpv";
+          if (process.platform === "win32") {
+            const roots = [
+              process.env.ProgramFiles,
+              process.env["ProgramFiles(x86)"],
+              process.env.LOCALAPPDATA,
+            ].filter(Boolean);
+            for (const directory of roots) {
+              const candidate = path.join(directory, "Programs/mpv/mpv.exe");
+              try {
+                await access(candidate);
+                executable = candidate;
+                break;
+              } catch {}
+            }
+          }
+          const subtitleFiles = Array.isArray(options.subtitleFiles)
+            ? options.subtitleFiles
+                .filter(
+                  (value) =>
+                    typeof value === "string" &&
+                    /^https:\/\//.test(value) &&
+                    value.length <= 4000,
+                )
+                .slice(0, 8)
+            : [];
+          stopMpvSession();
+          const ipcPath = mpvPipePath();
+          const args = buildMpvArgs({
+            url: target,
+            ipcPath,
+            startSeconds: Number.isFinite(Number(options.startSeconds))
+              ? Math.max(0, Math.min(Number(options.startSeconds), 604800))
+              : 0,
+            title:
+              typeof options.title === "string" ? options.title : "",
+            subtitleFiles,
+            audioLanguage:
+              typeof options.audioLanguage === "string"
+                ? options.audioLanguage
+                : "",
+            fullscreen: !!options.fullscreen,
+          });
+          const session = new MpvSession({ binary: executable, args, ipcPath });
+          mpvSession = session;
+          const send = (payload) => {
+            if (window && !window.isDestroyed())
+              window.webContents.send("mochi:mpv-progress", payload);
+          };
+          session.on("property-change", (message) => {
+            if (message && typeof message.name === "string")
+              send({ name: message.name, data: message.data });
+          });
+          session.on("eof-reached", (message) => {
+            send({ name: "eof-reached", data: message?.data === true });
+          });
+          session.on("exit", () => {
+            if (mpvSession === session) mpvSession = null;
+            send({ name: "closed" });
+          });
+          session.on("error", () => {});
+          await session.start();
+          for (const property of [
+            "time-pos",
+            "duration",
+            "pause",
+            "track-list",
+            "eof-reached",
+          ]) {
+            try {
+              await session.observe(property);
+            } catch {}
+          }
+          return { ok: true };
+        } catch (error) {
+          stopMpvSession();
+          return {
+            ok: false,
+            error:
+              "Install mpv and make it available on your PATH, then try again. " +
+              (error?.message || ""),
+          };
+        }
+      });
+      ipcMain.handle("mochi:stop-mpv", async (event) => {
+        if (!trusted(event)) throw Error("Untrusted frame.");
+        stopMpvSession();
+        return { ok: true };
+      });
       ipcMain.handle("mochi:prepare-media", async (event, options) => {
         if (!trusted(event) || !options || !ownOrigin(options.url))
           throw Error("Invalid media request.");
@@ -366,6 +474,10 @@ else {
         if (!trusted(event)) throw Error("Untrusted frame.");
         media.stop();
         torrents.stop();
+      });
+      ipcMain.handle("mochi:torrent-stats", async (event) => {
+        if (!trusted(event)) throw Error("Untrusted frame.");
+        return await torrents.stats();
       });
       ipcMain.handle("mochi:open-torrent", async (event, hash) => {
         if (
@@ -488,6 +600,7 @@ else {
       app.on("window-all-closed", () => app.quit());
       app.on("before-quit", () => {
         if (splash && !splash.isDestroyed()) splash.destroy();
+        stopMpvSession();
         subtitles.stop();
         media.stop();
         torrents.stop();

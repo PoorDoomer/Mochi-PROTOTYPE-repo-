@@ -18,6 +18,7 @@
     },
     "files": [
       "main.mjs",
+      "mpv.mjs",
       "preload.cjs",
       "package.json",
       "icon.png",

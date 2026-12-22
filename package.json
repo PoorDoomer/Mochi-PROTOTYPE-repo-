@@ -58,6 +58,8 @@
     "probe:streaming": "node scripts/probe-streaming-live.mjs",
     "probe:reader:live": "node scripts/probe-reader-live.mjs",
     "benchmark:sota": "node scripts/benchmark-sota.mjs",
+    "benchmark:player:sota": "node scripts/benchmark-player-sota.mjs",
+    "gate:player": "node scripts/gate-player.mjs",
     "reader:core:demo": "vite --open /packages/reader-core/demo/index.html"
   },
   "dependencies": {
@@ -68,6 +70,7 @@
     "drizzle-orm": "0.45.2",
     "fflate": "^0.8.2",
     "hls.js": "^1.7.3",
+    "ip": "file:./vendor/ip-compat",
     "linkedom": "^0.18.13",
     "lucide-react": "^0.468.0",
     "openid-client": "^6.9.1",
@@ -77,8 +80,7 @@
     "shaka-player": "5.2.13",
     "swagger-ui-dist": "^5.33.1",
     "undici": "^8.11.2",
-    "webtorrent": "^3.0.21",
-    "ip": "file:./vendor/ip-compat"
+    "webtorrent": "^3.0.21"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",

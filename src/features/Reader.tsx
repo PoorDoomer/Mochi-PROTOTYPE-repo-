@@ -1,15 +1,37 @@
 import { subtitleChoices, type Subtitle } from "../core/streamSearch";
+import { fetchAniSkipSegments } from "../core/player/skip-segments";
+import type { PlaybackSegment } from "../player-core/index.ts";
 import { Cover, kindLabels } from "../components/ui";
 import { BookTools } from "./BookTools";
 import {
   streamSearch,
   streamDetails,
+  releaseDetails,
+  releaseFingerprint,
   rankStreams,
   streamCodecSupported,
   streamOutcomeLabel,
   type StreamOutcome,
   type Stream,
 } from "../core/streamSearch";
+import { releaseMatchScore } from "../player-core/index.ts";
+
+const releaseFingerprintKey = (mediaId: string) =>
+  `mochi.releaseFingerprint.${mediaId}`;
+function readPreferredRelease(mediaId: string): string {
+  try {
+    return localStorage.getItem(releaseFingerprintKey(mediaId)) || "";
+  } catch {
+    return "";
+  }
+}
+function rememberRelease(mediaId: string, stream: Stream) {
+  try {
+    const fingerprint = releaseFingerprint(stream);
+    if (fingerprint)
+      localStorage.setItem(releaseFingerprintKey(mediaId), fingerprint);
+  } catch {}
+}
 import { pageAnchor } from "../core/journeys";
 import { paginate, pageForOffset } from "../core/textPages";
 import { useMemo, useLayoutEffect, useEffect, useRef, useState } from "react";
@@ -198,6 +220,11 @@ export function Reader({
   const [limit, setLimit] = useState(30);
   const [order, setOrder] = useState(app.prefs.videoQuality || "auto");
   const [pinned, setPinned] = useState<Stream[]>([]);
+  const [preferredFingerprint, setPreferredFingerprint] = useState(() =>
+    readPreferredRelease(media.id),
+  );
+  const [skipSegments, setSkipSegments] = useState<PlaybackSegment[]>([]);
+  const autoPlayNext = useRef(false);
   const [provider, setProvider] = useState("");
   const [streamFilter, setStreamFilter] = useState("");
   const [directOnly, setDirectOnly] = useState(false);
@@ -225,6 +252,45 @@ export function Reader({
     ? { ...media, sourceId: episodeFilter.episode }
     : media;
   const playbackKey = media.id + "|" + (episodeFilter.episode || "work");
+  useEffect(() => {
+    setPreferredFingerprint(readPreferredRelease(media.id));
+  }, [media.id]);
+  useEffect(() => {
+    setSkipSegments([]);
+    const malId = media.identifiers?.mal;
+    const episodeNumber =
+      episodeFilter.episode || new URLSearchParams(app.search).get("episode");
+    if (!malId || !episodeNumber) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 3500);
+    void fetchAniSkipSegments(
+      malId,
+      episodeNumber,
+      fetch,
+      controller.signal,
+    ).then((segments) => {
+      if (!controller.signal.aborted) setSkipSegments(segments);
+    });
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [media.identifiers?.mal, episodeFilter.episode, app.search]);
+  const nextEpisode = useMemo(() => {
+    if (!episodes.length || !episodeFilter.episode) return null;
+    const index = episodes.findIndex(
+      (item) => item.id === episodeFilter.episode,
+    );
+    if (index < 0 || index + 1 >= episodes.length) return null;
+    const next = episodes[index + 1];
+    return {
+      title: `S${next.season} · E${next.episode}${next.title ? " · " + next.title : ""}`,
+      onPlay: () => {
+        autoPlayNext.current = true;
+        setEpisodeFilter({ episode: next.id });
+      },
+    };
+  }, [episodes, episodeFilter.episode]);
   const savePlaybackPosition = (result: {
     seconds?: number;
     duration?: number;
@@ -743,9 +809,37 @@ export function Reader({
                 found += result.streams.length;
                 setStreams((previous) => previous.concat(result.streams));
                 setLoading(false);
+                if (autoPlayNext.current) {
+                  const preferred = readPreferredRelease(media.id);
+                  if (preferred) {
+                    const match = result.streams
+                      .map((stream) => ({
+                        stream,
+                        score: releaseMatchScore(stream, preferred),
+                      }))
+                      .filter(
+                        (item) =>
+                          item.score >= 80 &&
+                          (item.stream.url || item.stream.infoHash),
+                      )
+                      .sort((a, b) => b.score - a.score)[0]?.stream;
+                    if (match) {
+                      autoPlayNext.current = false;
+                      rememberRelease(media.id, match);
+                      setPreferredFingerprint(releaseFingerprint(match));
+                      if (match.url && /^https:\/\//.test(match.url)) {
+                        setError("");
+                        setVideo(match.url);
+                      } else if (match.infoHash) {
+                        void startTorrent(match);
+                      }
+                    }
+                  }
+                }
               }
             },
           );
+          if (!cancelled && autoPlayNext.current) autoPlayNext.current = false;
           if (!found && !failed && !cancelled && candidates.length)
             throw new Error(
               zero.length
@@ -772,11 +866,18 @@ export function Reader({
       controller.abort();
       subtitleRequest.current?.abort();
       torrentRequest.current++;
-      void nativeStream?.stopTorrent?.();
       urls.forEach(URL.revokeObjectURL);
       disposeBook?.();
     };
   }, [media.id, retry, episodeFilter.episode]);
+  useEffect(
+    () => () => {
+      // Keep the torrent swarm alive across episode changes (same-hash reuse)
+      // and only tear it down when leaving the title.
+      void nativeStream?.stopTorrent?.();
+    },
+    [media.id],
+  );
   useEffect(() => {
     try {
       localStorage.setItem("mochi.epub.layout", epubLayout);
@@ -896,38 +997,91 @@ export function Reader({
   }, [immersive, isVideo, page, max, step, loading, error, text]);
   const filtering = streamFilter.trim().toLowerCase();
   const ranked = useMemo(() => {
-    if (!pinned.length) return rankStreams(streams, order);
+    const ordered = rankStreams(streams, order, preferredFingerprint);
+    if (!pinned.length) return ordered;
     const frozen = new Set(pinned);
-    return [
-      ...pinned,
-      ...rankStreams(
-        streams.filter((s) => !frozen.has(s)),
-        order,
-      ),
-    ];
-  }, [streams, pinned, order]);
+    return [...pinned, ...ordered.filter((s) => !frozen.has(s))];
+  }, [streams, pinned, order, preferredFingerprint]);
+  const rememberStream = (s: Stream) => {
+    rememberRelease(media.id, s);
+    setPreferredFingerprint(releaseFingerprint(s));
+  };
+  function chooseStream(s: Stream | undefined) {
+    if (!s) return;
+    if (s.url && /^https:\/\//.test(s.url)) {
+      rememberStream(s);
+      setError("");
+      setVideo(s.url);
+      return;
+    }
+    if (s.infoHash && nativeStream?.streamTorrent) {
+      rememberStream(s);
+      void startTorrent(s);
+      return;
+    }
+    if (s.externalUrl && /^https:\/\//.test(s.externalUrl))
+      window.open(s.externalUrl, "_blank", "noopener,noreferrer");
+  }
   const streamKeys = useMemo(
     () => new Map(streams.map((s, i) => [s, i])),
     [streams],
   );
-  const shown = ranked.filter(
-    (s) =>
-      (!provider || provider === s.mochiAddonId) &&
-      (!directOnly || /^https:\/\//.test(s.url || "")) &&
-      (!filtering ||
-        [
-          s.name,
-          s.title,
-          s.description,
-          s.behaviorHints?.filename,
-          s.mochiAddonName,
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(filtering)),
-  );
+  const shown = ranked.filter((s) => {
+    if (provider && provider !== s.mochiAddonId) return false;
+    if (directOnly && !/^https:\/\//.test(s.url || "")) return false;
+    if (!filtering) return true;
+    const release = releaseDetails(s);
+    return [
+      s.name,
+      s.title,
+      s.description,
+      s.behaviorHints?.filename,
+      s.mochiAddonName,
+      release.badges.join(" "),
+      release.codecLabel,
+      release.audio,
+      release.releaseGroup,
+      release.resolutionLabel,
+    ]
+      .join(" ")
+      .toLowerCase()
+      .includes(filtering);
+  });
+  async function fetchSubtitleTracksForNative(): Promise<Subtitle[]> {
+    const target = streamTarget(streamMedia);
+    const sources = addons.filter((a) =>
+      supportsResource(a, "subtitles", target.type, target.id),
+    );
+    if (!sources.length) return [];
+    const seen = new Set<string>();
+    const tracks: Subtitle[] = [];
+    const results = await Promise.allSettled(
+      sources.map(async (a) => {
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), 3500);
+        try {
+          const d = await api<{ subtitles: unknown }>("/addons/resource", {
+            method: "POST",
+            signal: controller.signal,
+            body: JSON.stringify({
+              endpoint: a.endpoint,
+              resource: "subtitles",
+              ...target,
+            }),
+          });
+          return subtitleChoices(d.subtitles, a.name, seen);
+        } finally {
+          window.clearTimeout(timer);
+        }
+      }),
+    );
+    for (const result of results)
+      if (result.status === "fulfilled") tracks.push(...result.value);
+    return tracks;
+  }
   async function startTorrent(s: Stream) {
     if (activeTorrentStart.current || !nativeStream?.streamTorrent || !s.infoHash) return;
+    rememberStream(s);
     const started = performance.now();
     const request = ++torrentRequest.current;
     activeTorrentStart.current = true;
@@ -975,6 +1129,10 @@ export function Reader({
           key: playbackKey,
         });
         stage = "native-player";
+        const nativeSubtitleTracks =
+          subtitles.length > 0
+            ? subtitles
+            : await fetchSubtitleTracksForNative();
         const result = await nativeStream.playTorrent(
           {
             index: selected.index,
@@ -983,6 +1141,12 @@ export function Reader({
             resume: checkpoint?.seconds || 0,
             logo: viewMedia.logo,
             background: viewMedia.background,
+            subtitles: nativeSubtitleTracks.map((track) => ({
+              url: track.url,
+              lang: track.lang,
+              label: track.label,
+            })),
+            positionKey: playbackKey,
           },
         );
         if (request === torrentRequest.current) {
@@ -1675,6 +1839,10 @@ export function Reader({
                 setTorrentLoading(true);
                 setError("");
                 try {
+                  const nativeSubtitleTracks =
+                    subtitles.length > 0
+                      ? subtitles
+                      : await fetchSubtitleTracksForNative();
                   const result = await nativeStream.playTorrent!({
                     index: nativeTorrent.index,
                     token: nativeTorrent.token,
@@ -1682,6 +1850,12 @@ export function Reader({
                     resume: checkpoint?.seconds || 0,
                     logo: viewMedia.logo,
                     background: viewMedia.background,
+                    subtitles: nativeSubtitleTracks.map((track) => ({
+                      url: track.url,
+                      lang: track.lang,
+                      label: track.label,
+                    })),
+                    positionKey: playbackKey,
                   });
                   if (request === torrentRequest.current)
                     savePlaybackPosition(result);
@@ -1767,6 +1941,8 @@ export function Reader({
             onPosition={(seconds, duration) =>
               savePlaybackPosition({ seconds, duration })
             }
+            nextEpisode={nextEpisode}
+            skipSegments={skipSegments}
             videoRef={videoRef}
             onProgress={(ratio) => {
               if (media.kind === "movie" && ratio >= 0.98)
@@ -1796,6 +1972,14 @@ export function Reader({
           >
             <div className="shelf-options">
               <h2>Choose a stream</h2>
+              {shown.length > 0 && (
+                <button
+                  className="button primary"
+                  onClick={() => chooseStream(shown[0])}
+                >
+                  <Play size={15} /> Play best
+                </button>
+              )}
               <span role="status">
                 {shown.length} available
                 {pending > 0 ? " · " + pending + " sources still looking…" : ""}
@@ -1848,6 +2032,31 @@ export function Reader({
                 value={streamFilter}
                 onChange={(e) => setStreamFilter(e.target.value)}
               />
+              <div
+                className="stream-quick-filters"
+                role="group"
+                aria-label="Quick stream filters"
+              >
+                {["1080p", "4K", "Dual Audio", "Cached", "H.264"].map(
+                  (label) => {
+                    const active =
+                      streamFilter.trim().toLowerCase() === label.toLowerCase();
+                    return (
+                      <button
+                        key={label}
+                        type="button"
+                        className="stream-chip"
+                        aria-pressed={active}
+                        onClick={() =>
+                          setStreamFilter(active ? "" : label)
+                        }
+                      >
+                        {label}
+                      </button>
+                    );
+                  },
+                )}
+              </div>
               <button
                 className="button"
                 aria-pressed={directOnly}
@@ -1886,6 +2095,7 @@ export function Reader({
             </details>
             {shown.slice(0, limit).map((s, i) => {
               const d = streamDetails(s);
+              const release = releaseDetails(s);
               return (
                 <div
                   className="stream"
@@ -1926,6 +2136,16 @@ export function Reader({
                           <span key={label}>{label}</span>
                         ))}
                     </div>
+                    {release.badges.length > 0 && (
+                      <div className="stream-badges">
+                        {release.badges
+                          .filter((label) => label !== d.size && label !== d.audio)
+                          .slice(0, 8)
+                          .map((label) => (
+                            <span key={label}>{label}</span>
+                          ))}
+                      </div>
+                    )}
                     {(s.title || s.description) && (
                       <details>
                         <summary>
@@ -1940,10 +2160,7 @@ export function Reader({
                   {s.url && /^https:\/\//.test(s.url || "") ? (
                     <button
                       className="button primary"
-                      onClick={() => {
-                        setError("");
-                        setVideo(s.url!);
-                      }}
+                      onClick={() => chooseStream(s)}
                     >
                       <Play size={15} />
                       Play

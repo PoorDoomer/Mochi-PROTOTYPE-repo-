@@ -97,6 +97,68 @@ test("PDF reader offers fit modes, deferred text layer, continuous scroll and se
   ).toBeVisible();
 });
 
+test("PDF pages first rendered in night mode stay visible when night mode is turned off", async ({
+  page,
+}) => {
+  await readFixture(page, "little.pdf");
+  await expect(page.getByLabel("PDF page", { exact: true })).toBeVisible();
+  // Turn night mode on before opening the second page in continuous mode so
+  // that page's canvas goes through the night shader its first time.
+  await page.getByRole("button", { name: "PDF night mode" }).click();
+  await expect(
+    page.getByRole("button", { name: "PDF night mode" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page
+    .getByLabel("PDF layout", { exact: true })
+    .selectOption("continuous");
+  const second = page.locator("[data-pdf-page]").nth(1);
+  await expect(second).toBeVisible();
+  await expect(second).toHaveClass(/is-ready/);
+  await expect(second).toHaveAttribute("data-night", "1");
+  const canvas = second.locator("canvas");
+  // The page canvas must keep its 2D context even while night mode uses the
+  // WebGL shader. Mixing contexts on one canvas locks out 2D and previously
+  // left the page blank when night mode was switched back off.
+  await expect
+    .poll(() =>
+      canvas.evaluate((node) => (node as HTMLCanvasElement).getContext("2d") !== null),
+    )
+    .toBe(true);
+
+  await page.getByRole("button", { name: "PDF night mode" }).click();
+  await expect(second).toHaveAttribute("data-night", "0");
+  // After the redraw the normal page pixels (dark text with alpha) must return
+  // instead of a blank canvas.
+  await expect
+    .poll(
+      () =>
+        canvas.evaluate((node) => {
+          const target = node as HTMLCanvasElement;
+          const context = target.getContext("2d");
+          if (!context) return 0;
+          const { data } = context.getImageData(
+            0,
+            0,
+            target.width,
+            target.height,
+          );
+          let ink = 0;
+          for (let index = 0; index < data.length; index += 4) {
+            if (
+              data[index + 3] > 0 &&
+              data[index] < 128 &&
+              data[index + 1] < 128 &&
+              data[index + 2] < 128
+            )
+              ink++;
+          }
+          return ink;
+        }),
+      { timeout: 15000 },
+    )
+    .toBeGreaterThan(20);
+});
+
 test("EPUB reader updates CSS variables live, preps next chapter, searches, shows footnotes and paginates columns", async ({
   page,
 }) => {

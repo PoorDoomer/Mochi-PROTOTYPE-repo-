@@ -1,4 +1,9 @@
 import type { Preferences } from "./types";
+import {
+  parseRelease,
+  releaseFingerprint,
+  releaseMatchScore,
+} from "../player-core/index.ts";
 type Source = { id: string; name: string };
 export interface Stream {
   name?: string;
@@ -9,6 +14,7 @@ export interface Stream {
   infoHash?: string;
   fileIdx?: number;
   behaviorHints?: { filename?: string };
+  languages?: string[];
   mochiAddonId: string;
   mochiAddonName: string;
 }
@@ -60,27 +66,21 @@ function normalize(value: unknown, source: Source): Stream[] {
   ];
 }
 export function streamDetails(s: Partial<Stream>) {
-  const description = [
-    s.name,
-    s.title,
-    s.description,
-    s.behaviorHints?.filename,
-  ].join(" ");
-  const resolution =
-    Number(description.match(/\b(2160|1440|1080|720|576|480|360)p?\b/i)?.[1]) ||
-    (/\b4k\b/i.test(description) ? 2160 : 0);
-  const codec = description
-    .match(/\b(?:[hx]\.?26[45]|hevc|av1|vp9)\b/i)?.[0]
-    ?.toUpperCase();
-  const audio = description
-    .match(
-      /\b(?:ddp?|eac3|ac3|atmos|dts|aac|truehd|multi audio|dual audio)\b/i,
-    )?.[0]
-    ?.toUpperCase();
-  const size = description.match(/\b\d+(?:[.,]\d+)?\s*[GMT]i?B\b/i)?.[0];
-  const peers = Number(description.match(/👤\s*(\d+)/)?.[1]) || 0;
-  return { resolution, codec, audio, size, peers };
+  const release = parseRelease(s);
+  return {
+    resolution: release.resolution,
+    codec: release.codecLabel,
+    audio: release.audio,
+    size: release.sizeLabel,
+    peers: release.peers,
+    release,
+  };
 }
+/** Full structured release metadata for the smart stream picker. */
+export function releaseDetails(s: Partial<Stream>) {
+  return parseRelease(s);
+}
+export { releaseFingerprint };
 // This device's MSE decoders. HEVC on Windows is hardware-backed, so a GPU
 // without Main10 support accepts hvc1.1 (Main) but refuses hvc1.2 (Main10).
 function supportedCodecs() {
@@ -109,31 +109,18 @@ function supportedCodecs() {
 export function streamCodecSupported(s: Partial<Stream>) {
   const support = supportedCodecs();
   if (!support) return true;
-  const description = [
-    s.name,
-    s.title,
-    s.description,
-    s.behaviorHints?.filename,
-  ].join(" ");
-  const { codec } = streamDetails(s);
-  if (codec === "AV1") return support.av1;
-  if (codec === "VP9") return support.vp9;
-  if (codec === "HEVC" || codec === "H265" || codec === "H.265" ||
-    codec === "X265" || codec === "X.265") {
-    const tenBit =
-      /\b(?:10\s*-?bits?|hi10p?|hdr(?:10)?\+?|hlg|dolby\s*vision|do?vi|dv)\b/i.test(
-        description,
-      );
-    return tenBit ? support.hevc10 : support.hevc;
-  }
-  if (codec === "H264" || codec === "H.264" || codec === "X264" || codec === "X.264")
-    return support.h264;
+  const release = parseRelease(s);
+  if (release.codec === "av1") return support.av1;
+  if (release.codec === "vp9") return support.vp9;
+  if (release.codec === "hevc") return release.tenBit ? support.hevc10 : support.hevc;
+  if (release.codec === "h264") return support.h264;
   return true;
 }
 // A quality preference orders source choices without changing the underlying ABR.
 export function rankStreams<T extends Partial<Stream>>(
   items: T[],
   quality: Preferences["videoQuality"],
+  preferredFingerprint = "",
 ) {
   const target =
     quality === "data-saver"
@@ -143,17 +130,21 @@ export function rankStreams<T extends Partial<Stream>>(
         : 1080;
   return items
     .map((s) => {
-      const { resolution, peers } = streamDetails(s);
-      const distance = resolution
-        ? Math.abs(resolution - target) * (resolution > target ? 2 : 1)
+      const release = parseRelease(s);
+      const distance = release.resolution
+        ? Math.abs(release.resolution - target) *
+          (release.resolution > target ? 2 : 1)
         : 1000;
       return {
         s,
         score:
           (s.url ? 0 : s.infoHash ? 10000 : 20000) +
           distance -
-          Math.min(100, peers) +
-          (streamCodecSupported(s) ? 0 : 4000),
+          Math.min(100, release.peers) +
+          (streamCodecSupported(s) ? 0 : 4000) -
+          (preferredFingerprint
+            ? releaseMatchScore(release, preferredFingerprint) * 0.5
+            : 0),
       };
     })
     .sort((a, b) => a.score - b.score)

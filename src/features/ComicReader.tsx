@@ -3,14 +3,10 @@ import { useApp } from "../core/Store";
 import { ZoomSurface } from "../components/ZoomSurface";
 import { stripWindow } from "../core/reader-performance";
 import { comicUrlWindow } from "../core/reader-formats";
+import { createComicAssetCache } from "../core/reader/comic-assets";
+import type { ComicPageAsset } from "../core/reader/comic-assets";
 
-export interface ComicPageAsset {
-  name: string;
-  type: string;
-  /** Eager bytes for small in-memory maps; streamed archives use `load`. */
-  bytes?: Uint8Array;
-  load?: () => Promise<Uint8Array>;
-}
+export type { ComicPageAsset } from "../core/reader/comic-assets";
 
 export function ComicReader({
   pages,
@@ -28,13 +24,13 @@ export function ComicReader({
   wide: boolean;
 }) {
   const app = useApp();
-  const cacheRef = useRef(new Map<number, string>());
-  const pendingRef = useRef(new Set<number>());
-  const keepRef = useRef(new Set<number>());
-  const lastPagesRef = useRef<ComicPageAsset[] | null>(null);
-  const mountedRef = useRef(true);
   const stripRef = useRef<HTMLDivElement>(null);
   const [urls, setUrls] = useState<Record<number, string>>({});
+  const cacheRef = useRef<ReturnType<typeof createComicAssetCache> | null>(null);
+  if (!cacheRef.current)
+    cacheRef.current = createComicAssetCache({
+      onChange: (next) => setUrls(next),
+    });
   const [ratios, setRatios] = useState<Record<number, number>>({});
   const [mode, setMode] = useState<"paged" | "vertical">(() => {
     try {
@@ -55,26 +51,18 @@ export function ComicReader({
   }, [mode]);
 
   useEffect(() => {
-    mountedRef.current = true;
+    const cache = cacheRef.current;
     return () => {
-      mountedRef.current = false;
-      for (const url of cacheRef.current.values()) URL.revokeObjectURL(url);
-      cacheRef.current.clear();
-      pendingRef.current.clear();
-      keepRef.current.clear();
+      cache?.dispose();
     };
   }, []);
 
   // Only the current pages and a bounded neighborhood keep object URLs alive.
   // Archive assets are streamed lazily on demand and revoked outside the window.
+  // The cache invalidates pending loads when the page set changes, so a stale
+  // archive read can never resolve into the new chapter.
   useEffect(() => {
     if (!pages.length) return;
-    if (lastPagesRef.current !== pages) {
-      for (const url of cacheRef.current.values()) URL.revokeObjectURL(url);
-      cacheRef.current.clear();
-      pendingRef.current.clear();
-      lastPagesRef.current = pages;
-    }
     const window =
       mode === "paged"
         ? comicUrlWindow({
@@ -89,43 +77,8 @@ export function ComicReader({
             for (let i = range.start; i <= range.end; i++) indices.push(i);
             return indices;
           })();
-    const keep = new Set(window);
-    keepRef.current = keep;
-    let changed = false;
-    for (const [index, url] of [...cacheRef.current]) {
-      if (keep.has(index)) continue;
-      URL.revokeObjectURL(url);
-      cacheRef.current.delete(index);
-      changed = true;
-    }
-    const commit = (index: number, asset: ComicPageAsset, bytes: Uint8Array) => {
-      if (!mountedRef.current || !keepRef.current.has(index)) return;
-      if (cacheRef.current.has(index)) return;
-      const url = URL.createObjectURL(
-        new Blob([bytes as BlobPart], { type: asset.type }),
-      );
-      cacheRef.current.set(index, url);
-      setUrls(Object.fromEntries(cacheRef.current));
-    };
-    for (const index of window) {
-      if (cacheRef.current.has(index) || pendingRef.current.has(index)) continue;
-      const asset = pages[index];
-      if (!asset) continue;
-      if (asset.bytes) {
-        commit(index, asset, asset.bytes);
-        changed = true;
-      } else if (asset.load) {
-        pendingRef.current.add(index);
-        void asset
-          .load()
-          .then((bytes) => commit(index, asset, bytes))
-          .catch(() => {})
-          .finally(() => pendingRef.current.delete(index));
-      }
-    }
-    if (changed || Object.keys(urls).length !== cacheRef.current.size)
-      setUrls(Object.fromEntries(cacheRef.current));
-    // `urls` intentionally omitted: this effect owns the URL cache.
+    setUrls(cacheRef.current!.sync(pages, window));
+    // `urls` intentionally omitted: the cache owns the URL lifecycle.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pages, safePage, mode, spread]);
 

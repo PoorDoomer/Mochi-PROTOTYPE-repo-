@@ -1,0 +1,22 @@
+{
+  "name": "@mochi/player-core",
+  "version": "0.1.0",
+  "description": "Framework-free streaming player core: release intelligence and fingerprinting, subtitle engine, timeline segments and playback state machine, extracted from Mochi.",
+  "type": "module",
+  "license": "MIT",
+  "main": "./src/index.ts",
+  "module": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./release": "./src/release.ts",
+    "./subtitles": "./src/subtitles.ts",
+    "./segments": "./src/segments.ts",
+    "./state-machine": "./src/state-machine.ts"
+  },
+  "files": ["src", "README.md"],
+  "scripts": {
+    "test": "node --test ../../tests/player-core.test.mjs ../../tests/player-subtitles.test.mjs ../../tests/player-segments.test.mjs"
+  },
+  "keywords": ["player", "streaming", "subtitles", "torrent", "sota", "web-player"]
+}

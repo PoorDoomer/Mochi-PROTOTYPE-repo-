@@ -724,3 +724,59 @@ test("mocked native metadata failure stops loading without falsely reporting mis
     page.getByRole("dialog", { name: "Audio options" }),
   ).not.toContainText("This file has no audio track");
 });
+
+test("cinema audio/video enhancements, subtitle style, dual addon subtitles and local subtitle drop work", async ({
+  page,
+}) => {
+  await fixture(page, "audio");
+  await page.route("**/api/subtitle", (route) =>
+    route.fulfill({
+      json: {
+        text: "WEBVTT\n\n00:00:00.000 --> 00:00:10.000\nHello subtitle\n",
+      },
+    }),
+  );
+  await openVideo(page);
+  await page
+    .getByRole("button", { name: "Player settings", exact: true })
+    .click();
+  await page.getByLabel("Audio enhancement", { exact: true }).selectOption("night");
+  await page.getByLabel("Video effect", { exact: true }).selectOption("sharp");
+  await expect(page.locator(".player-shader-canvas")).toHaveClass(/is-active/);
+  await page.getByLabel("Video effect", { exact: true }).selectOption("off");
+  await page
+    .getByRole("button", { name: "Close player options", exact: true })
+    .click();
+
+  await page.getByRole("button", { name: "Subtitles", exact: true }).click();
+  await expect(page.getByLabel("Subtitle size", { exact: true })).toBeVisible();
+  await page.getByRole("radio", { name: /English/ }).click();
+  await page
+    .getByLabel("Secondary subtitle", { exact: true })
+    .selectOption({ label: "English" });
+  await expect(page.getByLabel("Secondary subtitle")).toHaveValue(/.+/);
+
+  await page.evaluate(() => {
+    const file = new File(
+      ["1\n00:00:00,000 --> 00:00:08,000\nLocal dropped subtitle\n"],
+      "local.srt",
+      { type: "application/x-subrip" },
+    );
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    const player = document.querySelector(".mochi-player")!;
+    player.dispatchEvent(
+      new DragEvent("dragover", { bubbles: true, dataTransfer: transfer }),
+    );
+    player.dispatchEvent(
+      new DragEvent("drop", { bubbles: true, dataTransfer: transfer }),
+    );
+  });
+  await page.locator("video").evaluate((video: HTMLVideoElement) => {
+    video.currentTime = 0.2;
+    void video.play();
+  });
+  await expect(page.locator(".player-subtitle-overlay")).toContainText(
+    "Local dropped subtitle",
+  );
+});
