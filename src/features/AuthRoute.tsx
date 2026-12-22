@@ -1,6 +1,25 @@
 import { useEffect, useState } from "react";
 import { api } from "../providers";
 
+function safeReturnTo(raw: string | null, fallback: string) {
+  if (
+    !raw ||
+    raw.length > 500 ||
+    !raw.startsWith("/") ||
+    raw.startsWith("//") ||
+    /[\\\u0000-\u001f\u007f]/.test(raw)
+  )
+    return fallback;
+  try {
+    const resolved = new URL(raw, location.origin);
+    return resolved.origin === location.origin
+      ? resolved.pathname + resolved.search + resolved.hash
+      : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 /**
  * Client-side fallback for auth entry links. Newer local servers redirect
  * /auth/signin and /auth/signout before the app loads; this keeps older local
@@ -10,9 +29,7 @@ export function AuthRoute({ action }: { action: "signin" | "signout" }) {
   const [message, setMessage] = useState("One little moment…");
   useEffect(() => {
     const query = new URLSearchParams(location.search);
-    const raw = query.get("return_to") || "/";
-    const returnTo =
-      raw.startsWith("/") && !raw.startsWith("//") ? raw : "/";
+    const returnTo = safeReturnTo(query.get("return_to"), "/");
     let cancelled = false;
     const go = (url: string) => {
       if (!cancelled) location.replace(url);

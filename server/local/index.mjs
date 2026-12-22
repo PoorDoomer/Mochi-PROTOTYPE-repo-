@@ -242,7 +242,9 @@ export async function startLocal({
       } else if (url.pathname.startsWith("/api/auth/identity/")) {
         if (!identityService) response = new Response("Not found", { status: 404 });
         else if (url.pathname === "/api/auth/identity/login")
-          response = await identityService.login(request);
+          response = await identityService.login(request, {
+            clientIp: requestClientIp(req, Boolean(normalizedOrigin)),
+          });
         else if (url.pathname === "/api/auth/identity/callback")
           response = await identityService.callback(request);
         else response = new Response("Not found", { status: 404 });

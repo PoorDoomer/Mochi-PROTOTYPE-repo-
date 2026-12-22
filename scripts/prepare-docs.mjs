@@ -107,15 +107,23 @@ const skip = new Set([
 ]);
 async function collect(dir = "") {
   for (const entry of await readdir(dir || ".", { withFileTypes: true })) {
+    const sensitiveName =
+      /^(?:identity-desu|data|backups?|\.ssh|\.aws|\.gnupg)$/i.test(entry.name) ||
+      /^(?:local|key|signing)\.properties$|^\.(?:npmrc|netrc)|^google-services\.json$|^GoogleService-Info\.plist$|\.(?:jks|keystore|p12|pfx|pem|key|crt|p8|mobileprovision|apk|aab|ipa|dmg|exe|sqlite|sqlite-shm|sqlite-wal|db|zip|gpg|bak)$/i.test(entry.name) ||
+      /^(?:integration-key|owner-setup\.txt|identity-secret)$/i.test(entry.name) ||
+      /^(?:id_rsa|id_dsa|id_ecdsa|id_ed25519)(?:\.pub)?$/i.test(entry.name) ||
+      /\.mochi-backup$/i.test(entry.name);
     if (
       skip.has(entry.name) ||
-      /^(?:local|key|signing)\.properties$|^\.(?:npmrc|netrc)|^google-services\.json$|^GoogleService-Info\.plist$|\.(?:jks|keystore|p12|pfx|pem|key|mobileprovision|apk|aab|ipa|dmg|exe|sqlite|db)$/i.test(entry.name) ||
+      sensitiveName ||
       entry.name.startsWith(".env") ||
       entry.name === "mochi-source.zip" ||
       entry.name.endsWith(".log") ||
       (!dir && entry.name.endsWith(".png"))
     )
       continue;
+    if (entry.isSymbolicLink())
+      throw Error("Refusing to package symlink: " + path.posix.join(dir, entry.name));
     const name = path.posix.join(dir, entry.name);
     if (
       name.startsWith("desktop/server") ||

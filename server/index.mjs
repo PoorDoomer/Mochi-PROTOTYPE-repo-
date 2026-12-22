@@ -143,12 +143,6 @@ async function api(request, env) {
     cross || (deviceRoute(path) && request.headers.has("authorization"))
       ? device?.user || null
       : identity(request, env);
-  if (path.startsWith("/api/pair/")) return pair(request, db, user, device);
-  if (deviceRoute(path) && request.headers.has("authorization") && !device)
-    return json(
-      { error: "Your community session expired. Connect again." },
-      401,
-    );
   if (
     user &&
     db &&
@@ -181,6 +175,12 @@ async function api(request, env) {
         403,
       );
   }
+  if (path.startsWith("/api/pair/")) return pair(request, db, user, device);
+  if (deviceRoute(path) && request.headers.has("authorization") && !device)
+    return json(
+      { error: "Your community session expired. Connect again." },
+      401,
+    );
   if (path === "/api/anime-map" && request.method === "GET")
     return json(await animeMapping(u.searchParams.get("mal") || ""));
   if (path === "/api/stream-ids" && request.method === "GET")
@@ -734,7 +734,12 @@ async function handleRequest(request, env) {
           status: 302,
           headers: {
             Location:
-              dest.startsWith("/") && !dest.startsWith("//") ? dest : "/",
+              dest.length <= 500 &&
+              dest.startsWith("/") &&
+              !dest.startsWith("//") &&
+              !/[\\\u0000-\u001f\u007f]/.test(dest)
+                ? dest
+                : "/",
             "Set-Cookie": out
               ? "mochi-dev-user=; Path=/; Max-Age=0"
               : "mochi-dev-user=1; Path=/; HttpOnly; SameSite=Lax",

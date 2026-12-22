@@ -204,14 +204,24 @@ function cookieValue(request, name) {
   );
 }
 
-function safeReturnTo(value) {
-  return typeof value === "string" &&
-    value.length <= 500 &&
-    value.startsWith("/") &&
-    !value.startsWith("//") &&
-    !/[\u0000-\u001f]/.test(value)
-    ? value
-    : "/community";
+function safeReturnTo(value, origin = null) {
+  const fallback = "/community";
+  if (
+    typeof value !== "string" ||
+    value.length > 500 ||
+    !value.startsWith("/") ||
+    value.startsWith("//") ||
+    /[\\\u0000-\u001f\u007f]/.test(value)
+  )
+    return fallback;
+  if (!origin) return value;
+  try {
+    const resolved = new URL(value, origin.origin);
+    if (resolved.origin !== origin.origin) return fallback;
+    return resolved.pathname + resolved.search + resolved.hash;
+  } catch {
+    return fallback;
+  }
 }
 
 export function createIdentityService({
@@ -225,6 +235,25 @@ export function createIdentityService({
   db.exec(
     "CREATE TABLE IF NOT EXISTS identity_transactions(state TEXT PRIMARY KEY,verifier TEXT NOT NULL,nonce TEXT NOT NULL,return_to TEXT NOT NULL,expires INTEGER NOT NULL)",
   );
+  const loginAttempts = new Map();
+  function loginAllowed(key) {
+    const now = Date.now();
+    const recent = (loginAttempts.get(key) || []).filter(
+      (stamp) => stamp > now - 60000,
+    );
+    if (recent.length >= 30) {
+      loginAttempts.set(key, recent);
+      return false;
+    }
+    recent.push(now);
+    loginAttempts.set(key, recent);
+    if (loginAttempts.size > 5000) {
+      for (const [bucket, stamps] of loginAttempts)
+        if (!stamps.some((stamp) => stamp > now - 60000))
+          loginAttempts.delete(bucket);
+    }
+    return true;
+  }
   const errorRedirect = () => {
     const response = new Response(null, {
       status: 302,
@@ -236,9 +265,11 @@ export function createIdentityService({
     response.headers.append("Set-Cookie", stateCookie(secure, "", true));
     return response;
   };
-  async function login(request) {
+  async function login(request, context = {}) {
     const url = new URL(request.url);
-    const returnTo = safeReturnTo(url.searchParams.get("return_to"));
+    if (!loginAllowed(String(context.clientIp || "unknown")))
+      return errorRedirect();
+    const returnTo = safeReturnTo(url.searchParams.get("return_to"), publicOrigin);
     let transaction;
     try {
       transaction = await client.begin();

@@ -20,7 +20,10 @@ const secretMarkers = [
   "HASH_MARKER_8f3a",
   "SALT_MARKER_91bc",
   "EMAIL_MARKER_owner@example.com",
+  "IDENTITY_EMAIL_MARKER_identity@example.com",
   "SESSION_MARKER_d2e4",
+  "PAIR_SESSION_MARKER_77ab",
+  "FORUM_SESSION_MARKER_88cd",
   "VAULT_MARKER_ciphertext",
 ];
 const workspaceMarker = "WORKSPACE_PAYLOAD_MARKER_77";
@@ -97,7 +100,8 @@ async function seed(dataDir) {
   const raw = database.raw;
   raw.exec(
     "CREATE TABLE IF NOT EXISTS local_accounts(id TEXT PRIMARY KEY,name TEXT NOT NULL,email TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,password TEXT NOT NULL,admin INTEGER NOT NULL DEFAULT 0);" +
-      "CREATE TABLE IF NOT EXISTS local_sessions(token TEXT PRIMARY KEY,user_id TEXT NOT NULL,expires INTEGER NOT NULL);",
+      "CREATE TABLE IF NOT EXISTS local_sessions(token TEXT PRIMARY KEY,user_id TEXT NOT NULL,expires INTEGER NOT NULL);" +
+      "CREATE TABLE IF NOT EXISTS local_identities(subject TEXT PRIMARY KEY,user_id TEXT NOT NULL,email TEXT NOT NULL,name TEXT NOT NULL,updated_at INTEGER NOT NULL);",
   );
   raw
     .prepare("INSERT INTO threads(id,media_id,media_title,title,body,author_id,author,category,spoiler,locked,created_at,channel,scope) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
@@ -129,11 +133,26 @@ async function seed(dataDir) {
     .prepare("INSERT INTO settings(key,value) VALUES(?,?)")
     .run("ownerUserId", "u1");
   raw
+    .prepare("INSERT INTO settings(key,value) VALUES(?,?)")
+    .run("pair:test", "PAIR_SESSION_MARKER_77ab");
+  raw
+    .prepare("INSERT INTO settings(key,value) VALUES(?,?)")
+    .run("forum-session:test", "FORUM_SESSION_MARKER_88cd");
+  raw
     .prepare("INSERT INTO local_accounts VALUES(?,?,?,?,?,?)")
     .run("u1", "Local owner", "EMAIL_MARKER_owner@example.com", "SALT_MARKER_91bc", "HASH_MARKER_8f3a", 1);
   raw
     .prepare("INSERT INTO local_sessions VALUES(?,?,?)")
     .run("SESSION_MARKER_d2e4", "u1", Date.now() + 100000);
+  raw
+    .prepare("INSERT INTO local_identities VALUES(?,?,?,?,?)")
+    .run(
+      "subject-marker",
+      "u1",
+      "IDENTITY_EMAIL_MARKER_identity@example.com",
+      "Linked identity",
+      Date.now(),
+    );
   raw
     .prepare("INSERT INTO connections(id,user_id,provider,payload) VALUES(?,?,?,?)")
     .run("u1:opds", "u1", "opds", "VAULT_MARKER_ciphertext");
@@ -198,7 +217,7 @@ test("local backup exports scrubbed SQLite and workspace data, verifies and rest
       );
       assert.equal(manifest.database.excluded.rows[table], 1, table);
     }
-    assert.equal(manifest.database.excluded.rows.settings, 1);
+    assert.equal(manifest.database.excluded.rows.settings, 3);
     assert.equal(manifest.database.excluded.files.includes("integration-key"), true);
     assert.equal(manifest.database.integrity, "ok");
     assert.equal(manifest.workspace.counts.addons, 1);
@@ -237,6 +256,14 @@ test("local backup exports scrubbed SQLite and workspace data, verifies and rest
         );
       assert.equal(
         db.prepare("SELECT COUNT(*) AS c FROM settings WHERE key='ownerUserId'").get().c,
+        0,
+      );
+      assert.equal(
+        db
+          .prepare(
+            "SELECT COUNT(*) AS c FROM settings WHERE key GLOB 'pair:*' OR key GLOB 'forum-session:*'",
+          )
+          .get().c,
         0,
       );
       assert.equal(

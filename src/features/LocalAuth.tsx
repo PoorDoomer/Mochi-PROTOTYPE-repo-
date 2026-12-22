@@ -1,5 +1,23 @@
 import { useEffect, useState } from "react";
 import { api } from "../providers";
+function safeReturnTo(raw: string | null, fallback: string) {
+  if (
+    !raw ||
+    raw.length > 500 ||
+    !raw.startsWith("/") ||
+    raw.startsWith("//") ||
+    /[\\\u0000-\u001f\u007f]/.test(raw)
+  )
+    return fallback;
+  try {
+    const resolved = new URL(raw, location.origin);
+    return resolved.origin === location.origin
+      ? resolved.pathname + resolved.search + resolved.hash
+      : fallback;
+  } catch {
+    return fallback;
+  }
+}
 export function LocalAuth() {
   const [configured, setConfigured] = useState<boolean | null>(null),
     [identityMode, setIdentityMode] = useState(false),
@@ -14,7 +32,7 @@ export function LocalAuth() {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const query = new URLSearchParams(location.search);
-  const returnTo = query.get("return_to") || "/community";
+  const returnTo = safeReturnTo(query.get("return_to"), "/community");
   useEffect(() => {
     if (query.get("error") === "identity")
       setError("Sign-in could not be completed. Please try again.");
@@ -63,9 +81,7 @@ export function LocalAuth() {
           inviteCode: invite,
         }),
       });
-      location.assign(
-        returnTo.startsWith("/") && !returnTo.startsWith("//") ? returnTo : "/",
-      );
+      location.assign(returnTo);
     } catch (e) {
       setError((e as Error).message);
     } finally {

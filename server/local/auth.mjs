@@ -98,12 +98,18 @@ export function createAuth(db, setupCode, options = {}) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
       throw Error("Identity profile is missing a valid email.");
     if (name.length < 2) throw Error("Identity profile is missing a display name.");
+    const verifiedOwnerEmail =
+      Boolean(ownerEmail) &&
+      profile?.emailVerified === true &&
+      email === ownerEmail;
     let user = db
       .prepare(
         "SELECT a.id,a.name,a.email,a.admin FROM local_identities i JOIN local_accounts a ON a.id=i.user_id WHERE i.subject=?",
       )
       .get(subject);
     if (!user) {
+      if (!allowRegistration && !verifiedOwnerEmail)
+        throw Error("New account registration is disabled on this server.");
       const conflict = db
         .prepare("SELECT id FROM local_accounts WHERE email=?")
         .get(email);
@@ -112,10 +118,7 @@ export function createAuth(db, setupCode, options = {}) {
           "An account with this email already exists. Contact the site owner.",
         );
       const id = "identity:" + subject;
-      const admin =
-        ownerEmail && email === ownerEmail
-          ? 1
-          : 0;
+      const admin = verifiedOwnerEmail ? 1 : 0;
       db.prepare("INSERT INTO local_accounts VALUES(?,?,?,?,?,?)").run(
         id,
         name,
@@ -155,7 +158,7 @@ export function createAuth(db, setupCode, options = {}) {
         "UPDATE local_identities SET email=?,name=?,updated_at=? WHERE subject=?",
       ).run(email, name, Date.now(), subject);
     }
-    if (ownerEmail && email.toLowerCase() === ownerEmail) {
+    if (verifiedOwnerEmail) {
       const currentOwner = db
         .prepare("SELECT value FROM settings WHERE key='ownerUserId'")
         .get();

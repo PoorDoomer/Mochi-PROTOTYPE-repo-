@@ -349,3 +349,121 @@ test("external identity service validates state, creates a Secure session and ma
     user.id,
   );
 });
+
+test("identity return_to rejects backslash/off-origin redirects", async () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec(
+    "CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)",
+  );
+  const auth = createAuth(db, "setup-code", { identity: true, secure: true });
+  const client = {
+    async begin() {
+      return {
+        url: "https://identity.example.test/api/auth/oauth2/authorize?state=state-1",
+        state: "state-1",
+        nonce: "nonce-1",
+        verifier: "verifier-1",
+      };
+    },
+    async complete() {
+      return {
+        subject: "subject-safe",
+        email: "reader@example.test",
+        name: "Reader",
+        emailVerified: true,
+      };
+    },
+  };
+  const service = createIdentityService({
+    config: {
+      issuer: "https://identity.example.test/api/auth",
+      clientId: "mochi-client",
+      clientSecret: "secret",
+      redirectUri: "https://mochi.example.com/api/auth/identity/callback",
+      scopes: "openid profile email",
+      ownerEmail: "",
+    },
+    publicOrigin: new URL("https://mochi.example.com"),
+    db,
+    auth,
+    client,
+  });
+  for (const bad of [
+    "/\\evil.example",
+    "/\tevil",
+    "//evil.example",
+    "https://evil.example/",
+  ]) {
+    const login = await service.login(
+      new Request(
+        "https://mochi.example.com/api/auth/identity/login?return_to=" +
+          encodeURIComponent(bad),
+      ),
+    );
+    assert.equal(login.status, 302);
+    const callback = await service.callback(
+      new Request(
+        "https://mochi.example.com/api/auth/identity/callback?code=code-1&state=state-1",
+        { headers: { cookie: "mochi_oidc=state-1" } },
+      ),
+    );
+    assert.equal(callback.status, 302);
+    assert.equal(
+      callback.headers.get("location"),
+      "https://mochi.example.com/community",
+      bad,
+    );
+  }
+});
+
+test("owner elevation requires a verified identity email", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec(
+    "CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)",
+  );
+  const auth = createAuth(db, "setup-code", {
+    identity: true,
+    secure: true,
+    ownerEmail: "owner@example.test",
+  });
+  const unverified = auth.upsertIdentityUser({
+    subject: "unverified-subject",
+    email: "owner@example.test",
+    name: "Unverified",
+    emailVerified: false,
+  });
+  assert.equal(unverified.admin, 0);
+  assert.equal(
+    db.prepare("SELECT value FROM settings WHERE key='ownerUserId'").get(),
+    undefined,
+  );
+  const again = auth.upsertIdentityUser({
+    subject: "unverified-subject",
+    email: "owner@example.test",
+    name: "Unverified",
+    emailVerified: false,
+  });
+  assert.equal(again.admin, 0);
+  const verifiedDb = new DatabaseSync(":memory:");
+  verifiedDb.exec(
+    "CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)",
+  );
+  const verifiedAuth = createAuth(verifiedDb, "setup-code", {
+    identity: true,
+    secure: true,
+    ownerEmail: "owner@example.test",
+  });
+  const verified = verifiedAuth.upsertIdentityUser({
+    subject: "verified-subject",
+    email: "owner@example.test",
+    name: "Owner",
+    emailVerified: true,
+  });
+  assert.equal(verified.admin, 1);
+  assert.equal(
+    verifiedDb
+      .prepare("SELECT value FROM settings WHERE key='ownerUserId'")
+      .get().value,
+    verified.id,
+  );
+});

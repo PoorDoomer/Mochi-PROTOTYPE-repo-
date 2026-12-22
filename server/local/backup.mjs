@@ -40,10 +40,12 @@ export const WORKSPACE_FILE = "workspace.json";
 export const EXCLUDED_TABLES = [
   "local_accounts",
   "local_sessions",
+  "local_identities",
   "connections",
   "rate_limits",
 ];
 export const EXCLUDED_SETTINGS = ["ownerUserId"];
+export const EXCLUDED_SETTING_PATTERNS = ["pair:*", "forum-session:*"];
 export const EXCLUDED_FILES = ["integration-key", "owner-setup.txt"];
 const HEADER_LIMIT = 1024 * 1024;
 const TABLE_NAME = /^[a-z0-9_]+$/i;
@@ -106,9 +108,17 @@ async function snapshotDatabase(dataDir) {
         }
         if (tables.has("settings")) {
           const placeholders = EXCLUDED_SETTINGS.map(() => "?").join(",");
+          const patterns = EXCLUDED_SETTING_PATTERNS.map(
+            () => "key GLOB ?",
+          ).join(" OR ");
           const result = snap
-            .prepare("DELETE FROM settings WHERE key IN (" + placeholders + ")")
-            .run(...EXCLUDED_SETTINGS);
+            .prepare(
+              "DELETE FROM settings WHERE key IN (" +
+                placeholders +
+                ")" +
+                (patterns ? " OR " + patterns : ""),
+            )
+            .run(...EXCLUDED_SETTINGS, ...EXCLUDED_SETTING_PATTERNS);
           excluded.settings = Number(result.changes || 0);
         }
         snap.exec("COMMIT");
@@ -314,11 +324,11 @@ async function inspectDatabase(sqliteBytes, header) {
         tables.has("settings") &&
         db
           .prepare(
-            "SELECT COUNT(*) AS c FROM settings WHERE key IN ('ownerUserId')",
+            "SELECT COUNT(*) AS c FROM settings WHERE key IN ('ownerUserId') OR key GLOB 'pair:*' OR key GLOB 'forum-session:*'",
           )
           .get().c > 0
       )
-        throw Error("The backup contains excluded owner settings.");
+        throw Error("The backup contains excluded owner or session settings.");
       const expected = header.database.tables;
       const kept = [...tables].filter(
         (name) => !EXCLUDED_TABLES.includes(name) && TABLE_NAME.test(name),
