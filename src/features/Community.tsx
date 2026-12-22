@@ -25,6 +25,56 @@ import { api } from "../providers";
 import type { Media, Thread } from "../core/types";
 import { normalizedTitle } from "../../shared/media-identity";
 
+const REPLY_PAGE_SIZE = 50;
+interface ForumReply {
+  id: string;
+  author: string;
+  body: string;
+  spoiler: number;
+  created_at: string;
+}
+interface ForumThreadResponse {
+  thread: Thread;
+  replies: ForumReply[];
+  total?: number;
+  limit?: number;
+  hasMore?: boolean;
+  nextCursor?: string | null;
+}
+function replyMeta(response: ForumThreadResponse, fallbackTotal: number) {
+  const nextCursor =
+    typeof response.nextCursor === "string" && response.nextCursor
+      ? response.nextCursor
+      : null;
+  const candidates = [response.total, response.thread?.replies, fallbackTotal];
+  const total = Math.max(
+    0,
+    Math.floor(
+      candidates.find(
+        (value): value is number =>
+          typeof value === "number" && Number.isFinite(value),
+      ) ?? 0,
+    ),
+  );
+  return {
+    nextCursor,
+    total,
+    hasMore: nextCursor !== null && response.hasMore !== false,
+  };
+}
+function mergeReplies(current: ForumReply[], incoming: ForumReply[]) {
+  const byId = new Map<string, ForumReply>();
+  for (const item of [...current, ...incoming])
+    if (item?.id) byId.set(item.id, item);
+  return [...byId.values()].sort((a, b) => {
+    const timeA = a.created_at || "",
+      timeB = b.created_at || "";
+    if (timeA !== timeB) return timeA < timeB ? -1 : 1;
+    if (a.id === b.id) return 0;
+    return a.id < b.id ? -1 : 1;
+  });
+}
+
 function relativeTime(date: string) {
   const stamp = new Date(date).getTime();
   if (!Number.isFinite(stamp)) return "";
@@ -99,9 +149,13 @@ export function Community() {
       thread: "",
     }));
   const [threadLoading, setThreadLoading] = useState(false);
+  const [loadingMoreReplies, setLoadingMoreReplies] = useState(false);
+  const [replyTotal, setReplyTotal] = useState(0);
+  const [replyNextCursor, setReplyNextCursor] = useState<string | null>(null);
+  const [replyHasMore, setReplyHasMore] = useState(false);
   const [compose, setCompose] = useState(false),
     [active, setActive] = useState<Thread | null>(null),
-    [replies, setReplies] = useState<any[]>([]),
+    [replies, setReplies] = useState<ForumReply[]>([]),
     [reply, setReply] = useState(""),
     [title, setTitle] = useState(""),
     [body, setBody] = useState(""),
@@ -139,6 +193,9 @@ export function Community() {
     threadRequest.current?.abort();
     setActive(null);
     setThreadLoading(false);
+    setLoadingMoreReplies(false);
+    setReplyNextCursor(null);
+    setReplyHasMore(false);
     if (filters.thread)
       setFilters((f) => (f.thread ? { ...f, thread: "" } : f));
   }
@@ -152,24 +209,71 @@ export function Community() {
     setActive(t);
     setError("");
     setReplies([]);
+    setReplyTotal(t.replies || 0);
+    setReplyNextCursor(null);
+    setReplyHasMore(false);
+    setLoadingMoreReplies(false);
     setThreadLoading(!t.sample);
     // Record the deep link before the dialog pushes its history entry so the
     // browser state marker and ?thread= query stay in sync.
     setFilters((f) => (f.thread === t.id ? f : { ...f, thread: t.id }));
     if (!t.sample)
       try {
-        const d = await api<{ thread: Thread; replies: any[] }>(
-          "/forum/" + t.id,
-          { signal: controller.signal },
-        );
+        const d = await api<ForumThreadResponse>("/forum/" + t.id, {
+          signal: controller.signal,
+        });
         if (controller.signal.aborted) return;
+        const meta = replyMeta(d, t.replies || 0);
         setActive(d.thread);
-        setReplies(d.replies);
+        setReplies(Array.isArray(d.replies) ? d.replies : []);
+        setReplyTotal(meta.total);
+        setReplyNextCursor(meta.nextCursor);
+        setReplyHasMore(meta.hasMore);
       } catch (e) {
         if (!controller.signal.aborted) setError((e as Error).message);
       } finally {
         if (!controller.signal.aborted) setThreadLoading(false);
       }
+  }
+  async function loadMoreReplies() {
+    if (
+      !active ||
+      active.sample ||
+      !replyNextCursor ||
+      loadingMoreReplies
+    )
+      return;
+    const threadId = active.id;
+    const cursor = replyNextCursor;
+    threadRequest.current?.abort();
+    const controller = new AbortController();
+    threadRequest.current = controller;
+    setLoadingMoreReplies(true);
+    setError("");
+    try {
+      const d = await api<ForumThreadResponse>(
+        "/forum/" +
+          threadId +
+          "?limit=" +
+          REPLY_PAGE_SIZE +
+          "&cursor=" +
+          encodeURIComponent(cursor),
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
+      const meta = replyMeta(d, replyTotal);
+      setActive(d.thread || active);
+      setReplies((current) =>
+        mergeReplies(current, Array.isArray(d.replies) ? d.replies : []),
+      );
+      setReplyTotal(meta.total);
+      setReplyNextCursor(meta.nextCursor);
+      setReplyHasMore(meta.hasMore);
+    } catch (e) {
+      if (!controller.signal.aborted) setError((e as Error).message);
+    } finally {
+      if (!controller.signal.aborted) setLoadingMoreReplies(false);
+    }
   }
   // Deep links such as /community?thread=<id> open the same conversation once
   // the thread list (or sample list) resolves.
@@ -211,10 +315,16 @@ export function Community() {
   }
   async function sendReply() {
     if (!active) return;
+    const threadId = active.id;
     setLoading(true);
     setError("");
     try {
-      await api("/forum/" + active.id + "/replies", {
+      const d = await api<{
+        ok: boolean;
+        id?: string;
+        reply?: ForumReply;
+        total?: number;
+      }>("/forum/" + threadId + "/replies", {
         method: "POST",
         body: JSON.stringify({
           body: reply,
@@ -223,7 +333,23 @@ export function Community() {
         }),
       });
       setReply("");
-      await openThread(active);
+      setReplySpoiler(false);
+      if (d.reply) {
+        const nextTotal =
+          typeof d.total === "number" && Number.isFinite(d.total)
+            ? d.total
+            : Math.max(replyTotal, replies.length) + 1;
+        setReplies((current) => mergeReplies(current, [d.reply!]));
+        setReplyTotal((current) => Math.max(current, nextTotal));
+        setActive((current) =>
+          current && current.id === threadId
+            ? { ...current, replies: nextTotal }
+            : current,
+        );
+      } else {
+        // Older servers do not return the created reply; refresh this thread.
+        await openThread(active);
+      }
       await app.refreshThreads();
     } catch (e) {
       setError((e as Error).message);
@@ -307,6 +433,8 @@ export function Community() {
       return b.created_at.localeCompare(a.created_at);
     });
   const activeAhead = active ? aheadOfProgress(active) : null;
+  const displayedReplyCount = Math.max(replyTotal, replies.length);
+  const canLoadMoreReplies = replyHasMore && !!replyNextCursor;
   async function copyThreadLink(t: Thread) {
     try {
       const url = new URL(location.href);
@@ -830,8 +958,8 @@ export function Community() {
               <>
                 <div className="reply-list">
                   <h3>
-                    {replies.length}{" "}
-                    {replies.length === 1 ? "reply" : "replies"}
+                    {displayedReplyCount}{" "}
+                    {displayedReplyCount === 1 ? "reply" : "replies"}
                   </h3>
                   {replies.map((r) => (
                     <div className="reply" key={r.id}>
@@ -855,6 +983,27 @@ export function Community() {
                       </div>
                     </div>
                   ))}
+                  {canLoadMoreReplies && (
+                    <div className="reply-pagination">
+                      <button
+                        type="button"
+                        className="button"
+                        disabled={loadingMoreReplies}
+                        aria-busy={loadingMoreReplies}
+                        onClick={() => void loadMoreReplies()}
+                      >
+                        {loadingMoreReplies
+                          ? "Loading more replies…"
+                          : "Load more replies"}
+                      </button>
+                      {displayedReplyCount > replies.length && (
+                        <span className="muted" role="status">
+                          Showing {replies.length} of {displayedReplyCount}{" "}
+                          replies
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
                 {active.locked ? (
                   <div className="quiet-note">

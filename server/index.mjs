@@ -45,6 +45,37 @@ const monitor = createMonitoring({
 const assets = typeof __ASSETS__ === "undefined" ? {} : __ASSETS__;
 const query =
   "SELECT t.id,t.media_id,t.media_title,t.title,t.body,t.author,t.category,t.spoiler,t.locked,t.created_at,t.channel,t.scope, (SELECT COUNT(*) FROM votes v WHERE v.thread_id=t.id) AS votes, (SELECT COUNT(*) FROM replies r WHERE r.thread_id=t.id) AS replies FROM threads t";
+const REPLY_PAGE_DEFAULT = 50;
+const REPLY_PAGE_MAX = 100;
+function replyPage(searchParams) {
+  const rawLimit = Number(searchParams.get("limit"));
+  const limit =
+    Number.isInteger(rawLimit) && rawLimit > 0
+      ? Math.min(REPLY_PAGE_MAX, rawLimit)
+      : REPLY_PAGE_DEFAULT;
+  const rawOffset = Number(searchParams.get("offset"));
+  const offset =
+    Number.isInteger(rawOffset) && rawOffset > 0
+      ? Math.min(rawOffset, 1000000)
+      : 0;
+  const rawCursor = searchParams.get("cursor");
+  let cursor = null;
+  if (rawCursor !== null && rawCursor !== "") {
+    const separator = rawCursor.indexOf("|");
+    const createdAt = rawCursor.slice(0, separator);
+    const id = rawCursor.slice(separator + 1);
+    if (
+      rawCursor.length > 300 ||
+      separator < 1 ||
+      rawCursor.indexOf("|", separator + 1) !== -1 ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(createdAt) ||
+      !/^[^|\u0000-\u001f]{1,150}$/.test(id)
+    )
+      throw new Error("Invalid replies cursor.");
+    cursor = { createdAt, id };
+  }
+  return { limit, offset, cursor };
+}
 const publicRoutes = new Set([
   "/api/anime-map",
   "/api/stream-ids",
@@ -545,13 +576,36 @@ async function api(request, env) {
       .first();
     if (!thread)
       return json({ error: "This discussion could not be found." }, 404);
-    const replies = await db
+    const page = replyPage(u.searchParams);
+    const conditions = ["thread_id=?"];
+    const binds = [match[1]];
+    if (page.cursor) {
+      conditions.push("(created_at,id)>(?,?)");
+      binds.push(page.cursor.createdAt, page.cursor.id);
+    }
+    const offset = !page.cursor && page.offset ? page.offset : 0;
+    const rows = await db
       .prepare(
-        "SELECT id,author,body,spoiler,created_at FROM replies WHERE thread_id=? ORDER BY created_at",
+        "SELECT id,author,body,spoiler,created_at FROM replies WHERE " +
+          conditions.join(" AND ") +
+          " ORDER BY created_at ASC,id ASC LIMIT ?" +
+          (offset ? " OFFSET ?" : ""),
       )
-      .bind(match[1])
+      .bind(...binds, page.limit + 1, ...(offset ? [offset] : []))
       .all();
-    return json({ thread, replies: replies.results });
+    const hasMore = rows.results.length > page.limit;
+    const replies = hasMore
+      ? rows.results.slice(0, page.limit)
+      : rows.results;
+    const last = replies.at(-1);
+    return json({
+      thread,
+      replies,
+      total: Number(thread.replies) || 0,
+      limit: page.limit,
+      hasMore,
+      nextCursor: hasMore && last ? last.created_at + "|" + last.id : null,
+    });
   }
   if (!user) return json({ error: "Sign in to join the conversation." }, 401);
   if (
@@ -637,7 +691,7 @@ async function api(request, env) {
       if (content.length < 2) throw new Error("Write a reply first.");
       const inserted = await db
         .prepare(
-          "INSERT INTO replies(id,thread_id,author_id,author,body,spoiler,created_at) SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM threads WHERE id=? AND locked=0) RETURNING id",
+          "INSERT INTO replies(id,thread_id,author_id,author,body,spoiler,created_at) SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM threads WHERE id=? AND locked=0) RETURNING id,author,body,spoiler,created_at",
         )
         .bind(
           crypto.randomUUID(),
@@ -652,7 +706,19 @@ async function api(request, env) {
         .first();
       if (!inserted)
         return json({ error: "This discussion was locked or removed." }, 403);
-      return json({ ok: true }, 201);
+      const count = await db
+        .prepare("SELECT COUNT(*) AS total FROM replies WHERE thread_id=?")
+        .bind(id)
+        .first();
+      return json(
+        {
+          ok: true,
+          id: inserted.id,
+          reply: inserted,
+          total: Number(count?.total) || 0,
+        },
+        201,
+      );
     }
     if (match[2] === "vote") {
       const key = id + ":" + user.id;

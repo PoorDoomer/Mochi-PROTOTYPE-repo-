@@ -223,6 +223,13 @@
 .spoiler-reveal {
   margin: 6px 0;
 }
+.reply-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
 
 /* EPUB inline passage popover */
 .epub-theme-picker {

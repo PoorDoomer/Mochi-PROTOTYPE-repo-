@@ -350,7 +350,10 @@ test("spoiler protection, scoped discussions and subscriptions", async ({
   expect(response.status()).toBe(201);
   await page.reload();
   await page.getByRole("button", { name, exact: true }).click();
-  await expect(page.getByText("Chapter 12", { exact: true })).toBeVisible();
+  const threadDialog = page.getByRole("dialog", { name });
+  await expect(
+    threadDialog.getByText("Chapter 12", { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByText("The secret flower blooms at midnight.", { exact: true }),
   ).toHaveCount(0);
