@@ -195,24 +195,24 @@ function App() {
         page = media ? (
           isVideoKind(media.kind) && !media.localFile && !canWatchVideo() ? (
             <div className="reader-notice">
-              <h2>This page lives in the Mochi apps</h2>
+              <h2>{t("This page lives in the Mochi apps")}</h2>
               <p>
-                Movies and anime are available in Mochi Desktop and the Mochi
-                mobile apps. The web app is for manga, books and your reading
-                files.
+                {t(
+                  "Movies and anime are available in Mochi Desktop and the Mochi mobile apps. The web app is for manga, books and your reading files.",
+                )}
               </p>
               <div className="row">
                 <button
                   className="button primary"
                   onClick={() => app.navigate("/")}
                 >
-                  Back to home
+                  {t("Back to home")}
                 </button>
                 <button
                   className="button"
                   onClick={() => app.navigate("/library")}
                 >
-                  My library
+                  {t("My library")}
                 </button>
               </div>
             </div>
@@ -225,13 +225,13 @@ function App() {
           )
         ) : (
           <div className="reader-notice">
-            <h2>This edition isn’t saved on this device</h2>
-            <p>Search the catalog to open it again.</p>
+            <h2>{t("This edition isn’t saved on this device")}</h2>
+            <p>{t("Search the catalog to open it again.")}</p>
             <button
               className="button primary"
               onClick={() => app.navigate("/search")}
             >
-              Search all sources
+              {t("Search all sources")}
             </button>
           </div>
         );
@@ -297,14 +297,20 @@ function App() {
         {t("Skip to content")}
       </a>
       {immersive ? (
-        <ErrorBoundary key={app.navigationKey}>
+        <ErrorBoundary
+          key={app.navigationKey}
+          language={app.prefs.language}
+        >
           <Suspense key={app.navigationKey} fallback={<Loading />}>
             {page}
           </Suspense>
         </ErrorBoundary>
       ) : (
         <Shell>
-          <ErrorBoundary key={app.navigationKey}>
+          <ErrorBoundary
+            key={app.navigationKey}
+            language={app.prefs.language}
+          >
             <Suspense key={app.navigationKey} fallback={<Loading />}>
               {page}
             </Suspense>

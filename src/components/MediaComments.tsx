@@ -6,7 +6,35 @@ import { useApp } from "../core/Store";
 import { api } from "../providers";
 import { discussionWork, scopeLabel } from "../../shared/media-identity";
 import { SignIn } from "./ui";
+import { translator } from "../core/i18n";
 import type { Media } from "../core/types";
+
+type Translate = (
+  text: string,
+  vars?: Record<string, string | number>,
+) => string;
+
+function localizedScopeLabel(t: Translate, scope: string) {
+  if (scope === "work") return t("Whole work");
+  if (/^chapter:v/.test(scope)) {
+    const [volume, chapter] = scope.replace(/^chapter:v/, "").split(":");
+    if (volume && chapter)
+      return t("Volume {volume} · Chapter {chapter}", { volume, chapter });
+  }
+  if (scope.startsWith("chapter:"))
+    return t("Chapter {number}", { number: scope.slice(8) });
+  if (scope.startsWith("episode:")) {
+    const match = scope.match(/^episode:s([^:]+):e(.+)$/);
+    if (match)
+      return t("Season {season} · Episode {episode}", {
+        season: match[1],
+        episode: match[2],
+      });
+  }
+  if (scope.startsWith("chapter:") || scope.startsWith("episode:"))
+    return scopeLabel(scope);
+  return t("This section");
+}
 interface Comment {
   id: string;
   author: string;
@@ -53,13 +81,16 @@ function Discussion({
   defaultOpen,
   embedded,
 }: RoomProps & { defaultOpen: boolean; embedded: boolean }) {
-  const showMascot = useApp().prefs.mascot;
+  const app = useApp(),
+    t = translator(app.prefs.language),
+    showMascot = app.prefs.mascot;
   const [opened, setOpened] = useState(defaultOpen || embedded);
   const [selected, select] = useState(scope);
+  const label = localizedScopeLabel(t, scope);
   return (
     <section
       className={"media-comments" + (embedded ? " is-embedded" : "")}
-      aria-label={scopeLabel(scope) + " comments"}
+      aria-label={t("{scope} comments", { scope: label })}
     >
       {!embedded && (
         <button
@@ -73,11 +104,11 @@ function Discussion({
             <MessageCircle size={22} />
           )}
           <span>
-            <strong>{scopeLabel(scope)} comments</strong>
+            <strong>{t("{scope} comments", { scope: label })}</strong>
             <small>
               {opened
-                ? "Hide discussion — stay on this page"
-                : "Join readers and viewers across sources"}
+                ? t("Hide discussion — stay on this page")
+                : t("Join readers and viewers across sources")}
             </small>
           </span>
           <ChevronDown size={20} />
@@ -87,7 +118,7 @@ function Discussion({
         <div
           className="category-tabs room-tabs"
           role="group"
-          aria-label="Discussion scope"
+          aria-label={t("Discussion scope")}
         >
           {[scope, "work"].map((value) => (
             <button
@@ -96,7 +127,7 @@ function Discussion({
               aria-pressed={selected === value}
               onClick={() => select(value)}
             >
-              {value === "work" ? "Whole work" : scopeLabel(value)}
+              {localizedScopeLabel(t, value)}
             </button>
           ))}
         </div>
@@ -119,7 +150,8 @@ function Discussion({
   );
 }
 function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
-  const app = useApp();
+  const app = useApp(),
+    t = translator(app.prefs.language);
   const [comments, setComments] = useState<Comment[]>([]),
     [thread, setThread] = useState<Result["thread"]>(null),
     [next, setNext] = useState<string | null>(null);
@@ -188,7 +220,7 @@ function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
             reason: "Comment " + id + " · " + reason.trim(),
           }),
         });
-        app.toast("Report sent for review.");
+        app.toast(t("Report sent for review."));
         setReport("");
         setReason("");
       } else {
@@ -253,16 +285,16 @@ function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
   return (
     <div className="comments-content">
       <p className="quiet-note">
-        {media.title} · {scopeLabel(scope)}.{" "}
+        {media.title} · {localizedScopeLabel(t, scope)}.{" "}
         {scope === "work"
-          ? "Mark plot details as spoilers."
-          : "Please hide spoilers from later parts."}
+          ? t("Mark plot details as spoilers.")
+          : t("Please hide spoilers from later parts.")}
       </p>
       {loading && !comments.length && (
         <div
           className="comment-skeleton"
           role="status"
-          aria-label="Mochi is bringing the conversation…"
+          aria-label={t("Mochi is bringing the conversation…")}
         >
           <span className="comment-skeleton-row" aria-hidden="true">
             <i className="comment-skeleton-avatar" />
@@ -288,13 +320,13 @@ function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
             disabled={loading}
             onClick={() => void load()}
           >
-            Retry comments
+            {t("Retry comments")}
           </button>
         </div>
       )}
       {!loading && !error && !comments.length && (
         <p className="comments-empty-note">
-          No comments here yet. Start the conversation and stay on this page ♡
+          {t("No comments here yet. Start the conversation and stay on this page ♡")}
         </p>
       )}
       {comments.map((c) => (
@@ -313,7 +345,7 @@ function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
               className="button"
               onClick={() => setRevealed((v) => [...v, c.id])}
             >
-              Reveal spoiler comment
+              {t("Reveal spoiler comment")}
             </button>
           ) : (
             <p>{c.body}</p>
@@ -330,7 +362,7 @@ function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
                     composer.current?.focus();
                   }}
                 >
-                  Reply
+                  {t("Reply")}
                 </button>
               )}
               {!!c.mine && !thread?.locked && (
@@ -345,7 +377,7 @@ function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
                       composer.current?.focus();
                     }}
                   >
-                    Edit
+                    {t("Edit")}
                   </button>
                   {removing === c.id ? (
                     <>
@@ -354,13 +386,13 @@ function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
                         disabled={sending}
                         onClick={() => void commentAction(c.id, "delete")}
                       >
-                        Confirm delete
+                        {t("Confirm delete")}
                       </button>
                       <button
                         className="text-link"
                         onClick={() => setRemoving("")}
                       >
-                        Keep
+                        {t("Keep")}
                       </button>
                     </>
                   ) : (
@@ -368,7 +400,7 @@ function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
                       className="text-link"
                       onClick={() => setRemoving(c.id)}
                     >
-                      Delete
+                      {t("Delete")}
                     </button>
                   )}
                 </>
@@ -377,8 +409,8 @@ function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
                 (report === c.id ? (
                   <>
                     <input
-                      aria-label="Reason for reporting this comment"
-                      placeholder="What should moderators know?"
+                      aria-label={t("Reason for reporting this comment")}
+                      placeholder={t("What should moderators know?")}
                       value={reason}
                       maxLength={900}
                       onChange={(e) => setReason(e.target.value)}
@@ -388,10 +420,10 @@ function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
                       disabled={sending || reason.trim().length < 5}
                       onClick={() => void commentAction(c.id, "report")}
                     >
-                      Send report
+                      {t("Send report")}
                     </button>
                     <button className="text-link" onClick={() => setReport("")}>
-                      Cancel
+                      {t("Cancel")}
                     </button>
                   </>
                 ) : (
@@ -402,7 +434,7 @@ function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
                       setReason("");
                     }}
                   >
-                    Report
+                    {t("Report")}
                   </button>
                 ))}
             </div>
@@ -415,7 +447,7 @@ function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
           disabled={loading}
           onClick={() => void load(next)}
         >
-          Load older comments
+          {t("Load older comments")}
         </button>
       )}
       {thread && (
@@ -432,11 +464,13 @@ function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
             )
           }
         >
-          Open in community · vote or report
+          {t("Open in community · vote or report")}
         </button>
       )}
       {thread?.locked ? (
-        <p role="status">A moderator has locked comments on this part.</p>
+        <p role="status">
+          {t("A moderator has locked comments on this part.")}
+        </p>
       ) : !app.communityUser ? (
         sharedForum() ? (
           <CommunityConnection />
@@ -451,15 +485,15 @@ function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
           }}
         >
           <label className="field-label">
-            Your comment
+            {t("Your comment")}
             <textarea
               ref={composer}
-              aria-label="Your comment"
+              aria-label={t("Your comment")}
               value={draft}
               minLength={2}
               maxLength={8000}
               required
-              placeholder="What stayed with you?"
+              placeholder={t("What stayed with you?")}
               rows={3}
               disabled={sending}
               onChange={(e) => setDraft(e.target.value)}
@@ -472,13 +506,17 @@ function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
               checked={spoiler}
               onChange={(e) => setSpoiler(e.target.checked)}
             />{" "}
-            Contains spoilers
+            {t("Contains spoilers")}
           </label>
           <button
             className="button primary"
             disabled={sending || !app.online || draft.trim().length < 2}
           >
-            {sending ? "Saving…" : editing ? "Save edit" : "Post comment"}
+            {sending
+              ? t("Saving…")
+              : editing
+                ? t("Save edit")
+                : t("Post comment")}
           </button>
           {editing && (
             <button
@@ -491,25 +529,27 @@ function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
                 setSpoiler(false);
               }}
             >
-              Cancel edit
+              {t("Cancel edit")}
             </button>
           )}
           {!app.online && (
-            <p>Connect to post. Your draft stays here while you retry.</p>
+            <p>{t("Connect to post. Your draft stays here while you retry.")}</p>
           )}
         </form>
       )}
       <details className="comment-identity">
-        <summary>Link another edition or distinguish a same-name work</summary>
+        <summary>
+          {t("Link another edition or distinguish a same-name work")}
+        </summary>
         <p>
-          Use the same explicit work ID on matching editions. Chapter and
-          episode scopes stay separate. Linking affects this device’s edition
-          mapping.
+          {t(
+            "Use the same explicit work ID on matching editions. Chapter and episode scopes stay separate. Linking affects this device’s edition mapping.",
+          )}
         </p>
         <label className="field-label">
-          Shared work ID
+          {t("Shared work ID")}
           <input
-            aria-label="Shared work ID"
+            aria-label={t("Shared work ID")}
             value={sharedId}
             maxLength={300}
             onChange={(e) => setSharedId(e.target.value)}
@@ -528,7 +568,7 @@ function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
             }))
           }
         >
-          Use shared work ID
+          {t("Use shared work ID")}
         </button>
         <button
           className="text-link"
@@ -540,7 +580,7 @@ function Room({ media, work, scope, active }: RoomProps & { active: boolean }) {
             })
           }
         >
-          Use automatic identity
+          {t("Use automatic identity")}
         </button>
       </details>
     </div>

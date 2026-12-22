@@ -1,6 +1,17 @@
 import { Component, type ReactNode } from "react";
+import { translator } from "../core/i18n";
+
+function savedLanguage() {
+  try {
+    const raw = localStorage.getItem("mochi.preferences");
+    return raw ? (JSON.parse(raw) as { language?: string }).language : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export class ErrorBoundary extends Component<
-  { children: ReactNode },
+  { children: ReactNode; language?: unknown },
   { failed: boolean }
 > {
   state = { failed: false };
@@ -8,13 +19,14 @@ export class ErrorBoundary extends Component<
     return { failed: true };
   }
   render() {
+    const t = translator(this.props.language ?? savedLanguage());
     return this.state.failed ? (
       <div className="loading-garden" role="alert">
         <span className="mochi-orbit">✿</span>
-        <h1>A little bump in the journey</h1>
-        <p>Your library is still on this device. Reload to try again.</p>
+        <h1>{t("A little bump in the journey")}</h1>
+        <p>{t("Your library is still on this device. Reload to try again.")}</p>
         <button className="button primary" onClick={() => location.reload()}>
-          Reload Mochi
+          {t("Reload Mochi")}
         </button>
       </div>
     ) : (

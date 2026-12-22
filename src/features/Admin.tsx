@@ -15,8 +15,10 @@ import {
 import { useApp } from "../core/Store";
 import { api } from "../providers";
 import { Empty, SignIn } from "../components/ui";
+import { translator } from "../core/i18n";
 export function Admin() {
   const app = useApp(),
+    t = translator(app.prefs.language),
     [stats, setStats] = useState<any>(null),
     [error, setError] = useState(""),
     [forumEnabled, setForumEnabled] = useState(true),
@@ -67,7 +69,7 @@ export function Admin() {
         method: "POST",
         body: JSON.stringify({ id, action, locked, reason }),
       });
-      app.toast("Moderation saved.");
+      app.toast(t("Moderation saved."));
       setConfirm("");
       setConfirmReply("");
       setBanTarget(null);
@@ -82,9 +84,11 @@ export function Admin() {
       <>
         <div className="intro-banner">
           <div>
-            <span className="eyebrow">YOUR GARDEN, WELL LOOKED AFTER</span>
-            <h2>A little care behind the scenes.</h2>
-            <p>The owner dashboard is protected on the server.</p>
+            <span className="eyebrow">
+              {t("YOUR GARDEN, WELL LOOKED AFTER")}
+            </span>
+            <h2>{t("A little care behind the scenes.")}</h2>
+            <p>{t("The owner dashboard is protected on the server.")}</p>
           </div>
           <ShieldCheck size={56} strokeWidth={1} />
         </div>
@@ -92,17 +96,23 @@ export function Admin() {
           icon={ShieldCheck}
           title={
             claiming
-              ? "Setting up your owner account…"
+              ? t("Setting up your owner account…")
               : app.user
-                ? "Owner access required"
-                : "Welcome to your dashboard"
+                ? t("Owner access required")
+                : t("Welcome to your dashboard")
           }
           body={
             setup
-              ? "Sign in to securely claim this app’s owner dashboard. This setup link can only be used once."
+              ? t(
+                  "Sign in to securely claim this app’s owner dashboard. This setup link can only be used once.",
+                )
               : app.adminConfigured
-                ? "Sign in with the configured owner account to manage the community."
-                : "Use your private owner setup link to connect your account. Guest visitors cannot access admin actions."
+                ? t(
+                    "Sign in with the configured owner account to manage the community.",
+                  )
+                : t(
+                    "Use your private owner setup link to connect your account. Guest visitors cannot access admin actions.",
+                  )
           }
         >
           {!app.user && (
@@ -114,7 +124,7 @@ export function Admin() {
               }
               target="_top"
             >
-              Sign in as owner <ArrowUpRight size={15} />
+              {t("Sign in as owner")} <ArrowUpRight size={15} />
             </a>
           )}
         </Empty>
@@ -125,15 +135,19 @@ export function Admin() {
     <>
       <div className="intro-banner mint">
         <div>
-          <span className="eyebrow">OWNER ACCESS · {app.user.email}</span>
-          <h2>Your little universe, looked after.</h2>
+          <span className="eyebrow">
+            {t("OWNER ACCESS · {email}", { email: app.user.email })}
+          </span>
+          <h2>{t("Your little universe, looked after.")}</h2>
           <p>
-            Manage discussions, review reports, and keep the community kind.
+            {t(
+              "Manage discussions, review reports, and keep the community kind.",
+            )}
           </p>
         </div>
         <span className="pill">
           <ShieldCheck size={15} />
-          Owner
+          {t("Owner")}
         </span>
       </div>
       {error && (
@@ -143,10 +157,10 @@ export function Admin() {
       )}
       <div className="admin-stats">
         {[
-          ["Forum members", stats?.profiles || 0, Users],
-          ["Discussions", stats?.threads || 0, MessageCircle],
-          ["Replies", stats?.replies || 0, Activity],
-          ["Open reports", stats?.reports || 0, Flag],
+          [t("Forum members"), stats?.profiles || 0, Users],
+          [t("Discussions"), stats?.threads || 0, MessageCircle],
+          [t("Replies"), stats?.replies || 0, Activity],
+          [t("Open reports"), stats?.reports || 0, Flag],
         ].map(([label, value, Icon]) => {
           const I = Icon as typeof Users;
           return (
@@ -159,16 +173,16 @@ export function Admin() {
         })}
       </div>
       <section className="settings-section">
-        <h2>Community controls</h2>
+        <h2>{t("Community controls")}</h2>
         <div className="setting-row">
           <div>
-            <strong>New discussions & replies</strong>
-            <p>Switch off to place the forum in read-only mode.</p>
+            <strong>{t("New discussions & replies")}</strong>
+            <p>{t("Switch off to place the forum in read-only mode.")}</p>
           </div>
           <button
             className={"switch " + (forumEnabled ? "on" : "")}
             role="switch"
-            aria-label="Allow new discussions and replies"
+            aria-label={t("Allow new discussions and replies")}
             aria-checked={forumEnabled}
             onClick={async () => {
               try {
@@ -177,7 +191,7 @@ export function Admin() {
                   body: JSON.stringify({ forumEnabled: !forumEnabled }),
                 });
                 setForumEnabled(!forumEnabled);
-                app.toast("Community settings saved.");
+                app.toast(t("Community settings saved."));
               } catch (e) {
                 setError((e as Error).message);
               }
@@ -188,13 +202,13 @@ export function Admin() {
         </div>
       </section>
       <section className="settings-section">
-        <h2>Reports to review</h2>
+        <h2>{t("Reports to review")}</h2>
         {stats?.reportList?.length ? (
           stats.reportList.map((r: any) => (
             <div className="report-row" key={r.id}>
               <Flag size={20} />
               <div>
-                <strong>{r.title || "Removed discussion"}</strong>
+                <strong>{r.title || t("Removed discussion")}</strong>
                 <p>{r.reason}</p>
               </div>
               <button
@@ -202,38 +216,42 @@ export function Admin() {
                 onClick={() => moderate(r.id, "resolve")}
               >
                 <Check size={14} />
-                Resolve
+                {t("Resolve")}
               </button>
             </div>
           ))
         ) : (
           <p className="quiet-note">
-            No open reports. A peaceful little garden ♡
+            {t("No open reports. A peaceful little garden ♡")}
           </p>
         )}
       </section>
       <section className="settings-section">
-        <h2>Discussion moderation</h2>
+        <h2>{t("Discussion moderation")}</h2>
         {app.threads.length ? (
-          app.threads.map((t) => (
-            <div className="moderation-row" key={t.id}>
+          app.threads.map((thread) => (
+            <div className="moderation-row" key={thread.id}>
               <div>
-                <strong>{t.title}</strong>
+                <strong>{thread.title}</strong>
                 <p>
-                  By {t.author} · {t.category} · {t.replies} replies
+                  {t("By {author} · {category} · {replies} replies", {
+                    author: thread.author,
+                    category: t(thread.category),
+                    replies: thread.replies,
+                  })}
                 </p>
               </div>
               <button
                 className="button small"
-                onClick={() => moderate(t.id, "lock", !t.locked)}
+                onClick={() => moderate(thread.id, "lock", !thread.locked)}
               >
                 <Lock size={14} />
-                {t.locked ? "Unlock" : "Lock"}
+                {thread.locked ? t("Unlock") : t("Lock")}
               </button>
               <button
                 className="icon-button danger-text"
-                aria-label={"Delete " + t.title}
-                onClick={() => setConfirm(t.id)}
+                aria-label={t("Delete {title}", { title: thread.title })}
+                onClick={() => setConfirm(thread.id)}
               >
                 <Trash2 size={17} />
               </button>
@@ -241,12 +259,12 @@ export function Admin() {
           ))
         ) : (
           <p className="quiet-note">
-            The first discussion hasn’t been posted yet.
+            {t("The first discussion hasn’t been posted yet.")}
           </p>
         )}
       </section>
       <section className="settings-section">
-        <h2>Community members</h2>
+        <h2>{t("Community members")}</h2>
         {stats?.members?.length ? (
           stats.members.map((member: any) => (
             <div className="member-row" key={member.id}>
@@ -254,42 +272,44 @@ export function Admin() {
                 <strong>{member.name}</strong>
                 <p>
                   {member.banned
-                    ? "Suspended" +
+                    ? t("Suspended") +
                       (member.ban_reason ? " · " + member.ban_reason : "")
-                    : "Active member"}
+                    : t("Active member")}
                 </p>
               </div>
               {member.banned ? (
                 <button
                   className="button small"
-                  aria-label={"Restore access for " + member.name}
+                  aria-label={t("Restore access for {name}", {
+                    name: member.name,
+                  })}
                   onClick={() => moderate(member.id, "unban")}
                 >
                   <Check size={14} />
-                  Restore access
+                  {t("Restore access")}
                 </button>
               ) : (
                 <button
                   className="button small danger"
-                  aria-label={"Suspend " + member.name}
+                  aria-label={t("Suspend {name}", { name: member.name })}
                   onClick={() => {
                     setBanReason("");
                     setBanTarget({ id: member.id, name: member.name });
                   }}
                 >
-                  Suspend
+                  {t("Suspend")}
                 </button>
               )}
             </div>
           ))
         ) : (
           <p className="quiet-note">
-            Members appear here after they post in the community.
+            {t("Members appear here after they post in the community.")}
           </p>
         )}
       </section>
       <section className="settings-section">
-        <h2>Recent replies & comments</h2>
+        <h2>{t("Recent replies & comments")}</h2>
         {stats?.replyList?.length ? (
           stats.replyList.map((reply: any) => (
             <div className="reply-moderation-row" key={reply.id}>
@@ -306,7 +326,9 @@ export function Admin() {
               </div>
               <button
                 className="icon-button danger-text"
-                aria-label={"Delete reply by " + reply.author}
+                aria-label={t("Delete reply by {author}", {
+                  author: reply.author,
+                })}
                 onClick={() => setConfirmReply(reply.id)}
               >
                 <Trash2 size={17} />
@@ -314,74 +336,77 @@ export function Admin() {
             </div>
           ))
         ) : (
-          <p className="quiet-note">No replies or comments yet.</p>
+          <p className="quiet-note">{t("No replies or comments yet.")}</p>
         )}
       </section>
       <div className="admin-runtime">
         <span>
           <HardDrive size={17} />
-          Durable community storage
+          {t("Durable community storage")}
         </span>
         <span>
           <ShieldCheck size={17} />
-          Server-side owner checks
+          {t("Server-side owner checks")}
         </span>
         <span>
           <Blocks size={17} />
-          Independent provider modules
+          {t("Independent provider modules")}
         </span>
       </div>
       {confirm && (
         <div className="confirm-bar">
           <span>
-            Permanently delete this discussion, replies, votes, and reports?
+            {t(
+              "Permanently delete this discussion, replies, votes, and reports?",
+            )}
           </span>
           <button className="button" onClick={() => setConfirm("")}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button
             className="button danger"
             onClick={() => moderate(confirm, "delete")}
           >
-            Delete discussion
+            {t("Delete discussion")}
           </button>
         </div>
       )}
       {confirmReply && (
         <div className="confirm-bar">
-          <span>Permanently delete this reply?</span>
+          <span>{t("Permanently delete this reply?")}</span>
           <button className="button" onClick={() => setConfirmReply("")}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button
             className="button danger"
             onClick={() => moderate(confirmReply, "delete-reply")}
           >
-            Delete reply
+            {t("Delete reply")}
           </button>
         </div>
       )}
       {banTarget && (
         <div className="confirm-bar">
           <span>
-            Suspend {banTarget.name} from posting? You can restore access
-            later.
+            {t("Suspend {name} from posting? You can restore access later.", {
+              name: banTarget.name,
+            })}
           </span>
           <input
-            aria-label="Reason for suspension"
-            placeholder="Optional reason"
+            aria-label={t("Reason for suspension")}
+            placeholder={t("Optional reason")}
             maxLength={500}
             value={banReason}
             onChange={(e) => setBanReason(e.target.value)}
           />
           <button className="button" onClick={() => setBanTarget(null)}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button
             className="button danger"
             onClick={() => moderate(banTarget.id, "ban", false, banReason)}
           >
-            Suspend member
+            {t("Suspend member")}
           </button>
         </div>
       )}
