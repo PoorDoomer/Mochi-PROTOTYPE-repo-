@@ -378,3 +378,62 @@ test("empty language, unavailable chapter and unknown source recover inside the 
   ).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
+
+test("chapter selection supports selecting individual chapters and select all for downloads", async ({
+  page,
+}) => {
+  await page.route("**/api/manga?**", async (route) => {
+    const u = new URL(route.request().url());
+    const action = u.searchParams.get("action");
+    if (action === "details")
+      return route.fulfill({
+        json: {
+          media: {
+            id: "mangadex:test-select",
+            title: "Selectable manga",
+            kind: "manga",
+            description: "",
+            tags: [],
+            source: "MangaDex",
+            sourceId: "test-select",
+            mangaSource: "mangadex",
+            total: 3,
+            unit: "chapters",
+          },
+        },
+      });
+    if (action === "chapters")
+      return route.fulfill({
+        json: {
+          chapters: [1, 2, 3].map((n) => ({
+            id: "select-ch" + n,
+            number: String(n),
+            title: "Story " + n,
+            language: "en",
+            group: "Test",
+          })),
+          next: null,
+        },
+      });
+    return route.fulfill({ json: { pages: [] } });
+  });
+  await page.goto("/manga/title/mangadex/test-select");
+  await expect(
+    page.getByRole("button", { name: "Download listed chapters", exact: true }),
+  ).toBeVisible();
+  await page.getByLabel("Select chapter 1").check();
+  await expect(page.locator(".chapter-count")).toContainText("1 selected");
+  await expect(
+    page.getByRole("button", { name: "Download selected (1)", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Select all", exact: true }).click();
+  await expect(page.locator(".chapter-count")).toContainText("3 selected");
+  await expect(
+    page.getByRole("button", { name: "Download selected (3)", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Deselect all", exact: true }).click();
+  await expect(page.locator(".chapter-count")).not.toContainText("selected");
+  await expect(
+    page.getByRole("button", { name: "Download listed chapters", exact: true }),
+  ).toBeVisible();
+});

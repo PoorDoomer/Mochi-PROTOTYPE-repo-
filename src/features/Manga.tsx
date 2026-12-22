@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from "react";
 import {
   ArrowLeft,
   BookOpen,
+  Check,
   ChevronRight,
   Download,
   LayoutGrid,
@@ -324,6 +325,7 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
     [retry, setRetry] = useState(0),
     [saved, setSaved] = useState<Set<string>>(new Set()),
     [filter, setFilter] = useViewState("chapter-filter", ""),
+    [selected, setSelected] = useState<Set<string>>(new Set()),
     [order, setOrder] = useState<ChapterOrder>(() => readChapterOrder());
   function changeOrder(next: ChapterOrder) {
     setOrder(next);
@@ -455,6 +457,35 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
     );
   const ordered = sortChapters(visible, order);
   const readingOrder = sortChapters(visible, "asc");
+  const selectable = source !== "mochi" && app.online;
+  const selectedVisible = visible.filter((c) => selected.has(c.id));
+  const allSelected =
+    visible.length > 0 && visible.every((c) => selected.has(c.id));
+  function toggleChapter(chapterId: string) {
+    setSelected((previous) => {
+      const next = new Set(previous);
+      if (next.has(chapterId)) next.delete(chapterId);
+      else next.add(chapterId);
+      return next;
+    });
+  }
+  function toggleSelectAll() {
+    setSelected((previous) => {
+      const next = new Set(previous);
+      if (visible.every((c) => next.has(c.id)))
+        visible.forEach((c) => next.delete(c.id));
+      else visible.forEach((c) => next.add(c.id));
+      return next;
+    });
+  }
+  useEffect(() => {
+    setSelected((previous) => {
+      if (!previous.size) return previous;
+      const known = new Set(chapters.map((c) => c.id));
+      const next = new Set([...previous].filter((id) => known.has(id)));
+      return next.size === previous.size ? previous : next;
+    });
+  }, [chapters]);
   const last = app.entries.find((e) => e.media.id === media?.id)?.reader;
   const resume =
     last?.source === source &&
@@ -548,6 +579,9 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
           <span className="chapter-count">
             {ordered.length} {ordered.length === 1 ? "chapter" : "chapters"} ·{" "}
             {order === "desc" ? "newest first" : "oldest first"}
+            {selectedVisible.length > 0
+              ? ` · ${selectedVisible.length} selected`
+              : ""}
           </span>
         </div>
         <div className="chapter-toolbar">
@@ -560,6 +594,7 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
                 onChange={(e) => {
                   setFilter("");
                   setLimit(80);
+                  setSelected(new Set());
                   setLanguage(e.target.value);
                 }}
               >
@@ -595,6 +630,7 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
                   onChange={(e) => {
                     setLimit(80);
                     setFilter(e.target.value);
+                    setSelected(new Set());
                   }}
                 />
               </span>
@@ -615,14 +651,40 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
                 </button>
               )}
               <button
+                className="button subtle"
+                onClick={toggleSelectAll}
+                disabled={!visible.length}
+              >
+                <Check size={15} />
+                {allSelected ? "Deselect all" : "Select all"}
+              </button>
+              {selectedVisible.length > 0 && !allSelected && (
+                <button
+                  className="text-link chapter-clear-selection"
+                  onClick={() => setSelected(new Set())}
+                >
+                  Clear
+                </button>
+              )}
+              <button
                 className="button primary"
-                disabled={!media || !visible.some((c) => !saved.has(c.id))}
-                onClick={() =>
-                  queueChapters(visible.filter((c) => !saved.has(c.id)))
+                disabled={
+                  !media ||
+                  (selectedVisible.length > 0
+                    ? !selectedVisible.some((c) => !saved.has(c.id))
+                    : !visible.some((c) => !saved.has(c.id)))
                 }
+                onClick={() => {
+                  const target =
+                    selectedVisible.length > 0 ? selectedVisible : visible;
+                  queueChapters(target.filter((c) => !saved.has(c.id)));
+                  if (selectedVisible.length > 0) setSelected(new Set());
+                }}
               >
                 <Download size={15} />
-                Download listed chapters
+                {selectedVisible.length > 0
+                  ? `Download selected (${selectedVisible.length})`
+                  : "Download listed chapters"}
               </button>
             </div>
           )}
@@ -645,26 +707,56 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
           </button>
         )}
         {ordered.slice(0, limit).map((c) => (
-          <button
+          <div
+            className={
+              "chapter-row-wrap" +
+              (selectable ? " is-selectable" : "") +
+              (selected.has(c.id) ? " is-selected" : "")
+            }
             key={c.id}
-            className="chapter-row"
-            {...chapterIntentProps(source, c.id)}
-            onClick={() => openChapter(c)}
           >
-            <BookOpen size={19} />
-            <span>
-              <strong>
-                Chapter {c.number || "special"}
-                {c.title ? " · " + c.title : ""}
-              </strong>
-              <small>
-                {c.group}
-                {c.pages ? " · " + c.pages + " pages" : ""}
-                {saved.has(c.id) ? " · Saved offline ♡" : ""}
-              </small>
-            </span>
-            <ChevronRight size={18} />
-          </button>
+            {selectable && (
+              <label
+                className="chapter-select"
+                title={
+                  selected.has(c.id)
+                    ? "Remove from download selection"
+                    : "Select for download"
+                }
+              >
+                <input
+                  type="checkbox"
+                  checked={selected.has(c.id)}
+                  aria-label={
+                    "Select chapter " + (c.number || c.title || "special")
+                  }
+                  onChange={() => toggleChapter(c.id)}
+                />
+                <span className="chapter-select-mark" aria-hidden="true">
+                  <Check size={14} strokeWidth={3} />
+                </span>
+              </label>
+            )}
+            <button
+              className="chapter-row"
+              {...chapterIntentProps(source, c.id)}
+              onClick={() => openChapter(c)}
+            >
+              <BookOpen size={19} />
+              <span>
+                <strong>
+                  Chapter {c.number || "special"}
+                  {c.title ? " · " + c.title : ""}
+                </strong>
+                <small>
+                  {c.group}
+                  {c.pages ? " · " + c.pages + " pages" : ""}
+                  {saved.has(c.id) ? " · Saved offline ♡" : ""}
+                </small>
+              </span>
+              <ChevronRight size={18} />
+            </button>
+          </div>
         ))}
       </div>
       {!loading && !error && !chapters.length && (
