@@ -547,7 +547,28 @@ export const openapi = {
     },
     "/api/forum/{id}": {
       parameters: [{ name: "id", in: "path", required: true, schema: string }],
-      get: get("Read a discussion and replies"),
+      get: {
+        ...get("Read a discussion and a bounded page of replies"),
+        parameters: [
+          {
+            name: "limit",
+            in: "query",
+            schema: { type: "integer", minimum: 1, maximum: 100, default: 50 },
+          },
+          {
+            name: "cursor",
+            in: "query",
+            schema: { type: "string" },
+            description: "Opaque created_at|id reply cursor",
+          },
+          {
+            name: "offset",
+            in: "query",
+            schema: { type: "integer", minimum: 0, default: 0 },
+            description: "Optional offset fallback when cursor is absent",
+          },
+        ],
+      },
     },
     "/api/forum/{id}/replies": {
       parameters: [{ name: "id", in: "path", required: true, schema: string }],
@@ -654,6 +675,50 @@ export const openapi = {
     },
     "/api/local-auth/logout": {
       post: post("Local only: invalidate the current session", {}, []),
+    },
+    "/api/local-auth/password": {
+      post: post(
+        "Local only: change the signed-in account password and revoke other sessions",
+        { currentPassword: string, newPassword: string },
+        ["currentPassword", "newPassword"],
+        true,
+      ),
+    },
+    "/api/local-auth/sessions": {
+      get: get(
+        "Local only: list the signed-in account's active sessions",
+        true,
+      ),
+    },
+    "/api/local-auth/sessions/revoke": {
+      post: post(
+        "Local only: revoke one session owned by the signed-in account",
+        { id: string },
+        ["id"],
+        true,
+      ),
+    },
+    "/api/local-auth/sessions/revoke-others": {
+      post: post(
+        "Local only: revoke every other session for the signed-in account",
+        {},
+        [],
+        true,
+      ),
+    },
+    "/api/local-auth/account/export": {
+      get: get(
+        "Local only: export the signed-in account profile and activity metadata",
+        true,
+      ),
+    },
+    "/api/local-auth/account/delete": {
+      post: post(
+        "Local only: password-confirmed deletion of a non-owner account (anonymizes authored posts)",
+        { password: string },
+        ["password"],
+        true,
+      ),
     },
   },
 };
