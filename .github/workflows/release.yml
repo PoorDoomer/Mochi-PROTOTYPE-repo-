@@ -2,17 +2,20 @@ name: Release desktop and Android
 env:
   VITE_MOCHI_PUBLIC_ORIGIN: ${{ vars.MOCHI_PUBLIC_ORIGIN }}
 
-# One-click test release for Android + Desktop.
+# One-click release for Android + Desktop.
 #
 # Before running:
-#   1. Bump package.json, desktop/package.json, android versionName and
-#      android versionCode (must be greater than the previous Android release).
-#   2. Commit and push to the branch/ref you will dispatch this workflow on.
-#   3. Run this workflow (or `gh workflow run release.yml --ref main`).
+#   1. Bump package.json, desktop/package.json, android versionName,
+#      android versionCode (must be greater than the previous Android release)
+#      and iOS marketing version.
+#   2. Commit and push to main.
+#   3. Wait for / dispatch the Verify workflow on that commit.
+#   4. Run this workflow (or `gh workflow run release.yml --ref main`).
 #
-# The workflow builds everything from the exact dispatched commit, verifies
-# Android version/signature, and publishes two prereleases:
-#   android-v<version><suffix>  (APK + .sha256)
+# The workflow requires a successful Verify run for the exact commit, signs
+# Android with the production keystore, verifies Android version/signatures,
+# and publishes:
+#   android-v<version><suffix>  (signed APK + AAB + .sha256 files)
 #   desktop-v<version><suffix>  (Windows installer + Linux AppImage [+ macOS dmg]
 #                                + SHA256SUMS.txt)
 #
@@ -62,7 +65,42 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Require a successful Verify workflow for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 90); do
+            runs=$(gh api "repos/${GH_REPO}/actions/workflows/verify.yml/runs?head_sha=${SHA}&per_page=30")
+            run=$(echo "$runs" | jq -c --arg sha "$SHA" '[.workflow_runs[] | select(.head_sha == $sha)] | sort_by(.created_at) | last // empty')
+            status=$(echo "$run" | jq -r '.status // empty')
+            conclusion=$(echo "$run" | jq -r '.conclusion // empty')
+            url=$(echo "$run" | jq -r '.html_url // empty')
+            if [ "$status" = "completed" ]; then
+              if [ "$conclusion" = "success" ]; then
+                echo "Verify passed for ${SHA}: ${url}"
+                exit 0
+              fi
+              echo "Verify did not pass for ${SHA}: ${conclusion} (${url})" >&2
+              exit 1
+            fi
+            echo "Waiting for Verify on ${SHA} (status=${status:-not-started})..."
+            sleep 20
+          done
+          echo "Timed out waiting for a successful Verify workflow on ${SHA}." >&2
+          exit 1
+
   prepare:
+    needs: [verify]
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
@@ -96,6 +134,7 @@ jobs:
           desktop_version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' desktop/package.json | head -n1)
           android_version=$(sed -n 's/.*versionName "\([^"]*\)".*/\1/p' android/app/build.gradle | head -n1)
           android_code=$(sed -n 's/.*versionCode \([0-9][0-9]*\).*/\1/p' android/app/build.gradle | head -n1)
+          ios_version=$(sed -n 's/.*MARKETING_VERSION = \([^;]*\);.*/\1/p' ios/App/App.xcodeproj/project.pbxproj | head -n1)
           version="${INPUT_VERSION:-$root_version}"
           suffix="${INPUT_SUFFIX:-}"
 
@@ -112,11 +151,12 @@ jobs:
             exit 1
           fi
 
-          if [ "$root_version" != "$version" ] || [ "$desktop_version" != "$version" ] || [ "$android_version" != "$version" ]; then
-            echo "Version mismatch — bump all manifests in one commit before releasing:" >&2
+          if [ "$root_version" != "$version" ] || [ "$desktop_version" != "$version" ] || [ "$android_version" != "$version" ] || [ "$ios_version" != "$version" ]; then
+            echo "Version mismatch - bump all manifests in one commit before releasing:" >&2
             echo "  package.json:             $root_version" >&2
             echo "  desktop/package.json:     $desktop_version" >&2
             echo "  android versionName:      $android_version" >&2
+            echo "  ios MARKETING_VERSION:    $ios_version" >&2
             echo "  requested release:        $version" >&2
             exit 1
           fi
@@ -218,19 +258,32 @@ jobs:
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           npm run stream:android
-      - name: Build and verify debug APK (retries transient Maven 429s)
+      - name: Build and verify signed Android APK and AAB (retries transient Maven 429s)
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
           SUFFIX: ${{ needs.prepare.outputs.suffix }}
+          MOCHI_KEYSTORE_B64: ${{ secrets.MOCHI_KEYSTORE_B64 }}
+          MOCHI_KEY_ALIAS: ${{ secrets.MOCHI_KEY_ALIAS }}
+          MOCHI_STORE_PASSWORD: ${{ secrets.MOCHI_STORE_PASSWORD }}
+          MOCHI_KEY_PASSWORD: ${{ secrets.MOCHI_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          : "${MOCHI_KEYSTORE_B64:?Missing MOCHI_KEYSTORE_B64 signing secret}"
+          : "${MOCHI_KEY_ALIAS:?Missing MOCHI_KEY_ALIAS signing secret}"
+          : "${MOCHI_STORE_PASSWORD:?Missing MOCHI_STORE_PASSWORD signing secret}"
+          : "${MOCHI_KEY_PASSWORD:?Missing MOCHI_KEY_PASSWORD signing secret}"
+          umask 077
+          export MOCHI_KEYSTORE="$RUNNER_TEMP/upload.jks"
+          trap 'rm -f "$MOCHI_KEYSTORE"' EXIT
+          printf '%s' "$MOCHI_KEYSTORE_B64" | base64 -d > "$MOCHI_KEYSTORE"
+          unset MOCHI_KEYSTORE_B64
           cd android
           for attempt in 1 2 3; do
             if bash gradlew --no-daemon \
               -Dorg.gradle.internal.repository.max.retries=6 \
               -Dorg.gradle.internal.repository.initial.backoff=2000 \
-              assembleDebug; then
+              assembleRelease bundleRelease; then
               break
             fi
             if [ "$attempt" -eq 3 ]; then
@@ -242,19 +295,24 @@ jobs:
             sleep "$delay"
           done
 
-          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APK="app/build/outputs/apk/release/app-release.apk"
+          AAB="app/build/outputs/bundle/release/app-release.aab"
           test -s "$APK"
+          test -s "$AAB"
           BT="${ANDROID_HOME}/build-tools/36.0.0"
-          "$BT/apksigner" verify --verbose "$APK"
+          "$BT/apksigner" verify --verbose --print-certs "$APK"
+          "$JAVA_HOME/bin/jarsigner" -verify -strict "$AAB"
           badging=$("$BT/aapt" dump badging "$APK")
           echo "$badging" | head -n5
           echo "$badging" | grep -q "versionCode='${VERSION_CODE}'" || { echo "APK versionCode mismatch." >&2; exit 1; }
           echo "$badging" | grep -q "versionName='${VERSION}'" || { echo "APK versionName mismatch." >&2; exit 1; }
 
           mkdir -p ../dist-release
-          out="../dist-release/Mochi-${VERSION}${SUFFIX}.apk"
-          cp "$APK" "$out"
-          (cd ../dist-release && sha256sum "$(basename "$out")" > "$(basename "$out").sha256")
+          apk_out="../dist-release/Mochi-${VERSION}${SUFFIX}.apk"
+          aab_out="../dist-release/Mochi-${VERSION}${SUFFIX}.aab"
+          cp "$APK" "$apk_out"
+          cp "$AAB" "$aab_out"
+          (cd ../dist-release && sha256sum "$(basename "$apk_out")" > "$(basename "$apk_out").sha256" && sha256sum "$(basename "$aab_out")" > "$(basename "$aab_out").sha256")
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: release-android
@@ -430,20 +488,28 @@ jobs:
           mkdir -p release-assets
           find staging -type f -exec cp {} release-assets/ \;
           APK="Mochi-${VERSION}${SUFFIX}.apk"
-          SHA="${APK}.sha256"
-          test -s "release-assets/${APK}"
-          test -s "release-assets/${SHA}"
+          AAB="Mochi-${VERSION}${SUFFIX}.aab"
+          APK_SHA="${APK}.sha256"
+          AAB_SHA="${AAB}.sha256"
+          for required in "$APK" "$AAB" "$APK_SHA" "$AAB_SHA"; do
+            test -s "release-assets/${required}"
+          done
           cd release-assets
-          apk_sha=$(cut -d' ' -f1 "$SHA")
+          apk_sha=$(cut -d' ' -f1 "$APK_SHA")
+          aab_sha=$(cut -d' ' -f1 "$AAB_SHA")
           previous=$(git tag --list 'android-v*' --sort=-v:refname | grep -vx "$TAG" | head -n1 || true)
           {
-            echo "[**Download Mochi ${VERSION} for Android**](https://github.com/${GH_REPO}/releases/download/${TAG}/${APK}) · [SHA-256](https://github.com/${GH_REPO}/releases/download/${TAG}/${SHA})"
+            echo "[**Download Mochi ${VERSION} for Android**](https://github.com/${GH_REPO}/releases/download/${TAG}/${APK}) · [SHA-256](https://github.com/${GH_REPO}/releases/download/${TAG}/${APK_SHA})"
+            echo
+            echo "Also attached: [${AAB}](https://github.com/${GH_REPO}/releases/download/${TAG}/${AAB}) ([SHA-256](https://github.com/${GH_REPO}/releases/download/${TAG}/${AAB_SHA})) for Play Store / distribution pipelines."
             echo
             echo "### Install on Android"
             echo
-            echo "Choose **${APK}** under **Assets**. Open the downloaded APK on Android 7+ (ARM64 or x86-64)."
-            if [ "$SUFFIX" = "-test" ]; then
-              echo "This is a debug-signed evaluation build with WebView debugging enabled. Back up local data before removing an older install if signing keys differ."
+            echo "Choose **${APK}** under **Assets** for direct sideloading. Open the downloaded APK on Android 7+ (ARM64 or x86-64)."
+            if [ "$PRERELEASE" = "true" ]; then
+              echo "This is a signed prerelease test build. Back up local data before removing an older install if signing keys differ."
+            else
+              echo "This is a production-signed release. Keep the signing key backed up for future updates."
             fi
             echo "[Installation and build guide](https://github.com/${GH_REPO}/blob/${TAG}/docs/android.md)"
             echo
@@ -456,16 +522,19 @@ jobs:
               echo "- First Android release from this workflow."
             fi
             echo
-            echo "Version **${VERSION}** (versionCode ${VERSION_CODE}). Package version, signature and archive integrity are verified in CI; physical-device testing is still pending."
+            echo "Version **${VERSION}** (versionCode ${VERSION_CODE}). Package version, signing certificates and archive integrity are verified in CI."
             echo
             echo "**SHA-256**"
             echo
-            echo "\`${apk_sha}\`"
+            echo "- \`${APK}\`: \`${apk_sha}\`"
+            echo "- \`${AAB}\`: \`${aab_sha}\`"
             echo
             echo "Source: [\`${GITHUB_SHA:0:7}\`](https://github.com/${GH_REPO}/commit/${GITHUB_SHA})"
           } > ../notes.md
           cd ..
-          args=(release-assets/* --repo "$GH_REPO" --target "$GITHUB_SHA" --title "Mochi ${VERSION} - Android test build" --notes-file notes.md --draft)
+          title="Mochi ${VERSION} - Android"
+          if [ "$PRERELEASE" = "true" ]; then title="Mochi ${VERSION} - Android test build"; fi
+          args=(release-assets/* --repo "$GH_REPO" --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --draft)
           if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
           gh release create "$TAG" "${args[@]}"
           release_id=$(gh api "repos/${GH_REPO}/releases?per_page=100" --jq ".[] | select(.tag_name == \"${TAG}\") | .id" | head -n1)
@@ -551,7 +620,11 @@ jobs:
               echo "- First Desktop release from this workflow."
             fi
             echo
-            echo "These are unsigned test builds. Windows SmartScreen may warn on first launch; choose **More info → Run anyway**. Verify downloads with the checksums above."
+            if [ "$PRERELEASE" = "true" ]; then
+              echo "These are unsigned prerelease test builds. Windows SmartScreen may warn on first launch; choose **More info → Run anyway**. Verify downloads with the checksums above."
+            else
+              echo "These packages are unsigned (code-signing certificates are not configured for this build). Windows SmartScreen may warn on first launch; choose **More info → Run anyway**. Verify downloads with the checksums above."
+            fi
             if [ "$MAC_RESULT" != "success" ]; then
               echo
               echo "This build includes Windows and Linux packages only; no macOS package was produced for this run."
@@ -567,7 +640,9 @@ jobs:
           } > ../notes.md
           cd ..
           files_to_upload=(release-assets/*)
-          args=("${files_to_upload[@]}" --repo "$GH_REPO" --target "$GITHUB_SHA" --title "Mochi Desktop ${VERSION} - Test build" --notes-file notes.md --draft)
+          title="Mochi Desktop ${VERSION}"
+          if [ "$PRERELEASE" = "true" ]; then title="Mochi Desktop ${VERSION} - Test build"; fi
+          args=("${files_to_upload[@]}" --repo "$GH_REPO" --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --draft)
           if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
           gh release create "$TAG" "${args[@]}"
           release_id=$(gh api "repos/${GH_REPO}/releases?per_page=100" --jq ".[] | select(.tag_name == \"${TAG}\") | .id" | head -n1)

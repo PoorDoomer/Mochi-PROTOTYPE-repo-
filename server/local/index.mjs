@@ -154,7 +154,7 @@ export async function startLocal({
     createMonitoring({
       enabled: monitoringEnabled(process.env),
       service: "mochi-local",
-      version: "4.1",
+      version: "5.0.0",
     });
   if (guardDns)
     setGlobalDispatcher(

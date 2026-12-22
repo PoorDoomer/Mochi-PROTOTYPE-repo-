@@ -403,7 +403,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </button>
           <div className="sidebar-version">
             <span>{t("Made for your kind of magic")}</span>
-            <span>v4.0 ♡</span>
+            <span>
+              {`v${(import.meta.env.VITE_MOCHI_VERSION || "5.0.0").split(".").slice(0, 2).join(".")} ♡`}
+            </span>
           </div>
         </div>
       </aside>
