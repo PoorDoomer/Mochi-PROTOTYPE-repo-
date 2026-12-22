@@ -17,6 +17,7 @@ import { Cover, Empty, kindLabels } from "../components/ui";
 import { RatingStars } from "../components/EntryActions";
 import { groupByDay, mediaFromHistory } from "../core/history";
 import type { HistoryItem } from "../core/history";
+import { translator } from "../core/i18n";
 
 const PER_PAGE = 40;
 
@@ -37,9 +38,12 @@ function HistoryRow({
   onRemove: (id: string) => void;
 }) {
   const app = useApp();
+  const t = translator(app.prefs.language);
   const media = mediaFromHistory(item);
   const entry = app.entries.find((e) => e.media.id === item.mediaId);
-  const resumeLabel = requiresNativePlayback(media) ? "View details" : "Continue";
+  const resumeLabel = requiresNativePlayback(media)
+    ? t("View details")
+    : t("Continue");
   const rating = entry?.rating ?? item.rating;
   const title = item.media.title;
   return (
@@ -95,7 +99,7 @@ function HistoryRow({
           onClick={() => app.add(media)}
         >
           <Bookmark size={15} />
-          Save to library
+          {t("Save to library")}
         </button>
       )}
       <button
@@ -112,6 +116,7 @@ function HistoryRow({
 
 export function HistoryPage() {
   const app = useApp();
+  const t = translator(app.prefs.language);
   const [page, setPage] = useUrlState(app, { page: 0 });
   const [confirm, setConfirm] = useState(false);
   const videoAllowed = canWatchVideo();
@@ -135,13 +140,19 @@ export function HistoryPage() {
           <h2>
             {items.length
               ? items.length +
-                (items.length === 1 ? " title visited" : " titles visited")
-              : "Nothing visited yet"}
+                (items.length === 1
+                  ? " " + t("title visited")
+                  : " " + t("titles visited"))
+              : t("Nothing visited yet")}
           </h2>
           <p>
             {items.length
-              ? "This device keeps a private trail of what you opened. Nothing is saved to your library unless you bookmark it."
-              : "Open a title and it lands here, so nothing you peeked at is ever lost."}
+              ? t(
+                  "This device keeps a private trail of what you opened. Nothing is saved to your library unless you bookmark it.",
+                )
+              : t(
+                  "Open a title and it lands here, so nothing you peeked at is ever lost.",
+                )}
           </p>
         </div>
         {items.length > 0 && (
@@ -152,7 +163,7 @@ export function HistoryPage() {
               onClick={() => setConfirm(true)}
             >
               <Trash2 size={16} />
-              Clear history
+              {t("Clear history")}
             </button>
           </div>
         )}
@@ -160,14 +171,16 @@ export function HistoryPage() {
       {items.length === 0 ? (
         <Empty
           icon={Clock}
-          title="Your trail starts with one tap"
-          body="Every title you open shows up here with a way to continue, rate, or save it to your library."
+          title={t("Your trail starts with one tap")}
+          body={t(
+            "Every title you open shows up here with a way to continue, rate, or save it to your library.",
+          )}
         >
           <button
             className="button primary"
             onClick={() => app.navigate("/explore")}
           >
-            Discover something to open
+            {t("Discover something to open")}
           </button>
         </Empty>
       ) : (
@@ -200,10 +213,14 @@ export function HistoryPage() {
             disabled={current === 0}
             onClick={() => setPage({ page: current - 1 })}
           >
-            Previous
+            {t("Previous")}
           </button>
           <span role="status">
-            Page {current + 1} of {pages} · {items.length} titles
+            {t("Page {page} of {pages} · {count} titles", {
+              page: current + 1,
+              pages,
+              count: items.length,
+            })}
           </span>
           <button
             className="button"
@@ -211,7 +228,7 @@ export function HistoryPage() {
             disabled={current + 1 >= pages}
             onClick={() => setPage({ page: current + 1 })}
           >
-            Next
+            {t("Next")}
           </button>
         </div>
       )}
@@ -227,7 +244,7 @@ export function HistoryPage() {
             stays untouched.
           </span>
           <button className="button" onClick={() => setConfirm(false)}>
-            Keep it
+            {t("Keep it")}
           </button>
           <button
             className="button danger"
@@ -237,7 +254,7 @@ export function HistoryPage() {
               app.toast("History cleared. Your library is untouched.");
             }}
           >
-            Clear history
+            {t("Clear history")}
           </button>
         </div>
       )}

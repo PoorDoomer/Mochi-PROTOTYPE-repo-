@@ -33,8 +33,11 @@ import { useFocusScope } from "../core/focus";
 import { routeInfo } from "../core/routes";
 import { canWatchVideo } from "../core/nativeStreaming";
 import { Modal } from "./ui";
+import { interfaceLanguages, translator } from "../core/i18n";
+import { normalizeInterfaceLanguage } from "../../shared/languages";
 function GlobalSearch({ open }: { open: () => void }) {
   const app = useApp();
+  const t = translator(app.prefs.language);
   const [query, setQuery] = useViewState("quick-query", "");
   const timer = useRef<number | null>(null);
   function clearAuto() {
@@ -59,17 +62,17 @@ function GlobalSearch({ open }: { open: () => void }) {
         app.navigate(searchUrl(query));
       }}
     >
-      <button aria-label="Submit search">
+      <button aria-label={t("Submit search")}>
         <Search size={19} />
       </button>
       <input
         type="search"
-        aria-label="Search all media"
+        aria-label={t("Search all media")}
         maxLength={150}
         placeholder={
           canWatchVideo()
-            ? "Search manga, books, movies…"
-            : "Search manga, books, papers…"
+            ? t("Search manga, books, movies…")
+            : t("Search manga, books, papers…")
         }
         value={query}
         onChange={(e) => {
@@ -93,8 +96,8 @@ function GlobalSearch({ open }: { open: () => void }) {
       />
       <button
         type="button"
-        aria-label="Open command palette"
-        title="Jump to… (Ctrl + K)"
+        aria-label={t("Open command palette")}
+        title={t("Jump to… (Ctrl + K)")}
         onClick={open}
       >
         <kbd>⌘ K</kbd>
@@ -104,6 +107,7 @@ function GlobalSearch({ open }: { open: () => void }) {
 }
 export function Shell({ children }: { children: React.ReactNode }) {
   const app = useApp();
+  const t = translator(app.prefs.language);
   const update = useDesktopUpdate();
   const [compact, setCompact] = useState(
     () => localStorage.getItem("mochi.sidebar") === "compact",
@@ -194,24 +198,29 @@ export function Shell({ children }: { children: React.ReactNode }) {
     };
   }, [profile]);
   const nav = [
-    ["/", "Home", House],
-    ["/explore", "Discover", Compass],
-    ["/manga", "Read manga", BookOpen],
-    ["/library", "My library", Library],
-    ["/history", "History", Clock],
-    ["/community", "Community", MessageCircle],
-    ["/workbench", "Library tools", Blocks],
-    ["/sources", "Sources & addons", Blocks],
-    ["/downloads", "Offline downloads", Download],
-    ["/statistics", "Reading history", BarChart3],
+    ["/", t("Home"), House],
+    ["/explore", t("Discover"), Compass],
+    ["/manga", t("Read manga"), BookOpen],
+    ["/library", t("My library"), Library],
+    ["/history", t("History"), Clock],
+    ["/community", t("Community"), MessageCircle],
+    ["/workbench", t("Library tools"), Blocks],
+    ["/sources", t("Sources & addons"), Blocks],
+    ["/downloads", t("Offline downloads"), Download],
+    ["/statistics", t("Reading history"), BarChart3],
   ] as const;
-  const route = routeInfo(app.path);
+  const rawRoute = routeInfo(app.path);
+  const route = {
+    ...rawRoute,
+    label: t(rawRoute.label),
+    title: t(rawRoute.title),
+  };
   const links = [
-    ["/", "Home", House],
-    ["/explore", "Discover", Compass],
-    ["/search", "Search", Search],
-    ["/library", "Library", Library],
-    ["/community", "Forum", MessageCircle],
+    ["/", t("Home"), House],
+    ["/explore", t("Discover"), Compass],
+    ["/search", t("Search"), Search],
+    ["/library", t("Library"), Library],
+    ["/community", t("Forum"), MessageCircle],
   ] as const;
   const section = route.group === "/manga" ? "/explore" : route.group;
   const activeIndex = links.findIndex(([url]) => url === section);
@@ -222,7 +231,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     <a
       className="station-logo"
       href="/"
-      aria-label="Mochi home"
+      aria-label={t("Mochi home")}
       onClick={(e) => {
         if (e.ctrlKey || e.metaKey || e.shiftKey) return;
         e.preventDefault();
@@ -235,8 +244,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
     </a>
   );
   const jump = term.trim().toLowerCase();
-  const displayName = app.communityUser?.name || app.user?.name || "Guest";
-  const signedIn = displayName !== "Guest";
+  const guest = t("Guest");
+  const displayName = app.communityUser?.name || app.user?.name || guest;
+  const signedIn = displayName !== guest;
   const nativeShared = sharedForum();
   const signInHref =
     "/auth/signin?return_to=" +
@@ -250,14 +260,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
         aria-modal={mobile || undefined}
         tabIndex={-1}
         id="primary-navigation"
-        aria-label="Primary navigation"
+        aria-label={t("Primary navigation")}
         className={"sidebar " + (mobile ? "mobile-open" : "")}
       >
         {brand}
         <button
           className="mobile-close icon-button"
           onClick={() => setMobile(false)}
-          aria-label="Close navigation"
+          aria-label={t("Close navigation")}
         >
           <X />
         </button>
@@ -269,7 +279,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             }}
           >
             <img src="/assets/sprouts-1.webp" width="56" height="56" alt="" />
-            Find manga
+            {t("Find manga")}
           </button>
           <button
             onClick={() => {
@@ -280,10 +290,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
             }}
           >
             <img src="/assets/sprouts-3.webp" width="56" height="56" alt="" />
-            {canWatchVideo() ? "Movies" : "Books"}
+            {canWatchVideo() ? t("Movies") : t("Books")}
           </button>
         </div>
-        <span className="nav-label">Your space</span>
+        <span className="nav-label">{t("Your space")}</span>
         <nav>
           {nav.map(([path, label, Icon]) => (
             <button
@@ -323,12 +333,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
               }}
             >
               <PanelLeft size={19} />
-              <span>Compact navigation</span>
+              <span>{t("Compact navigation")}</span>
             </button>
           )}
           <button
-            aria-label="Make it yours"
-            title="Make it yours"
+            aria-label={t("Make it yours")}
+            title={t("Make it yours")}
             className={
               "nav-item " + (app.path === "/appearance" ? "active" : "")
             }
@@ -338,11 +348,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
             }}
           >
             <Palette size={19} />
-            <span>Make it yours</span>
+            <span>{t("Make it yours")}</span>
           </button>
           <button
-            aria-label="Admin dashboard"
-            title="Admin dashboard"
+            aria-label={t("Admin dashboard")}
+            title={t("Admin dashboard")}
             className={"nav-item " + (app.path === "/admin" ? "active" : "")}
             onClick={() => {
               app.navigate("/admin");
@@ -350,21 +360,22 @@ export function Shell({ children }: { children: React.ReactNode }) {
             }}
           >
             <ShieldCheck size={19} />
-            <span>Admin dashboard</span>
+            <span>{t("Admin dashboard")}</span>
           </button>
           <button
             className="sidebar-help"
-            aria-label="A little help"
-            title="A little help"
+            aria-label={t("A little help")}
+            title={t("A little help")}
             onClick={() => {
               app.navigate("/guide");
               setMobile(false);
             }}
           >
-            <HelpCircle size={15} /> A little help <ArrowUpRight size={13} />
+            <HelpCircle size={15} /> {t("A little help")}{" "}
+            <ArrowUpRight size={13} />
           </button>
           <div className="sidebar-version">
-            <span>Made for your kind of magic</span>
+            <span>{t("Made for your kind of magic")}</span>
             <span>v4.0 ♡</span>
           </div>
         </div>
@@ -374,7 +385,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           className="mobile-backdrop"
           tabIndex={-1}
           aria-hidden="true"
-          aria-label="Close navigation"
+          aria-label={t("Close navigation")}
           onClick={() => setMobile(false)}
         />
       )}
@@ -384,7 +395,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <button
               className="icon-button"
               ref={menuButton}
-              aria-label="Open navigation"
+              aria-label={t("Open navigation")}
               aria-expanded={mobile}
               aria-controls="primary-navigation"
               onClick={() => setMobile(true)}
@@ -392,7 +403,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               <Menu size={22} />
             </button>
             {brand}
-            <nav className="station-nav" aria-label="Main">
+            <nav className="station-nav" aria-label={t("Main")}>
               {nav
                 .filter(([path]) =>
                   ["/", "/explore", "/library", "/community"].includes(path),
@@ -426,7 +437,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 }}
               >
                 <Search size={17} />
-                Jump to…<kbd>Ctrl K</kbd>
+                {t("Jump to…")}
+                <kbd>Ctrl K</kbd>
               </button>
             ) : (
               <GlobalSearch
@@ -440,7 +452,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <div className="station-actions">
               {!home && route.group !== "/search" && (
                 <button
-                  aria-label="Search all media"
+                  aria-label={t("Search all media")}
                   className="icon-button mini-search"
                   onClick={() => app.navigate("/search")}
                 >
@@ -450,7 +462,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               <button
                 className="icon-button"
                 aria-label={
-                  night ? "Switch to day theme" : "Switch to night theme"
+                  night ? t("Switch to day theme") : t("Switch to night theme")
                 }
                 onClick={() => {
                   if (!night) day.current = app.prefs.theme;
@@ -463,8 +475,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 className="icon-button bell-button"
                 aria-label={
                   update.available
-                    ? `What's new, update ${update.version} available`
-                    : "What's new"
+                    ? t("What's new, update {version} available", {
+                        version: update.version,
+                      })
+                    : t("What's new")
                 }
                 onClick={() => setNotifications(true)}
               >
@@ -475,7 +489,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               </button>
               <div className="profile-wrap" ref={profilePanel}>
                 <button
-                  aria-label="Open profile menu"
+                  aria-label={t("Open profile menu")}
                   className="profile-button"
                   onClick={() => setProfile(!profile)}
                   aria-expanded={profile}
@@ -499,15 +513,31 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 {profile && (
                   <div className="profile-menu" id="profile-panel">
                     <strong>
-                      {signedIn ? displayName : "Welcome, wanderer ♡"}
+                      {signedIn ? displayName : t("Welcome, wanderer ♡")}
                     </strong>
                     <p>
                       {signedIn
                         ? nativeShared && app.communityUser
-                          ? "Connected to the shared Mochi community."
-                          : "Signed in to your Mochi account."
-                        : "Your library stays on this device."}
+                          ? t("Connected to the shared Mochi community.")
+                          : t("Signed in to your Mochi account.")
+                        : t("Your library stays on this device.")}
                     </p>
+                    <label className="profile-language">
+                      <span>{t("Language")}</span>
+                      <select
+                        aria-label={t("Interface language")}
+                        value={normalizeInterfaceLanguage(app.prefs.language)}
+                        onChange={(e) =>
+                          app.setPrefs({ language: e.target.value })
+                        }
+                      >
+                        {interfaceLanguages.map((language) => (
+                          <option key={language.code} value={language.code}>
+                            {language.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                     {!signedIn &&
                       (nativeShared ? (
                         <button
@@ -517,20 +547,20 @@ export function Shell({ children }: { children: React.ReactNode }) {
                             app.navigate("/accounts");
                           }}
                         >
-                          Connect your account
+                          {t("Connect your account")}
                         </button>
                       ) : (
                         <a className="button primary profile-signin" href={signInHref}>
-                          Sign in or create account
+                          {t("Sign in or create account")}
                         </a>
                       ))}
                     {[
-                      ["/accounts", "Account & sync"],
-                      ["/history", "Recently opened"],
-                      ["/statistics", "Reading stats"],
-                      ["/sources", "Sources & addons"],
-                      ["/appearance", "Make it yours"],
-                      ["/downloads", "Offline downloads"],
+                      ["/accounts", t("Account & sync")],
+                      ["/history", t("Recently opened")],
+                      ["/statistics", t("Reading stats")],
+                      ["/sources", t("Sources & addons")],
+                      ["/appearance", t("Make it yours")],
+                      ["/downloads", t("Offline downloads")],
                     ].map(([url, name]) => (
                       <button
                         key={url}
@@ -550,10 +580,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
                             app.navigate("/accounts");
                           }}
                         >
-                          Manage connection
+                          {t("Manage connection")}
                         </button>
                       ) : (
-                        <a href="/auth/signout?return_to=/">Sign out</a>
+                        <a href="/auth/signout?return_to=/">{t("Sign out")}</a>
                       ))}
                   </div>
                 )}
@@ -563,34 +593,38 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </header>
         {!app.online && (
           <div className="offline-banner">
-            <WifiOff size={16} /> You’re offline. Your downloaded files and
-            library are still here.
+            <WifiOff size={16} />{" "}
+            {t(
+              "You're offline. Your downloaded files and library are still here.",
+            )}
           </div>
         )}
         {update.available && !update.dismissed && (
           <div className="update-banner" role="status" aria-live="polite">
             <Sparkles size={17} aria-hidden="true" />
             <div className="update-banner-copy">
-              <strong>Mochi {update.version} is available</strong>
-              <span>A new desktop update is ready to download.</span>
+              <strong>
+                {t("Mochi {version} is available", { version: update.version })}
+              </strong>
+              <span>{t("A new desktop update is ready to download.")}</span>
             </div>
             <button
               className="button primary"
               onClick={() => void update.open()}
             >
-              <Download size={15} /> Get update
+              <Download size={15} /> {t("Get update")}
             </button>
             {update.info?.pageUrl && (
               <button
                 className="text-link"
                 onClick={() => void update.open(update.info?.pageUrl)}
               >
-                Release notes
+                {t("Release notes")}
               </button>
             )}
             <button
               className="icon-button"
-              aria-label="Dismiss update notification"
+              aria-label={t("Dismiss update notification")}
               onClick={update.dismiss}
             >
               <X size={16} />
@@ -610,7 +644,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                     onClick={() => app.navigate("/sources")}
                   >
                     <Blocks size={17} />
-                    Sources
+                    {t("Sources")}
                   </button>
                 )}
               </div>
@@ -619,18 +653,20 @@ export function Shell({ children }: { children: React.ReactNode }) {
           {children}
           <footer className="page-footer">
             <span>
-              mochi. <span>Little escapes. Big feelings.</span>
+              mochi. <span>{t("Little escapes. Big feelings.")}</span>
             </span>
             <div className="footer-links">
-              <button onClick={() => app.navigate("/guide")}>User guide</button>
+              <button onClick={() => app.navigate("/guide")}>
+                {t("User guide")}
+              </button>
               <button onClick={() => app.navigate("/about")}>
-                About & privacy
+                {t("About & privacy")}
               </button>
               <button onClick={() => app.navigate("/developers")}>
-                Developers
+                {t("Developers")}
               </button>
               <a href="/mochi-source.zip" target="_blank" rel="noreferrer">
-                Open source ♡
+                {t("Open source ♡")}
               </a>
             </div>
           </footer>
@@ -639,7 +675,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       {narrow && !mobile && (
         <nav
           className="pocket-nav"
-          aria-label="Quick navigation"
+          aria-label={t("Quick navigation")}
           style={{ "--active": Math.max(0, activeIndex) } as CSSProperties}
         >
           <i
@@ -665,7 +701,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </nav>
       )}
       {palette && (
-        <Modal title="Jump to…" onClose={() => setPalette(false)}>
+        <Modal title={t("Jump to…")} onClose={() => setPalette(false)}>
           <div className="modal-body jump-palette">
             <form
               onSubmit={(e) => {
@@ -680,15 +716,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
               <input
                 data-initial-focus
                 type="search"
-                aria-label="Search commands and library"
-                placeholder="A title, a shelf, or a page…"
+                aria-label={t("Search commands and library")}
+                placeholder={t("A title, a shelf, or a page…")}
                 maxLength={150}
                 value={term}
                 onChange={(e) => setTerm(e.target.value)}
               />
               <button className="button primary">
                 <Search size={18} />
-                Search all sources
+                {t("Search all sources")}
               </button>
             </form>
             {app.entries
@@ -731,18 +767,23 @@ export function Shell({ children }: { children: React.ReactNode }) {
       )}
       {notifications && (
         <Modal
-          title="Fresh from the Mochi garden"
+          title={t("Fresh from the Mochi garden")}
           onClose={() => setNotifications(false)}
         >
           <div className="modal-body prose">
             {update.available && (
-              <section className="update-modal-card" aria-label="Desktop update">
+              <section
+                className="update-modal-card"
+                aria-label={t("Desktop update")}
+              >
                 <span className="pill">
                   {update.info?.prerelease
-                    ? "UPDATE · TEST BUILD"
-                    : "UPDATE AVAILABLE"}
+                    ? t("UPDATE · TEST BUILD")
+                    : t("UPDATE AVAILABLE")}
                 </span>
-                <h3>Mochi {update.version} is ready</h3>
+                <h3>
+                  {t("Mochi {version} is ready", { version: update.version })}
+                </h3>
                 {update.info?.releaseName && (
                   <p>{update.info.releaseName}</p>
                 )}
@@ -754,30 +795,35 @@ export function Shell({ children }: { children: React.ReactNode }) {
                     className="button primary"
                     onClick={() => void update.open()}
                   >
-                    <Download size={16} /> Download update
+                    <Download size={16} /> {t("Download update")}
                   </button>
                   {update.info?.pageUrl && (
                     <button
                       className="button"
                       onClick={() => void update.open(update.info?.pageUrl)}
                     >
-                      View release <ArrowUpRight size={15} />
+                      {t("View release")} <ArrowUpRight size={15} />
                     </button>
                   )}
                 </div>
                 {update.info?.assetName && (
-                  <p className="muted">Installer: {update.info.assetName}</p>
+                  <p className="muted">
+                    {t("Installer: {name}", { name: update.info.assetName })}
+                  </p>
                 )}
               </section>
             )}
-            <span className="pill">VERSION 4.0</span>
-            <h3>Your media has a new home ✿</h3>
+            <span className="pill">{t("VERSION 4.0")}</span>
+            <h3>{t("Your media has a new home ✿")}</h3>
             <p>
-              Read The Last Delivery from the home page, explore books and manga
-              or pick up a chapter on your library shelf.
+              {t(
+                "Read The Last Delivery from the home page, explore books and manga or pick up a chapter on your library shelf.",
+              )}
             </p>
             <p>
-              Press / to search or Ctrl + K to jump to a title, shelf or page.
+              {t(
+                "Press / to search or Ctrl + K to jump to a title, shelf or page.",
+              )}
             </p>
             <button
               className="button primary"
@@ -786,17 +832,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 app.navigate("/sources");
               }}
             >
-              Explore sources <ArrowUpRight size={16} />
+              {t("Explore sources")} <ArrowUpRight size={16} />
             </button>
             {update.supported && (
               <div className="update-check-row">
                 {update.checking ? (
-                  <span role="status">Checking for updates…</span>
+                  <span role="status">{t("Checking for updates…")}</span>
                 ) : update.checkError ? (
                   <span role="alert">{update.checkError}</span>
                 ) : update.checked && !update.available ? (
                   <span role="status">
-                    You're on the latest version
+                    {t("You're on the latest version")}
                     {update.info?.currentVersion
                       ? ` (${update.info.currentVersion})`
                       : ""}
@@ -808,7 +854,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   disabled={update.checking}
                   onClick={() => void update.check(true)}
                 >
-                  Check for updates
+                  {t("Check for updates")}
                 </button>
               </div>
             )}

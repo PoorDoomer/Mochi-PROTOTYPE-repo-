@@ -1,6 +1,7 @@
 import { Bookmark, BookmarkCheck, Check, Play, Star } from "lucide-react";
 import { useApp } from "../core/Store";
 import { RATINGS, isRating } from "../core/history";
+import { translator } from "../core/i18n";
 import type { Media, Rating } from "../core/types";
 
 /**
@@ -18,6 +19,8 @@ export function RatingStars({
   onRate?: (rating: Rating | null) => void;
   showLabel?: boolean;
 }) {
+  const app = useApp();
+  const t = translator(app.prefs.language);
   const current = isRating(value) ? value : undefined;
   if (!onRate)
     return current ? (
@@ -71,7 +74,7 @@ export function RatingStars({
           {current}/5 · Clear
         </button>
       ) : showLabel ? (
-        <span className="muted">Not rated</span>
+        <span className="muted">{t("Not rated")}</span>
       ) : null}
     </div>
   );
@@ -93,6 +96,7 @@ export function EntryActions({
   onContinue?: (media: Media) => void;
 }) {
   const app = useApp();
+  const t = translator(app.prefs.language);
   const entry = app.entries.find((e) => e.media.id === media.id);
   const visit = app.history.find((h) => h.mediaId === media.id);
   const rating = entry?.rating ?? visit?.rating;
@@ -115,7 +119,7 @@ export function EntryActions({
         }}
       >
         {entry ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
-        {entry ? "In your library" : "Save to library"}
+        {entry ? t("In your library") : t("Save to library")}
       </button>
       {onContinue && (
         <button
@@ -124,7 +128,7 @@ export function EntryActions({
           onClick={() => onContinue(media)}
         >
           <Play size={16} />
-          Continue
+          {t("Continue")}
         </button>
       )}
       <RatingStars
@@ -135,7 +139,8 @@ export function EntryActions({
       />
       {entry && rating ? (
         <span className="muted" style={{ fontSize: "0.7rem" }}>
-          <Check size={13} aria-hidden="true" /> Saved with your rating
+          <Check size={13} aria-hidden="true" />{" "}
+          {t("Saved with your rating")}
         </span>
       ) : null}
     </div>

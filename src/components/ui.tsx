@@ -20,6 +20,7 @@ import { useApp } from "../core/Store";
 import { preloadIntent, titleIntentProps } from "../core/preload";
 import { canWatchVideo, isVideoKind } from "../core/nativeStreaming";
 import { Mascot } from "./Mascot";
+import { translator } from "../core/i18n";
 export function Modal({
   title,
   children,
@@ -157,7 +158,8 @@ export function MediaCard({
   priority?: boolean;
 }) {
   const app = useApp();
-  const action = actionLabel(media, entry);
+  const t = translator(app.prefs.language);
+  const action = t(actionLabel(media, entry));
   const percent =
     entry && media.total > 0
       ? Math.max(0, Math.min(100, (entry.progress / media.total) * 100))
@@ -199,7 +201,9 @@ export function MediaCard({
           <button
             className={"icon-button add-bookmark " + (entry ? "saved" : "")}
             onClick={() => (entry ? onOpen(media) : onAdd(media))}
-            aria-label={(entry ? "Saved " : "Save ") + media.title}
+            aria-label={
+              (entry ? t("Saved") : t("Save")) + " " + media.title
+            }
           >
             <Bookmark size={16} fill={entry ? "currentColor" : "none"} />
           </button>
@@ -213,7 +217,7 @@ export function MediaCard({
         />
       )}
       <p className="card-creator">
-        {kindLabels[media.kind]} · {media.creator}
+        {t(kindLabels[media.kind])} · {media.creator}
       </p>
       <button
         className="button card-resume"
@@ -240,7 +244,7 @@ export function MediaCard({
           <div className="progress-caption">
             <span>
               {media.unit === "%"
-                ? "Read"
+                ? t("Read")
                 : entry.progress + " / " + media.total + " " + media.unit}
             </span>
             <span>{Math.round(percent)}%</span>
@@ -280,12 +284,16 @@ export function SignIn({
 }: {
   message?: string;
 }) {
+  const app = useApp();
+  const t = translator(app.prefs.language);
   return (
     <div className="signin-note">
       <span>♡</span>
       <div>
-        <strong>A little hello goes a long way</strong>
-        <p>{message} Your library is always yours, account or not.</p>
+        <strong>{t("A little hello goes a long way")}</strong>
+        <p>
+          {t(message)} {t("Your library is always yours, account or not.")}
+        </p>
       </div>
       <a
         className="button primary"
@@ -295,7 +303,7 @@ export function SignIn({
         }
         target="_top"
       >
-        Sign in <ArrowUpRight size={16} />
+        {t("Sign in")} <ArrowUpRight size={16} />
       </a>
     </div>
   );

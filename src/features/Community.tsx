@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useUrlState } from "../core/navigation";
 import { useApp } from "../core/Store";
+import { translator } from "../core/i18n";
 import { catalog, sampleThreads } from "../core/catalog";
 import { Modal, SignIn, Empty, Cover } from "../components/ui";
 import { api } from "../providers";
@@ -66,6 +67,7 @@ function scopeNumber(scope: string) {
 
 export function Community() {
   const app = useApp();
+  const tr = translator(app.prefs.language);
   const [filters, setFilters] = useUrlState(app, {
     category: "All discussions",
     sort: "new",
@@ -334,9 +336,11 @@ export function Community() {
           <img src="/assets/sprouts-5.webp" width="100" height="100" alt="" />
         )}
         <div>
-          <h2>{mediaTitle || "What are you into lately?"}</h2>
+          <h2>{mediaTitle || tr("What are you into lately?")}</h2>
           <p>
-            Discuss a title, chapter or episode with people from every source.
+            {tr(
+              "Discuss a title, chapter or episode with people from every source.",
+            )}
           </p>
         </div>
         <button
@@ -347,7 +351,7 @@ export function Community() {
           }}
         >
           <Plus size={16} />
-          Start a discussion
+          {tr("Start a discussion")}
         </button>
       </div>
       {mediaFilter && (
@@ -358,7 +362,7 @@ export function Community() {
             {scopeFilter ? " · " + scopeFilter.replace(/^chapter:/, "Chapter ").replace(/^episode:s(\d+):e(\d+)/, "S$1 E$2") : ""}
           </span>
           <button className="text-link" onClick={() => setMediaFilter("")}>
-            Show all discussions
+            {tr("Show all discussions")}
           </button>
         </div>
       )}
@@ -388,7 +392,7 @@ export function Community() {
                 }
               >
                 <Icon size={15} />
-                {label as string}
+                {tr(label as string)}
               </button>
             ))}
           </div>
@@ -408,7 +412,7 @@ export function Community() {
                 aria-pressed={category === c}
                 onClick={() => setCategory(c)}
               >
-                {c}
+                {tr(c)}
               </button>
             ))}
           </div>
@@ -416,22 +420,22 @@ export function Community() {
             <div className="inline-search">
               <Search size={17} />
               <input
-                placeholder="Find a conversation…"
+                placeholder={tr("Find a conversation…")}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                aria-label="Search discussions"
+                aria-label={tr("Search discussions")}
               />
             </div>
             <select
-              aria-label="Sort discussions"
+              aria-label={tr("Sort discussions")}
               value={filters.sort}
               onChange={(e) =>
                 setFilters((f) => ({ ...f, sort: e.target.value }))
               }
             >
-              <option value="new">Newest first</option>
-              <option value="replies">Most replies</option>
-              <option value="votes">Most votes</option>
+              <option value="new">{tr("Newest first")}</option>
+              <option value="replies">{tr("Most replies")}</option>
+              <option value="votes">{tr("Most votes")}</option>
             </select>
           </div>
           <div className="thread-list">
@@ -468,12 +472,12 @@ export function Community() {
                         </span>
                       )}
                       {!!t.spoiler && (
-                        <span className="spoiler-pill">Spoilers</span>
+                        <span className="spoiler-pill">{tr("Spoilers")}</span>
                       )}
                       {!!t.locked && (
                         <span className="pill">
                           <Lock size={11} />
-                          Locked
+                          {tr("Locked")}
                         </span>
                       )}
                     </div>

@@ -8,6 +8,7 @@ import { canWatchVideo, isVideoKind } from "./core/nativeStreaming";
 import { Shell } from "./components/Shell";
 import { Home } from "./features/Home";
 import { preloadBookReader, preloadMangaReader } from "./core/preload";
+import { translator } from "./core/i18n";
 const Library = lazy(() =>
   import("./features/Library").then((m) => ({ default: m.Library })),
 );
@@ -83,6 +84,7 @@ import "./reader.css";
 import "./library.css";
 import "./community.css";
 import "./discovery.css";
+import "./i18n.css";
 const ProviderHub = lazy(() =>
   import("./features/ProviderHub").then((m) => ({ default: m.ProviderHub })),
 );
@@ -93,9 +95,10 @@ const FederatedSearch = lazy(() =>
 );
 function App() {
   const app = useApp();
+  const t = translator(app.prefs.language);
   useEffect(() => {
-    document.title = routeInfo(app.path).label + " — Mochi";
-  }, [app.path]);
+    document.title = t(routeInfo(app.path).label) + " — Mochi";
+  }, [app.path, app.prefs.language]);
   let page;
   let validPath = app.path;
   try {
@@ -266,13 +269,13 @@ function App() {
       else
         page = (
           <div className="reader-notice">
-            <h2>This little path is uncharted</h2>
-            <p>Try the navigation to find your way home.</p>
+            <h2>{t("This little path is uncharted")}</h2>
+            <p>{t("Try the navigation to find your way home.")}</p>
             <button
               className="button primary"
               onClick={() => app.navigate("/")}
             >
-              Back to home
+              {t("Back to home")}
             </button>
           </div>
         );
@@ -289,7 +292,7 @@ function App() {
             ?.focus({ preventScroll: true });
         }}
       >
-        Skip to content
+        {t("Skip to content")}
       </a>
       {immersive ? (
         <ErrorBoundary key={app.navigationKey}>

@@ -18,11 +18,32 @@ import {
   clearMangaSearchCache,
   mangaApi,
   mangaSources,
+  mangaSourcePriority,
+  supportedMangaLanguage,
 } from "../providers/manga";
 import type { Media, MediaKind } from "../core/types";
+import { translator } from "../core/i18n";
+import { normalizeInterfaceLanguage } from "../../shared/languages";
 
 export function Discover() {
   const app = useApp();
+  const t = translator(app.prefs.language);
+  const uiLanguage = normalizeInterfaceLanguage(app.prefs.language);
+  const uiMangaLanguage = supportedMangaLanguage(uiLanguage);
+  const matchingMangaSource = mangaSources.find(
+    (source) => mangaSourcePriority(source, uiLanguage) === 0,
+  );
+  const preferredMangaSource =
+    uiLanguage === "en"
+      ? "mangafreak"
+      : matchingMangaSource?.id || "mangadex";
+  const orderedMangaSources = mangaSources
+    .slice()
+    .sort(
+      (a, b) =>
+        mangaSourcePriority(a, uiLanguage) -
+        mangaSourcePriority(b, uiLanguage),
+    );
   const [filters, setFilters] = useUrlState(app, {
     kind: "mix",
     q: "",
@@ -95,6 +116,10 @@ export function Discover() {
     (a) =>
       a.enabled && a.catalogs.some((c) => c.type === type || c.type === kind),
   );
+  const builtinMangaSource =
+    format === "manhwa" ? "asura" : preferredMangaSource;
+  const builtinMangaName =
+    mangaSources.find((s) => s.id === builtinMangaSource)?.name || "manga";
   const choices =
     kind === "manga"
       ? [
@@ -102,38 +127,41 @@ export function Discover() {
             id: "builtin",
             name:
               format === "manhwa"
-                ? "Manhwa · Asura"
-                : "Readable manga · MangaFreak",
+                ? t("Manhwa · Asura")
+                : t("Readable manga · {name}", { name: builtinMangaName }),
           },
-          ...mangaSources.map((s) => ({ id: s.id, name: s.name })),
+          ...orderedMangaSources.map((s) => ({ id: s.id, name: s.name })),
           ...app.workspace.mangaAddons
             .filter((a) => a.enabled)
             .map((a) => ({ id: a.id, name: a.name })),
-          { id: "metadata", name: "MAL / Kitsu · metadata" },
+          { id: "metadata", name: t("MAL / Kitsu · metadata") },
         ]
       : kind === "book"
         ? [
-            { id: "builtin", name: "Project Gutenberg · read now" },
-            { id: "standardebooks", name: "Standard Ebooks · EPUB" },
-            { id: "archive", name: "Internet Archive · public EPUBs" },
-            { id: "metadata", name: "Open Library · metadata / lending" },
+            { id: "builtin", name: t("Project Gutenberg · read now") },
+            { id: "standardebooks", name: t("Standard Ebooks · EPUB") },
+            { id: "archive", name: t("Internet Archive · public EPUBs") },
+            {
+              id: "metadata",
+              name: t("Open Library · metadata / lending"),
+            },
           ]
         : kind === "paper"
           ? [
-              { id: "builtin", name: "arXiv · open PDFs" },
-              { id: "europepmc", name: "Europe PMC · full text" },
-              { id: "openalex", name: "OpenAlex · open PDFs" },
-              { id: "metadata", name: "Crossref · metadata" },
+              { id: "builtin", name: t("arXiv · open PDFs") },
+              { id: "europepmc", name: t("Europe PMC · full text") },
+              { id: "openalex", name: t("OpenAlex · open PDFs") },
+              { id: "metadata", name: t("Crossref · metadata") },
             ]
           : [
               {
                 id: "builtin",
                 name:
                   kind === "movie"
-                    ? "Popular movies · Cinemeta"
+                    ? t("Popular movies · Cinemeta")
                     : kind === "anime"
-                      ? "MAL / Kitsu · metadata"
-                      : "Cinemeta · metadata",
+                      ? t("MAL / Kitsu · metadata")
+                      : t("Cinemeta · metadata"),
               },
             ];
   async function run() {
@@ -166,16 +194,18 @@ export function Discover() {
         !addons.some((a) => a.id === source)
       ) {
         const selected =
-          source === "builtin"
-            ? format === "manhwa"
-              ? "asura"
-              : "mangafreak"
-            : source;
+          source === "builtin" ? builtinMangaSource : source;
         results = (
           await mangaApi<{ items: Media[] }>(
             selected,
             "search",
-            { q, format },
+            {
+              q,
+              format,
+              ...(selected === "mangadex" && uiMangaLanguage
+                ? { lang: uiMangaLanguage }
+                : {}),
+            },
             signal,
           )
         ).items;
@@ -341,7 +371,7 @@ export function Discover() {
       <div
         className="category-tabs discovery-type-tabs"
         role="tablist"
-        aria-label="Discovery type"
+        aria-label={t("Discovery type")}
       >
         <button
           role="tab"
@@ -360,7 +390,7 @@ export function Discover() {
           }}
         >
           <Sparkles size={17} />
-          For you
+          {t("For you")}
         </button>
         {visibleKinds.map(([k, l]) => (
           <button
@@ -373,7 +403,7 @@ export function Discover() {
             onClick={() => choose(k as MediaKind)}
           >
             <FormatStamp kind={k} />
-            {l}
+            {t(l)}
           </button>
         ))}
         <button
@@ -383,7 +413,7 @@ export function Discover() {
           onClick={() => choose("manga", "manhwa")}
         >
           <FormatStamp kind="manga" />
-          Manhwa
+          {t("Manhwa")}
         </button>
       </div>
       {mix ? (
@@ -403,21 +433,20 @@ export function Discover() {
           >
             <Search size={20} />
             <input
-              placeholder={
-                "Search " +
-                (format === "manhwa"
-                  ? "manhwa"
-                  : kindLabels[kind].toLowerCase()) +
-                " by title…"
-              }
-              aria-label="Search discovery catalog"
+              placeholder={t("Search {kind} by title…", {
+                kind:
+                  format === "manhwa"
+                    ? t("Manhwa").toLowerCase()
+                    : t(kindLabels[kind]).toLowerCase(),
+              })}
+              aria-label={t("Search discovery catalog")}
               value={draft}
               maxLength={150}
               onChange={(e) => changeDraft(e.target.value)}
             />
             <select
               value={source}
-              aria-label="Search source"
+              aria-label={t("Search source")}
               onChange={(e) => {
                 request.current?.abort();
                 setItems([]);
@@ -441,7 +470,7 @@ export function Discover() {
               ))}
             </select>
             <button className="button primary" aria-busy={loading}>
-              {draft ? "Search" : "Browse shelf"}
+              {draft ? t("Search") : t("Browse shelf")}
               <ArrowRight size={16} />
             </button>
           </form>
@@ -454,7 +483,9 @@ export function Discover() {
                 )
               }
             >
-              Search all {kindLabels[kind].toLowerCase()} sources{" "}
+              {t("Search all {kind} sources", {
+                kind: t(kindLabels[kind]).toLowerCase(),
+              })}{" "}
               <ArrowRight size={16} />
             </button>
             {videoAllowed &&
@@ -471,43 +502,47 @@ export function Discover() {
                     }));
                   }}
                 >
-                  {canWatchVideo() ? "Open films · direct playback" : "Browse open films"}
+                  {canWatchVideo()
+                    ? t("Open films · direct playback")
+                    : t("Browse open films")}
                 </button>
               )}
           </div>
           <div className="results-caption">
             <strong>
-              {loading ? "Refreshing this shelf…" : ordered.length + " titles"}
+              {loading
+                ? t("Refreshing this shelf…")
+                : t("{count} titles", { count: ordered.length })}
             </strong>
             <select
               className="discovery-sort"
-              aria-label="Sort results"
+              aria-label={t("Sort results")}
               value={sort}
               onChange={(e) => setSort(e.target.value)}
             >
-              <option value="source">Source order</option>
-              <option value="daily">For you</option>
-              <option value="newest">Newest year</option>
+              <option value="source">{t("Source order")}</option>
+              <option value="daily">{t("For you")}</option>
+              <option value="newest">{t("Newest year")}</option>
             </select>
             <span>
               {!app.online
-                ? "This device’s collection and included titles"
+                ? t("This device’s collection and included titles")
                 : q
-                  ? "Matches from your selected source"
-                  : "Popular and recent titles · no search needed"}
+                  ? t("Matches from your selected source")
+                  : t("Popular and recent titles · no search needed")}
             </span>
           </div>
           {error ? (
             <div className="error-box" role="alert">
-              <h3>This source couldn’t load its shelf</h3>
+              <h3>{t("This source couldn’t load its shelf")}</h3>
               <p>{error}</p>
               <button className="button" onClick={() => void run()}>
-                Try again
+                {t("Try again")}
               </button>
-              <p>Your library and other sources are still available.</p>
+              <p>{t("Your library and other sources are still available.")}</p>
             </div>
           ) : loading ? (
-            <Loading label="Mochi is gathering a fresh shelf…" />
+            <Loading label={t("Mochi is gathering a fresh shelf…")} />
           ) : items.length ? (
             <>
               <div className="media-grid library-grid">
@@ -532,15 +567,17 @@ export function Discover() {
                     disabled={loadingMore}
                     onClick={() => void loadMore()}
                   >
-                    {loadingMore ? "Loading more…" : "Load more titles"}
+                    {loadingMore ? t("Loading more…") : t("Load more titles")}
                   </button>
                 </div>
               )}
             </>
           ) : (
             <Empty
-              title="No titles in this shelf yet"
-              body="Try another source or a shorter title. A source’s empty response doesn’t mean the title is unavailable everywhere."
+              title={t("No titles in this shelf yet")}
+              body={t(
+                "Try another source or a shorter title. A source’s empty response doesn’t mean the title is unavailable everywhere.",
+              )}
             />
           )}
           {!loading &&
@@ -549,7 +586,7 @@ export function Discover() {
             format === "all" &&
             ["book", "manga"].includes(kind) && (
               <section>
-                <h3>Included with Mochi</h3>
+                <h3>{t("Included with Mochi")}</h3>
                 <div className="media-grid library-grid">
                   {catalog
                     .filter(

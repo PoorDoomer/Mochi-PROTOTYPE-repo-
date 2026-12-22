@@ -15,8 +15,10 @@ import {
 import { useApp } from "../core/Store";
 import { chapterPath, savedChapters } from "../providers/manga";
 import { Library } from "./Library";
+import { translator } from "../core/i18n";
 export function Downloads() {
   const app = useApp(),
+    t = translator(app.prefs.language),
     tasks = useDownloads(),
     [size, setSize] = useState(0),
     [quota, setQuota] = useState(0);
@@ -80,10 +82,11 @@ export function Downloads() {
   return (
     <>
       <section className="settings-section">
-        <h2>Your travel bag ♡</h2>
+        <h2>{t("Your travel bag ♡")}</h2>
         <p>
-          Downloads resume when Mochi is open and online. Check completed
-          downloads before you travel.
+          {t(
+            "Downloads resume when Mochi is open and online. Check completed downloads before you travel.",
+          )}
         </p>
         <p>
           {(size / 1048576).toFixed(1)} MB used{" "}
@@ -106,7 +109,7 @@ export function Downloads() {
                 .catch(() => app.toast("Storage protection is unavailable."))
             }
           >
-            Protect offline storage
+            {t("Protect offline storage")}
           </button>
         )}
         {complete.length > 0 && (
@@ -116,7 +119,7 @@ export function Downloads() {
               disabled={checking}
               onClick={check}
             >
-              {checking ? "Checking saved files…" : "Check offline files"}
+              {checking ? t("Checking saved files…") : t("Check offline files")}
             </button>
             <p role="status">
               {results &&
@@ -130,63 +133,67 @@ export function Downloads() {
         )}
         <div className="download-queue">
           {tasks.length === 0 ? (
-            <p>No downloads waiting. A little room for your next adventure ✿</p>
+            <p>
+              {t(
+                "No downloads waiting. A little room for your next adventure ✿",
+              )}
+            </p>
           ) : (
-            tasks.map((t) => (
-              <article key={t.id}>
+            tasks.map((task) => (
+              <article key={task.id}>
                 <strong>
-                  {t.media.title}
-                  {t.chapter ? " · chapter download" : ""}
+                  {task.media.title}
+                  {task.chapter ? " · chapter download" : ""}
                 </strong>
-                <span className="pill">{results?.get(t.id) || t.status}</span>
-                {results?.has(t.id) && (
+                <span className="pill">{results?.get(task.id) || task.status}</span>
+                {results?.has(task.id) && (
                   <button
                     className="button primary"
-                    onClick={() => changeTask(t.id, "resume")}
+                    onClick={() => changeTask(task.id, "resume")}
                   >
-                    Repair download
+                    {t("Repair download")}
                   </button>
                 )}
                 <progress
-                  aria-label={"Download " + t.media.title}
-                  max={t.total || 1}
-                  value={t.done}
+                  aria-label={"Download " + task.media.title}
+                  max={task.total || 1}
+                  value={task.done}
                 />
                 <p>
-                  {t.total
-                    ? Math.round((t.done / t.total) * 100) + "%"
-                    : "Waiting for source"}
-                  {t.error && " · " + t.error}
+                  {task.total
+                    ? Math.round((task.done / task.total) * 100) + "%"
+                    : t("Waiting for source")}
+                  {task.error && " · " + task.error}
                 </p>
                 <div className="row">
-                  {["running", "queued"].includes(t.status) && (
+                  {["running", "queued"].includes(task.status) && (
                     <button
                       className="button"
-                      onClick={() => changeTask(t.id, "pause")}
+                      onClick={() => changeTask(task.id, "pause")}
                     >
-                      Pause
+                      {t("Pause")}
                     </button>
                   )}
-                  {["failed", "paused"].includes(t.status) && (
+                  {["failed", "paused"].includes(task.status) && (
                     <button
                       className="button"
-                      onClick={() => changeTask(t.id, "resume")}
+                      onClick={() => changeTask(task.id, "resume")}
                     >
-                      Resume
+                      {t("Resume")}
                     </button>
                   )}
                   <button
                     className="button"
-                    onClick={() => changeTask(t.id, "remove")}
+                    onClick={() => changeTask(task.id, "remove")}
                   >
-                    Remove from queue
+                    {t("Remove from queue")}
                   </button>
                 </div>
               </article>
             ))
           )}
         </div>
-        <h3>Saved chapters</h3>
+        <h3>{t("Saved chapters")}</h3>
         {chapterError && <p role="alert">Could not read the saved chapter list. Reopen Downloads to retry.</p>}
         {chapters.map((item) => {
           const media = app.entries.find((entry) => entry.media.id === item.mediaId)?.media ??
@@ -197,8 +204,8 @@ export function Downloads() {
               <span>{item.title} · {item.pages.length} pages</span>
               {mangaId && <button className="button primary" onClick={() =>
                 app.navigate(chapterPath(item.source, mangaId, item.chapter))
-              }>Open {item.title}</button>}
-              {!mangaId && <small>Open the original edition to recover this chapter link.</small>}
+              }>{t("Open {title}", { title: item.title })}</button>}
+              {!mangaId && <small>{t("Open the original edition to recover this chapter link.")}</small>}
               <button
                 className="button danger"
                 disabled={!!chapterBusy || tasks.some((task) =>
@@ -221,12 +228,12 @@ export function Downloads() {
                     setChapterBusy("");
                   }
                 }}
-              >Delete chapter</button>
+              >{t("Delete chapter")}</button>
             </div>
           );
         })}
         <details>
-          <summary>Manage downloaded files</summary>
+          <summary>{t("Manage downloaded files")}</summary>
           {app.entries
             .filter((e) => e.offline)
             .map((e) => (
@@ -251,7 +258,9 @@ export function Downloads() {
                     }
                   }}
                 >
-                  {deleting === e.media.id ? "Removing…" : "Delete download"}
+                  {deleting === e.media.id
+                    ? t("Removing…")
+                    : t("Delete download")}
                 </button>
               </div>
             ))}

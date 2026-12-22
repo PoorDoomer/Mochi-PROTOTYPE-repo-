@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../providers";
+import { useApp } from "../core/Store";
+import { translator } from "../core/i18n";
 
 function safeReturnTo(raw: string | null, fallback: string) {
   if (
@@ -26,7 +28,9 @@ function safeReturnTo(raw: string | null, fallback: string) {
  * servers and static previews from showing the "Unknown page" screen.
  */
 export function AuthRoute({ action }: { action: "signin" | "signout" }) {
-  const [message, setMessage] = useState("One little moment…");
+  const app = useApp();
+  const t = translator(app.prefs.language);
+  const [message, setMessage] = useState(t("One little moment…"));
   useEffect(() => {
     const query = new URLSearchParams(location.search);
     const returnTo = safeReturnTo(query.get("return_to"), "/");
@@ -62,13 +66,15 @@ export function AuthRoute({ action }: { action: "signin" | "signout" }) {
   }, [action]);
   return (
     <section className="settings-section auth-card">
-      <span className="eyebrow">YOUR COZY COMMUNITY</span>
+      <span className="eyebrow">{t("YOUR COZY COMMUNITY")}</span>
       <h2>
-        {action === "signout" ? "Signing you out…" : "Taking you to sign in…"}
+        {action === "signout"
+          ? t("Signing you out…")
+          : t("Taking you to sign in…")}
       </h2>
       <p role="status">{message}</p>
       <a className="button" href={action === "signout" ? "/" : "/local-auth"}>
-        Continue
+        {t("Continue")}
       </a>
     </section>
   );

@@ -2,14 +2,23 @@ import { useEffect, useRef, useState } from "react";
 import { BookOpen, RefreshCw, Search } from "lucide-react";
 import { useApp } from "../core/Store";
 import { useViewState } from "../core/navigation";
-import { mangaApi, mangaSources, mangaPath } from "../providers/manga";
+import {
+  mangaApi,
+  mangaSources,
+  mangaPath,
+  mangaSourcePriority,
+} from "../providers/manga";
 import { exactEdition, discussionWork } from "../../shared/media-identity";
+import { translator } from "../core/i18n";
+import { normalizeInterfaceLanguage } from "../../shared/languages";
 import type { Media } from "../core/types";
 import { Cover } from "../components/ui";
 import { Loading } from "../components/Loading";
 
 export function MangaEditionFinder({ title }: { title: string }) {
   const app = useApp();
+  const t = translator(app.prefs.language);
+  const uiLanguage = normalizeInterfaceLanguage(app.prefs.language);
   const [items, setItems] = useViewState<Media[]>("matched-editions", []);
   const [states, setStates] = useViewState<Record<string, string>>(
     "edition-states",
@@ -29,7 +38,13 @@ export function MangaEditionFinder({ title }: { title: string }) {
     setComplete(false);
     setItems([]);
     const sources = [
-      ...mangaSources,
+      ...mangaSources
+        .slice()
+        .sort(
+          (a, b) =>
+            mangaSourcePriority(a, uiLanguage) -
+            mangaSourcePriority(b, uiLanguage),
+        ),
       ...app.workspace.mangaAddons.filter((a) => a.enabled),
     ];
     setStates(Object.fromEntries(sources.map((s) => [s.name, "Searching…"])));
@@ -43,7 +58,12 @@ export function MangaEditionFinder({ title }: { title: string }) {
             const result = await mangaApi<{ items: Media[] }>(
               source.id,
               "search",
-              { q: title },
+              {
+                q: title,
+                ...(source.id === "mangadex"
+                  ? { lang: uiLanguage }
+                  : {}),
+              },
               c.signal,
             );
             if (c.signal.aborted) return;
@@ -90,11 +110,14 @@ export function MangaEditionFinder({ title }: { title: string }) {
     <>
       <div className="intro-banner edition-banner">
         <div>
-          <span className="eyebrow">SAME STORY, YOUR CHOICE OF EDITION</span>
-          <h2>Read {title}</h2>
+          <span className="eyebrow">
+            {t("SAME STORY, YOUR CHOICE OF EDITION")}
+          </span>
+          <h2>{t("Read {title}", { title })}</h2>
           <p>
-            Choose the edition that feels right — each source keeps its own
-            chapter list.
+            {t(
+              "Choose the edition that feels right — each source keeps its own chapter list.",
+            )}
           </p>
         </div>
         <BookOpen size={54} strokeWidth={1} />
@@ -119,7 +142,9 @@ export function MangaEditionFinder({ title }: { title: string }) {
             <Cover media={m} />
             <span>
               <strong>{m.title}</strong>
-              <small>{m.source} · View chapters</small>
+              <small>
+                {m.source} · {t("View chapters")}
+              </small>
             </span>
           </button>
         ))}
@@ -137,13 +162,17 @@ export function MangaEditionFinder({ title }: { title: string }) {
         <div className="reader-notice edition-empty">
           <h3>
             {allUnavailable
-              ? "The shelves are taking a little nap"
-              : "No exact edition found"}
+              ? t("The shelves are taking a little nap")
+              : t("No exact edition found")}
           </h3>
           <p>
             {allUnavailable
-              ? "The manga sources didn't answer just now. Give it another try in a moment, or search a known alternate title."
-              : "Sources sometimes use another translated title. Try a known alternate title — we never substitute an unrelated story."}
+              ? t(
+                  "The manga sources didn't answer just now. Give it another try in a moment, or search a known alternate title.",
+                )
+              : t(
+                  "Sources sometimes use another translated title. Try a known alternate title — we never substitute an unrelated story.",
+                )}
           </p>
         </div>
       )}
@@ -151,7 +180,7 @@ export function MangaEditionFinder({ title }: { title: string }) {
         className="settings-section source-results"
         open={complete && !items.length}
       >
-        <summary>Source results</summary>
+        <summary>{t("Source results")}</summary>
         <div className="source-search-status">
           {entries.map(([name, state]) => (
             <p

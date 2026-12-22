@@ -169,11 +169,58 @@ const RTL_LANGUAGES = new Set(["ar", "he", "fa", "ur"]);
 export function isRtlLanguage(language?: string) {
   return !!language && RTL_LANGUAGES.has(language.toLowerCase().split("-")[0]);
 }
+export function supportedMangaLanguage(language?: string) {
+  const code = String(language || "").toLowerCase();
+  if (!code) return "";
+  const exact = mangaReadingLanguages.find((item) => item.code === code);
+  if (exact) return exact.code;
+  const base = code.split("-")[0];
+  return (
+    mangaReadingLanguages.find((item) => item.code.split("-")[0] === base)
+      ?.code || ""
+  );
+}
+export function mangaSourceLanguageMatches(
+  source: { language?: string },
+  language?: string,
+) {
+  if (!language || language === "all" || language === "multi") return false;
+  const target = language.toLowerCase();
+  const base = target.split("-")[0];
+  const sourceLanguage = String(source.language || "").toLowerCase();
+  if (!sourceLanguage || sourceLanguage === "multi") return false;
+  return (
+    sourceLanguage === target ||
+    sourceLanguage.split("-")[0] === base
+  );
+}
+/** Smaller means a better match for the current interface language. */
+export function mangaSourcePriority(
+  source: { language?: string },
+  language?: string,
+) {
+  if (!language || language === "all") return 0;
+  if (mangaSourceLanguageMatches(source, language)) return 0;
+  if (source.language === "multi") return 1;
+  return 2;
+}
 const LANGUAGE_KEY = "mochi.manga.language";
+function interfaceLanguageFromStorage() {
+  try {
+    const preferences = JSON.parse(
+      localStorage.getItem("mochi.preferences") || "{}",
+    );
+    return supportedMangaLanguage(preferences?.language) || "en";
+  } catch {
+    return "en";
+  }
+}
 export function preferredMangaLanguage() {
   try {
-    const value = localStorage.getItem(LANGUAGE_KEY) || "en";
-    return /^[a-z]{2}(?:-[a-z]{2})?$/.test(value) ? value : "en";
+    const saved = localStorage.getItem(LANGUAGE_KEY);
+    if (saved && /^[a-z]{2}(?:-[a-z]{2})?$/.test(saved)) return saved;
+    const uiLanguage = interfaceLanguageFromStorage();
+    return /^[a-z]{2}(?:-[a-z]{2})?$/.test(uiLanguage) ? uiLanguage : "en";
   } catch {
     return "en";
   }

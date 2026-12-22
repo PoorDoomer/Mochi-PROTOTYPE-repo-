@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../providers";
+import { useApp } from "../core/Store";
+import { translator } from "../core/i18n";
 function safeReturnTo(raw: string | null, fallback: string) {
   if (
     !raw ||
@@ -19,6 +21,8 @@ function safeReturnTo(raw: string | null, fallback: string) {
   }
 }
 export function LocalAuth() {
+  const app = useApp();
+  const t = translator(app.prefs.language);
   const [configured, setConfigured] = useState<boolean | null>(null),
     [identityMode, setIdentityMode] = useState(false),
     [inviteRequired, setInviteRequired] = useState(false),
@@ -91,18 +95,19 @@ export function LocalAuth() {
   if (identityMode)
     return (
       <section className="settings-section auth-card">
-        <span className="eyebrow">YOUR COZY COMMUNITY</span>
-        <h2>Continue with Mochi Identity</h2>
+        <span className="eyebrow">{t("YOUR COZY COMMUNITY")}</span>
+        <h2>{t("Continue with Mochi Identity")}</h2>
         <p>
-          This community uses Mochi's dedicated secure identity service for
-          sign-in. Your library always stays yours, account or not.
+          {t(
+            "This community uses Mochi's dedicated secure identity service for sign-in. Your library always stays yours, account or not.",
+          )}
         </p>
         <a
           className="button primary"
           href={"/auth/signin?return_to=" + encodeURIComponent(returnTo)}
           target="_top"
         >
-          Sign in with Mochi Identity
+          {t("Sign in with Mochi Identity")}
         </a>
         {error && (
           <p className="error-box" role="alert">
@@ -113,25 +118,26 @@ export function LocalAuth() {
     );
   return (
     <section className="settings-section auth-card">
-      <span className="eyebrow">YOUR COZY COMMUNITY</span>
+      <span className="eyebrow">{t("YOUR COZY COMMUNITY")}</span>
       <h2>
         {mode === "setup"
-          ? "Make yourself the Mochi owner"
+          ? t("Make yourself the Mochi owner")
           : mode === "register"
-            ? "A little hello to the community"
-            : "Welcome back, friend"}
+            ? t("A little hello to the community")
+            : t("Welcome back, friend")}
       </h2>
       <p>
-        Your library works as a guest. Sign in to join the community, comment,
-        and keep your reading in sync across devices.
+        {t(
+          "Your library works as a guest. Sign in to join the community, comment, and keep your reading in sync across devices.",
+        )}
       </p>
       {configured !== null && (
         <form onSubmit={submit}>
           {mode !== "login" && (
             <label className="field-label">
-              Display name
+              {t("Display name")}
               <input
-                aria-label="Display name"
+                aria-label={t("Display name")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
@@ -142,10 +148,10 @@ export function LocalAuth() {
             </label>
           )}
           <label className="field-label">
-            Email
+            {t("Email")}
             <input
               type="email"
-              aria-label="Account email"
+              aria-label={t("Account email")}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -153,10 +159,10 @@ export function LocalAuth() {
             />
           </label>
           <label className="field-label">
-            Password
+            {t("Password")}
             <input
               type="password"
-              aria-label="Account password"
+              aria-label={t("Account password")}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
@@ -169,9 +175,9 @@ export function LocalAuth() {
           </label>
           {mode === "setup" && (
             <label className="field-label">
-              Owner setup code
+              {t("Owner setup code")}
               <input
-                aria-label="Owner setup code"
+                aria-label={t("Owner setup code")}
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
                 required
@@ -184,25 +190,25 @@ export function LocalAuth() {
           )}
           {mode === "register" && inviteRequired && (
             <label className="field-label">
-              Invite code
+              {t("Invite code")}
               <input
-                aria-label="Invite code"
+                aria-label={t("Invite code")}
                 value={invite}
                 onChange={(e) => setInvite(e.target.value)}
                 required
                 autoComplete="off"
               />
-              <small>This community requires an invite code to join.</small>
+              <small>{t("This community requires an invite code to join.")}</small>
             </label>
           )}
           <button className="button primary" disabled={busy}>
             {busy
-              ? "One little moment…"
+              ? t("One little moment…")
               : mode === "setup"
-                ? "Create owner account"
+                ? t("Create owner account")
                 : mode === "register"
-                  ? "Create account"
-                  : "Sign in"}
+                  ? t("Create account")
+                  : t("Sign in")}
           </button>
           {configured && (registrationEnabled || mode === "register") && (
             <button
@@ -211,8 +217,8 @@ export function LocalAuth() {
               onClick={() => setMode(mode === "login" ? "register" : "login")}
             >
               {mode === "login"
-                ? "New here? Create an account"
-                : "Already a friend? Sign in"}
+                ? t("New here? Create an account")
+                : t("Already a friend? Sign in")}
             </button>
           )}
         </form>

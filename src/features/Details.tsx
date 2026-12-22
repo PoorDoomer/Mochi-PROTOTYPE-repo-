@@ -28,6 +28,7 @@ import {
   type MediaArtwork,
 } from "../core/artwork";
 import { fetchAddonMetaArtwork } from "../providers/meta";
+import { translator } from "../core/i18n";
 export function Details({
   media,
   onClose,
@@ -36,6 +37,7 @@ export function Details({
   onClose: () => void;
 }) {
   const app = useApp();
+  const t = translator(app.prefs.language);
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
       if (
@@ -134,7 +136,7 @@ export function Details({
         <div className="detail-info">
           <div className="row">
             <span className={"pill " + media.kind}>
-              {kindLabels[media.kind]}
+              {t(kindLabels[media.kind])}
             </span>
             <span className="muted">{media.year || "Unknown year"}</span>
             {media.score && (
@@ -189,7 +191,7 @@ export function Details({
             {entry && (
               <button
                 className={"button " + (entry.favorite ? "favorite" : "")}
-                aria-label="Toggle favorite"
+                aria-label={t("Toggle favorite")}
                 onClick={() =>
                   app.update(media.id, { favorite: !entry.favorite })
                 }
@@ -204,7 +206,7 @@ export function Details({
           {entry && (
             <div className="progress-editor">
               <label>
-                Your shelf
+                {t("Your shelf")}
                 <select
                   value={entry.shelf}
                   onChange={(ev) =>
@@ -215,7 +217,9 @@ export function Details({
                 >
                   {["Planned", "In progress", "Completed", "On hold"].map(
                     (s) => (
-                      <option key={s}>{s}</option>
+                      <option key={s} value={s}>
+                        {t(s)}
+                      </option>
                     ),
                   )}
                 </select>
@@ -224,7 +228,7 @@ export function Details({
                 Progress · {media.unit}
                 <div className="row">
                   <input
-                    aria-label="Progress"
+                    aria-label={t("Progress")}
                     type="number"
                     min="0"
                     max={media.total}
@@ -252,7 +256,7 @@ export function Details({
                       app.toast("Progress saved ♡");
                     }}
                   >
-                    Save
+                    {t("Save")}
                   </button>
                 </div>
               </label>
@@ -266,7 +270,7 @@ export function Details({
                 onClick={download}
               >
                 <Download size={16} />
-                {downloading ? "Saving…" : "Save for offline"}
+                {downloading ? t("Saving…") : t("Save for offline")}
               </button>
             )}
             {entry?.offline && (
@@ -313,14 +317,18 @@ export function Details({
               onClick={() => setConfirm(true)}
             >
               <Trash2 size={13} />
-              Remove from library
+              {t("Remove from library")}
             </button>
           )}
           {confirm && (
             <div className="confirm-inline">
-              <p>Remove this title and any downloaded file from this device?</p>
+              <p>
+                {t(
+                  "Remove this title and any downloaded file from this device?",
+                )}
+              </p>
               <button className="button" onClick={() => setConfirm(false)}>
-                Keep it
+                {t("Keep it")}
               </button>
               <button
                 className="button danger"
@@ -329,7 +337,7 @@ export function Details({
                   onClose();
                 }}
               >
-                Remove
+                {t("Remove")}
               </button>
             </div>
           )}
@@ -338,7 +346,7 @@ export function Details({
       <MediaComments media={displayMedia} />
       {!!related.length && (
         <section className="similar-titles">
-          <h2>More stories to explore</h2>
+          <h2>{t("More stories to explore")}</h2>
           <div>
             {related.map(({ m, shared }) => (
               <button
@@ -350,7 +358,8 @@ export function Details({
                 <span>
                   <strong>{m.title}</strong>
                   <small>
-                    {kindLabels[m.kind]} · Also {shared[0].toLowerCase()}
+                    {t(kindLabels[m.kind])} · {t("Also")}{" "}
+                    {shared[0].toLowerCase()}
                   </small>
                 </span>
               </button>

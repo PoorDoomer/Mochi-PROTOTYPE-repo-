@@ -45,11 +45,16 @@ import {
   savePreferredMangaLanguage,
   isRtlLanguage,
   mangaReadingLanguages,
+  mangaSourcePriority,
+  mangaSourceLanguageMatches,
+  supportedMangaLanguage,
   chapterWindow,
   saveLanguage,
   type Chapter,
 } from "../providers/manga";
 import type { Media } from "../core/types";
+import { translator } from "../core/i18n";
+import { normalizeInterfaceLanguage } from "../../shared/languages";
 
 export function MangaBrowser({
   initial = "",
@@ -59,6 +64,8 @@ export function MangaBrowser({
   initialSource?: string;
 }) {
   const app = useApp();
+  const t = translator(app.prefs.language);
+  const uiLanguage = normalizeInterfaceLanguage(app.prefs.language);
   const params = new URLSearchParams(app.search);
   const request = useRef<AbortController | null>(null);
   const autoTimer = useRef<number | null>(null);
@@ -68,10 +75,27 @@ export function MangaBrowser({
       autoTimer.current = null;
     }
   }
-  const [source, setSource] = useViewState(
-      "manga-source",
-      params.get("source") || initialSource,
-    ),
+  const initialLanguageFilter = (() => {
+    try {
+      const stored = localStorage.getItem("mochi.manga.browseLanguage");
+      if (stored) return stored;
+    } catch {}
+    return supportedMangaLanguage(uiLanguage) || "all";
+  })();
+  const initialSourceAllowed = (id: string) =>
+    initialLanguageFilter === "all" ||
+    id === "mangadex" ||
+    mangaSourceLanguageMatches(
+      mangaSources.find((s) => s.id === id) || {},
+      initialLanguageFilter,
+    );
+  const requestedSource = params.get("source") || initialSource;
+  const defaultSource = initialSourceAllowed(requestedSource)
+    ? requestedSource
+    : initialLanguageFilter !== "all"
+      ? "mangadex"
+      : requestedSource;
+  const [source, setSource] = useViewState("manga-source", defaultSource),
     [search, setSearch] = useViewState(
       "manga-query",
       params.get("q") || initial,
@@ -90,25 +114,21 @@ export function MangaBrowser({
     "manga-layout",
     app.prefs.layout,
   );
-  const [languageFilter, setLanguageFilter] = useState(() => {
-    try {
-      return localStorage.getItem("mochi.manga.browseLanguage") || "all";
-    } catch {
-      return "all";
-    }
-  });
+  const [languageFilter, setLanguageFilter] = useState(initialLanguageFilter);
   const mangaCatalogs = [
     ...mangaSources
       .slice()
       .sort(
         (a, b) =>
+          mangaSourcePriority(a, uiLanguage) -
+            mangaSourcePriority(b, uiLanguage) ||
           Number(b.id === initialSource) - Number(a.id === initialSource),
       )
       .filter(
         (s) =>
           languageFilter === "all" ||
           s.id === "mangadex" ||
-          s.language === languageFilter,
+          mangaSourceLanguageMatches(s, languageFilter),
       ),
     ...app.workspace.mangaAddons.filter((a) => a.enabled),
   ];
@@ -163,6 +183,33 @@ export function MangaBrowser({
       request.current?.abort();
     };
   }, [initial, initialSource]);
+  const lastUiLanguage = useRef(uiLanguage);
+  useEffect(() => {
+    if (lastUiLanguage.current === uiLanguage) return;
+    lastUiLanguage.current = uiLanguage;
+    try {
+      if (localStorage.getItem("mochi.manga.browseLanguage")) return;
+    } catch {}
+    const next = supportedMangaLanguage(uiLanguage) || "all";
+    setLanguageFilter(next);
+    if (next !== "all") savePreferredMangaLanguage(next);
+    const current = mangaSources.find((item) => item.id === source);
+    const mustSwitch =
+      next !== "all" &&
+      current &&
+      current.id !== "mangadex" &&
+      !mangaSourceLanguageMatches(current, next);
+    if (mustSwitch) {
+      clearAuto();
+      setSource("mangadex");
+      setItems([]);
+      setNext(null);
+      void run("mangadex", search, 0, next);
+    } else {
+      clearAuto();
+      void run(source, search, 0, next);
+    }
+  }, [uiLanguage]);
   return (
     <>
       <form
@@ -177,8 +224,8 @@ export function MangaBrowser({
       >
         <Search size={20} />
         <input
-          aria-label="Search manga to read"
-          placeholder="Which manga are you looking for?"
+          aria-label={t("Search manga to read")}
+          placeholder={t("Which manga are you looking for?")}
           value={search}
           maxLength={150}
           onChange={(e) => {
@@ -194,7 +241,7 @@ export function MangaBrowser({
         <button
           className="button"
           aria-busy={loading}
-          aria-label="Search manga"
+          aria-label={t("Search manga")}
           type="button"
           onClick={() => {
             clearAuto();
@@ -202,25 +249,28 @@ export function MangaBrowser({
             void run();
           }}
         >
-          Search {mangaCatalogs.find((s) => s.id === source)?.name || "manga"}
+          {t("Search {name}", {
+            name:
+              mangaCatalogs.find((s) => s.id === source)?.name || "manga",
+          })}
         </button>
         <button className="button primary" type="submit">
-          Search all manga sources
+          {t("Search all manga sources")}
         </button>
       </form>
       <div className="browse-heading">
-        <h2>Browse by source</h2>
-        <div className="view-switch" role="group" aria-label="Manga view">
+        <h2>{t("Browse by source")}</h2>
+        <div className="view-switch" role="group" aria-label={t("Manga view")}>
           <button
             aria-pressed={layout === "grid"}
-            aria-label="Cover grid"
+            aria-label={t("Cover grid")}
             onClick={() => setLayout("grid")}
           >
             <LayoutGrid size={18} />
           </button>
           <button
             aria-pressed={layout === "list"}
-            aria-label="Detailed list"
+            aria-label={t("Detailed list")}
             onClick={() => setLayout("list")}
           >
             <List size={19} />
@@ -229,9 +279,9 @@ export function MangaBrowser({
       </div>
       <div className="manga-language-filter">
         <label className="cozy-field">
-          <span className="cozy-field-label">Reading language</span>
+          <span className="cozy-field-label">{t("Reading language")}</span>
           <select
-            aria-label="Reading language"
+            aria-label={t("Reading language")}
             value={languageFilter}
             onChange={(e) => {
               const value = e.target.value;
@@ -245,7 +295,7 @@ export function MangaBrowser({
                 value !== "all" &&
                 current &&
                 current.id !== "mangadex" &&
-                current.language !== value
+                !mangaSourceLanguageMatches(current, value)
               ) {
                 clearAuto();
                 setSource("mangadex");
@@ -255,7 +305,7 @@ export function MangaBrowser({
               }
             }}
           >
-            <option value="all">All languages</option>
+            <option value="all">{t("All languages")}</option>
             {mangaReadingLanguages.map((language) => (
               <option key={language.code} value={language.code}>
                 {language.label}
@@ -263,16 +313,18 @@ export function MangaBrowser({
             ))}
           </select>
         </label>
-        {preferredMangaLanguage() !== "en" && (
+        {preferredMangaLanguage() !== uiLanguage && (
           <span className="chapter-count">
-            Chapters prefer{" "}
-            {mangaReadingLanguages.find(
-              (language) => language.code === preferredMangaLanguage(),
-            )?.label || preferredMangaLanguage()}
+            {t("Chapters prefer {language}", {
+              language:
+                mangaReadingLanguages.find(
+                  (language) => language.code === preferredMangaLanguage(),
+                )?.label || preferredMangaLanguage(),
+            })}
           </span>
         )}
       </div>
-      <div className="library-tabs" aria-label="Manga sources">
+      <div className="library-tabs" aria-label={t("Manga sources")}>
         {mangaCatalogs.map((s) => (
           <button
             key={s.id}
@@ -297,13 +349,15 @@ export function MangaBrowser({
             className="button"
             onClick={() => void run(source, search, failedOffset)}
           >
-            Retry search
+            {t("Retry search")}
           </button>
-          <p>Try another installed source if this one is unavailable.</p>
+          <p>
+            {t("Try another installed source if this one is unavailable.")}
+          </p>
         </div>
       )}
       {loading && !items.length && (
-        <Loading label="Finding manga from your selected source…" />
+        <Loading label={t("Finding manga from your selected source…")} />
       )}
       {!search && (
         <button
@@ -314,25 +368,25 @@ export function MangaBrowser({
         >
           <img src="/assets/sprouts-4.webp" width="46" height="46" alt="" />
           <span>
-            <strong>The Last Delivery</strong>
-            <small>Included · 2 chapters</small>
+            <strong>{t("The Last Delivery")}</strong>
+            <small>{t("Included · 2 chapters")}</small>
           </span>
           <span>
-            Read now <ChevronRight size={16} />
+            {t("Read now")} <ChevronRight size={16} />
           </span>
         </button>
       )}
       <div
         className="manga-results browse-results"
         data-view={layout}
-        aria-label="Manga results"
+        aria-label={t("Manga results")}
       >
         {items.map((m, index) => (
           <button
             className="manga-result"
             key={m.sourceId}
             data-title-id={m.id}
-            aria-label={"View chapters of " + m.title + " from " + m.source}
+            aria-label={"View chapters: " + m.title + " · " + m.source}
             {...titleIntentProps(m)}
             onClick={() =>
               app.navigate(mangaPath(source, m.sourceId!), { focusTitle: m.id })
@@ -353,8 +407,8 @@ export function MangaBrowser({
       </div>
       {searched && !loading && !error && !items.length && (
         <div className="reader-notice">
-          <h3>No matching manga yet</h3>
-          <p>Try an alternate title or switch source above.</p>
+          <h3>{t("No matching manga yet")}</h3>
+          <p>{t("Try an alternate title or switch source above.")}</p>
         </div>
       )}
       {next !== null && (
@@ -363,14 +417,16 @@ export function MangaBrowser({
           disabled={loading || search.trim() !== (params.get("q") || "")}
           onClick={() => void run(source, search, next)}
         >
-          More manga
+          {t("More manga")}
         </button>
       )}
       {!searched && (
         <div className="reader-notice">
           <BookOpen size={35} />
-          <h3>Pick a story, stay a little longer.</h3>
-          <p>The installed sources support chapter lists and our own reader.</p>
+          <h3>{t("Pick a story, stay a little longer.")}</h3>
+          <p>
+            {t("The installed sources support chapter lists and our own reader.")}
+          </p>
         </div>
       )}
     </>
@@ -379,6 +435,7 @@ export function MangaBrowser({
 
 export function MangaTitle({ source, id }: { source: string; id: string }) {
   const app = useApp();
+  const t = translator(app.prefs.language);
   const moreRequest = useRef<AbortController | null>(null);
   const [media, setMedia] = useViewState<Media | undefined>(
       "chapter-media",
@@ -569,7 +626,11 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
     try {
       enqueueMany(list.map((c) => ({ media, source, chapter: c.id })));
       if (!app.entries.some((e) => e.media.id === media.id)) app.add(media);
-      app.toast(list.length + " chapters queued for offline reading ♡");
+      app.toast(
+        t("{count} chapters queued for offline reading ♡", {
+          count: list.length,
+        }),
+      );
     } catch (e) {
       app.toast((e as Error).message);
     }
@@ -591,7 +652,7 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
         onClick={() => app.back("/manga", "@browse")}
       >
         <ArrowLeft size={16} />
-        {app.backLabel || "Manga sources"}
+        {app.backLabel || t("Manga sources")}
       </button>
       {media && (
         <div className="manga-title">
@@ -600,7 +661,7 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
           </div>
           <div>
             <span className="eyebrow">
-              {media.source} · YOUR READING CORNER
+              {media.source} · {t("YOUR READING CORNER")}
             </span>
             <h2 dir={rtl ? "rtl" : undefined}>{media.title}</h2>
             <p
@@ -618,14 +679,19 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
                   onClick={() => openChapter(start)}
                 >
                   <BookOpen size={17} />
-                  {resume ? "Resume chapter " : "Read chapter "}
-                  {start.number || start.title || "special"}
+                  {resume
+                    ? t("Resume chapter {number}", {
+                        number: start.number || start.title || "special",
+                      })
+                    : t("Read chapter {number}", {
+                        number: start.number || start.title || "special",
+                      })}
                 </button>
               )}
               <button className="button" onClick={() => app.add(media)}>
                 {app.entries.some((e) => e.media.id === media.id)
-                  ? "In your library ♡"
-                  : "Add to library"}
+                  ? t("In your library ♡")
+                  : t("Add to library")}
               </button>
               <button
                 className="button"
@@ -640,7 +706,7 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
                   )
                 }
               >
-                Discuss this manga
+                {t("Discuss this manga")}
               </button>
             </div>
           </div>
@@ -648,11 +714,11 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
       )}
       <div className="chapter-heading">
         <div className="chapter-heading-copy">
-          <span className="eyebrow">YOUR READING LIST</span>
-          <h2>Chapters</h2>
+          <span className="eyebrow">{t("YOUR READING LIST")}</span>
+          <h2>{t("Chapters")}</h2>
           <span className="chapter-count">
             {ordered.length} {ordered.length === 1 ? "chapter" : "chapters"} ·{" "}
-            {order === "desc" ? "newest first" : "oldest first"}
+            {order === "desc" ? t("Latest first") : t("Oldest first")}
             {selectedVisible.length > 0
               ? ` · ${selectedVisible.length} selected`
               : ""}
@@ -661,9 +727,9 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
         <div className="chapter-toolbar">
           <div className="chapter-toolbar-fields">
             <label className="cozy-field">
-              <span className="cozy-field-label">Language</span>
+              <span className="cozy-field-label">{t("Language")}</span>
               <select
-                aria-label="Chapter language"
+                aria-label={t("Chapter language")}
                 value={language}
                 onChange={(e) => {
                   setFilter("");
@@ -674,32 +740,33 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
               >
                 {[...new Set(["en", ...available])].map((l) => (
                   <option key={l} value={l}>
-                    {new Intl.DisplayNames(["en"], { type: "language" }).of(l) ||
-                      l}
+                    {new Intl.DisplayNames([app.prefs.language || "en"], {
+                      type: "language",
+                    }).of(l) || l}
                   </option>
                 ))}
               </select>
             </label>
             <label className="cozy-field">
-              <span className="cozy-field-label">Order</span>
+              <span className="cozy-field-label">{t("Order")}</span>
               <select
-                aria-label="Chapter order"
+                aria-label={t("Chapter order")}
                 value={order}
                 onChange={(e) =>
                   changeOrder(e.target.value === "asc" ? "asc" : "desc")
                 }
               >
-                <option value="desc">Latest first</option>
-                <option value="asc">Oldest first</option>
+                <option value="desc">{t("Latest first")}</option>
+                <option value="asc">{t("Oldest first")}</option>
               </select>
             </label>
             <label className="cozy-field cozy-field-search">
-              <span className="cozy-field-label">Find a chapter</span>
+              <span className="cozy-field-label">{t("Find a chapter")}</span>
               <span className="cozy-input-wrap">
                 <Search size={15} aria-hidden="true" />
                 <input
-                  aria-label="Find a chapter"
-                  placeholder="Chapter number or title…"
+                  aria-label={t("Find a chapter")}
+                  placeholder={t("Chapter number or title…")}
                   value={filter}
                   onChange={(e) => {
                     setLimit(80);
@@ -720,8 +787,8 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
                 >
                   <Download size={15} />
                   {nextDownloads.length
-                    ? "Save next " + nextDownloads.length
-                    : "Saved offline"}
+                    ? t("Save next {count}", { count: nextDownloads.length })
+                    : t("Saved offline")}
                 </button>
               )}
               <button
@@ -730,14 +797,14 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
                 disabled={!visible.length}
               >
                 <Check size={15} />
-                {allSelected ? "Deselect all" : "Select all"}
+                {allSelected ? t("Deselect all") : t("Select all")}
               </button>
               {selectedVisible.length > 0 && !allSelected && (
                 <button
                   className="text-link chapter-clear-selection"
                   onClick={() => setSelected(new Set())}
                 >
-                  Clear
+                  {t("Clear")}
                 </button>
               )}
               <button
@@ -757,8 +824,10 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
               >
                 <Download size={15} />
                 {selectedVisible.length > 0
-                  ? `Download selected (${selectedVisible.length})`
-                  : "Download listed chapters"}
+                  ? t("Download selected ({count})", {
+                      count: selectedVisible.length,
+                    })
+                  : t("Download listed chapters")}
               </button>
             </div>
           )}
@@ -769,7 +838,7 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
           <p>{error}</p>
           <button className="button" onClick={() => setRetry((v) => v + 1)}>
             <RefreshCw size={15} />
-            Retry
+            {t("Retry")}
           </button>
         </div>
       )}
@@ -777,7 +846,7 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
       <div className="chapter-list">
         {!visible.length && filter && (
           <button className="button" onClick={() => setFilter("")}>
-            No matches · Clear filter
+            {t("No matches · Clear filter")}
           </button>
         )}
         {ordered.slice(0, limit).map((c) => (
@@ -794,8 +863,8 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
                 className="chapter-select"
                 title={
                   selected.has(c.id)
-                    ? "Remove from download selection"
-                    : "Select for download"
+                    ? t("Remove from download selection")
+                    : t("Select for download")
                 }
               >
                 <input
@@ -819,13 +888,15 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
               <BookOpen size={19} />
               <span>
                 <strong>
-                  Chapter {c.number || "special"}
+                  {t("Chapter {number}", {
+                    number: c.number || "special",
+                  })}
                   {c.title ? " · " + c.title : ""}
                 </strong>
                 <small>
                   {c.group}
-                  {c.pages ? " · " + c.pages + " pages" : ""}
-                  {saved.has(c.id) ? " · Saved offline ♡" : ""}
+                  {c.pages ? " · " + t("{count} pages", { count: c.pages }) : ""}
+                  {saved.has(c.id) ? " · " + t("Saved offline ♡") : ""}
                 </small>
               </span>
               <ChevronRight size={18} />
@@ -835,8 +906,8 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
       </div>
       {!loading && !error && !chapters.length && (
         <div className="reader-notice">
-          <h3>No chapters in this language</h3>
-          <p>Choose another language above, or try another manga source.</p>
+          <h3>{t("No chapters in this language")}</h3>
+          <p>{t("Choose another language above, or try another manga source.")}</p>
           <button
             className="button"
             onClick={() =>
@@ -845,22 +916,25 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
               )
             }
           >
-            Find another edition
+            {t("Find another edition")}
           </button>
         </div>
       )}
       {!app.online && !loading && chapters.length > 0 && saved.size === 0 && (
         <div className="reader-notice">
-          <h3>No saved chapters in this language</h3>
+          <h3>{t("No saved chapters in this language")}</h3>
           <p>
-            Choose a language with downloaded chapters, or connect to download
-            this edition.
+            {t(
+              "Choose a language with downloaded chapters, or connect to download this edition.",
+            )}
           </p>
         </div>
       )}
       {ordered.length > limit ? (
         <button className="button" onClick={() => setLimit((v) => v + 80)}>
-          Show more chapters · {ordered.length - limit} remaining
+          {t("Show more chapters · {count} remaining", {
+            count: ordered.length - limit,
+          })}
         </button>
       ) : (
         next !== null &&
@@ -870,7 +944,7 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
             disabled={loading}
             onClick={() => void more()}
           >
-            {loading ? "Loading…" : "Load more chapters"}
+            {loading ? t("Loading…") : t("Load more chapters")}
           </button>
         )
       )}

@@ -21,6 +21,7 @@ const read = <T>(key: string, fallback: T): T => {
   }
 };
 export const defaults: Preferences = {
+  language: "en",
   theme: "sakura",
   density: "comfortable",
   layout: "grid",
@@ -145,8 +146,13 @@ export async function saveFiles(files: { id: string; blob: Blob }[]) {
     return;
   }
   // Primary offline tier: OPFS content-addressed blobs (deduplicated and
-  // random-access) with IndexedDB as the transparent fallback.
-  if (opfsAvailable() && (await opfsSave(files))) return;
+  // random-access) with IndexedDB as the transparent fallback. Remove any
+  // legacy IndexedDB copy for the same id so an old blob can never shadow the
+  // freshly saved OPFS bytes.
+  if (opfsAvailable() && (await opfsSave(files))) {
+    await deleteLegacyFiles(files.map((file) => file.id));
+    return;
+  }
   const db = await database();
   const write = (records: { id: string; value: unknown }[]) =>
     new Promise<void>((resolve, reject) => {
@@ -194,14 +200,31 @@ export async function saveFiles(files: { id: string; blob: Blob }[]) {
 export async function saveFile(id: string, file: Blob) {
   await saveFiles([{ id, blob: file }]);
 }
+async function deleteLegacyFiles(ids: string[]) {
+  if (!ids.length) return;
+  try {
+    const db = await database();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("files", "readwrite");
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => {};
+      tx.onabort = () => reject(tx.error);
+      try {
+        for (const id of ids) tx.objectStore("files").delete(id);
+      } catch (error) {
+        tx.abort();
+        reject(error);
+      }
+    });
+  } catch {}
+}
 // Issue every read before yielding. One readonly transaction gives a consistent
 // snapshot and avoids opening hundreds of IndexedDB transactions per chapter.
-export async function getFiles(
+async function readLegacyFiles(
   ids: string[],
 ): Promise<Array<Blob | undefined>> {
-  if (!ids.length) return [];
   const db = await database();
-  const legacy = await new Promise<Array<Blob | undefined>>((resolve, reject) => {
+  return new Promise<Array<Blob | undefined>>((resolve, reject) => {
     const tx = db.transaction("files");
     const store = tx.objectStore("files");
     const requests = ids.map((id) => store.get(id));
@@ -214,15 +237,24 @@ export async function getFiles(
       }
     };
   });
+}
+export async function getFiles(
+  ids: string[],
+): Promise<Array<Blob | undefined>> {
+  if (!ids.length) return [];
+  // OPFS is the primary tier. Only fall back to IndexedDB for ids that are
+  // missing there (e.g. blobs saved before OPFS existed).
+  const opfs = opfsAvailable() ? await opfsRead(ids) : false;
+  const legacy =
+    opfs && ids.every((_, index) => opfs[index])
+      ? []
+      : await readLegacyFiles(ids);
   if (!vaultEnabled() && !opfsAvailable()) return legacy;
-  // Files saved through OPFS or the opt-in vault are read from them; the
-  // IndexedDB store still serves anything written before OPFS existed.
-  const opfs = legacy.some((blob) => !blob) ? await opfsRead(ids) : false;
   const store = vaultEnabled() ? vault() : null;
   const results = [];
   for (let index = 0; index < ids.length; index++) {
-    let found = legacy[index];
-    if (!found && opfs) found = opfs[index];
+    let found = opfs ? opfs[index] : undefined;
+    if (!found) found = legacy[index];
     if (!found && store) {
       try {
         found = await store.get(ids[index]);

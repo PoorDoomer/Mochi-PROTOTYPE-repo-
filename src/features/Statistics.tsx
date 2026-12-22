@@ -1,8 +1,10 @@
 import { useApp } from "../core/Store";
 import { Clock, BookOpen, Heart, Flame } from "lucide-react";
 import { Empty } from "../components/ui";
+import { translator } from "../core/i18n";
 export function Statistics() {
   const app = useApp(),
+    t = translator(app.prefs.language),
     sessions = app.workspace.history,
     today = new Date().toISOString().slice(0, 10),
     seconds = sessions.reduce((s, h) => s + h.seconds, 0),
@@ -29,11 +31,12 @@ export function Statistics() {
     <>
       <div className="intro-banner">
         <div>
-          <span className="eyebrow">EVERY LITTLE CHAPTER COUNTS</span>
-          <h2>Your story, over time.</h2>
+          <span className="eyebrow">{t("EVERY LITTLE CHAPTER COUNTS")}</span>
+          <h2>{t("Your story, over time.")}</h2>
           <p>
-            Reading time counts while a reader is open and visible. Your history
-            stays yours.
+            {t(
+              "Reading time counts while a reader is open and visible. Your history stays yours.",
+            )}
           </p>
         </div>
         <Clock size={52} />
@@ -44,28 +47,28 @@ export function Statistics() {
           <strong>
             {app.entries.filter((e) => e.shelf === "Completed").length}
           </strong>
-          <span>Completed works</span>
+          <span>{t("Completed works")}</span>
         </article>
         <article>
           <Clock />
           <strong>{Math.floor(seconds / 60)} min</strong>
-          <span>Reading time</span>
+          <span>{t("Reading time")}</span>
         </article>
         <article>
           <Heart />
           <strong>{app.entries.filter((e) => e.favorite).length}</strong>
-          <span>Favorites</span>
+          <span>{t("Favorites")}</span>
         </article>
         <article>
           <Flame />
           <strong>
             {new Set(sessions.map((s) => s.startedAt.slice(0, 10))).size}
           </strong>
-          <span>Days with a story</span>
+          <span>{t("Days with a story")}</span>
         </article>
       </div>
       <section className="settings-section">
-        <h2>A gentle daily goal</h2>
+        <h2>{t("A gentle daily goal")}</h2>
         <label className="row">
           <input
             type="checkbox"
@@ -76,12 +79,12 @@ export function Statistics() {
               })
             }
           />{" "}
-          Enable a reading goal
+          {t("Enable a reading goal")}
         </label>
         <label>
-          Minutes per day
+          {t("Minutes per day")}
           <input
-            aria-label="Daily reading goal"
+            aria-label={t("Daily reading goal")}
             type="number"
             min="1"
             max="240"
@@ -123,7 +126,7 @@ export function Statistics() {
         </div>
       </section>
       <section className="settings-section">
-        <h2>Reading history</h2>
+        <h2>{t("Reading history")}</h2>
         {sessions.length ? (
           [...sessions]
             .reverse()
@@ -146,15 +149,15 @@ export function Statistics() {
                     )
                   }
                 >
-                  Continue
+                  {t("Continue")}
                 </button>
               </div>
             ))
         ) : (
           <Empty
             icon={Clock}
-            title="A little history will grow here"
-            body="Open a reader and spend a moment with a story."
+            title={t("A little history will grow here")}
+            body={t("Open a reader and spend a moment with a story.")}
           />
         )}
       </section>

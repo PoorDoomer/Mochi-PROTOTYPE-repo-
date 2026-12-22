@@ -6,36 +6,44 @@ import {
   emptyWorkspace,
 } from "../core/workspace";
 import { defaults } from "../core/storage";
+import { translator } from "../core/i18n";
 const sections = ["continue", "picks", "community", "sources"];
 export function Customization() {
   const app = useApp(),
+    t = translator(app.prefs.language),
     [name, setName] = useState(""),
     input = useRef<HTMLInputElement>(null);
   return (
     <section className="settings-section">
-      <h2>Your home, arranged by you</h2>
+      <h2>{t("Your home, arranged by you")}</h2>
       <label>
-        Cover size
+        {t("Cover size")}
         <select
-          aria-label="Cover size"
+          aria-label={t("Cover size")}
           value={app.prefs.cardSize}
           onChange={(e) => app.setPrefs({ cardSize: e.target.value as any })}
         >
-          {["small", "medium", "large"].map((x) => (
-            <option key={x}>{x}</option>
+          {[
+            ["small", "Small"],
+            ["medium", "Medium"],
+            ["large", "Large"],
+          ].map(([value, label]) => (
+            <option key={value} value={value}>
+              {t(label)}
+            </option>
           ))}
         </select>
       </label>
       <label>
-        Mochi companion
+        {t("Mochi companion")}
         <select
-          aria-label="Mochi companion"
+          aria-label={t("Mochi companion")}
           value={app.prefs.mascotStyle}
           onChange={(e) => app.setPrefs({ mascotStyle: e.target.value as any })}
         >
-          <option value="cat">Sleepy cat</option>
-          <option value="bunny">Sakura bunny</option>
-          <option value="mochi">Happy mochi</option>
+          <option value="cat">{t("Sleepy cat")}</option>
+          <option value="bunny">{t("Sakura bunny")}</option>
+          <option value="mochi">{t("Happy mochi")}</option>
         </select>
       </label>
       <div className="home-arranger">
@@ -53,7 +61,15 @@ export function Customization() {
                   })
                 }
               />
-              {s}
+              {t(
+                s === "continue"
+                  ? "Continue reading"
+                  : s === "picks"
+                    ? "Mochi's picks"
+                    : s === "community"
+                      ? "Community"
+                      : "Sources",
+              )}
             </label>
             <div className="row">
               <button
@@ -86,11 +102,11 @@ export function Customization() {
       </div>
       <div className="filter-bar">
         <input
-          aria-label="Appearance preset name"
+          aria-label={t("Appearance preset name")}
           value={name}
           onChange={(e) => setName(e.target.value)}
           maxLength={80}
-          placeholder="Name your mood"
+          placeholder={t("Name your mood")}
         />
         <button
           className="button"
@@ -110,10 +126,10 @@ export function Customization() {
             setName("");
           }}
         >
-          Save appearance preset
+          {t("Save appearance preset")}
         </button>
         <select
-          aria-label="Appearance presets"
+          aria-label={t("Appearance presets")}
           defaultValue=""
           onChange={(e) => {
             const p = app.workspace.presets.find(
@@ -123,7 +139,7 @@ export function Customization() {
             e.target.value = "";
           }}
         >
-          <option value="">Apply a saved mood…</option>
+          <option value="">{t("Apply a saved mood…")}</option>
           {app.workspace.presets.map((p) => (
             <option value={p.id} key={p.id}>
               {p.name}
@@ -139,22 +155,22 @@ export function Customization() {
             )
           }
         >
-          Export appearance
+          {t("Export appearance")}
         </button>
         <button className="button" onClick={() => input.current?.click()}>
-          Import appearance
+          {t("Import appearance")}
         </button>
         <input
           hidden
           ref={input}
           type="file"
           accept=".json"
-          aria-label="Import appearance file"
+          aria-label={t("Import appearance file")}
           onChange={async (e) => {
             try {
               const f = e.target.files?.[0];
               if (!f) return;
-              if (f.size > 100000) throw Error("Appearance file is too large.");
+              if (f.size > 100000) throw Error(t("Appearance file is too large."));
               const s = JSON.parse(await f.text());
               if (
                 s.schemaVersion !== 1 ||
@@ -163,7 +179,7 @@ export function Customization() {
                   s.preferences.theme,
                 )
               )
-                throw Error("Invalid appearance file.");
+                throw Error(t("Invalid appearance file."));
               const p = { ...defaults, ...s.preferences };
               if (
                 !Array.isArray(p.homeOrder) ||
@@ -176,7 +192,7 @@ export function Customization() {
                 p.fontSize < 14 ||
                 p.fontSize > 19
               )
-                throw Error("Invalid appearance values.");
+                throw Error(t("Invalid appearance values."));
               validateSnapshot({
                 schemaVersion: 2,
                 entries: [],
@@ -186,7 +202,7 @@ export function Customization() {
                 exportedAt: new Date().toISOString(),
               });
               app.setPrefs(p);
-              app.toast("Your mood is restored ♡");
+              app.toast(t("Your mood is restored ♡"));
             } catch (err) {
               app.toast((err as Error).message);
             } finally {

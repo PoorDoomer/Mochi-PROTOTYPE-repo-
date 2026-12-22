@@ -27,6 +27,7 @@ import { RatingStars } from "../components/EntryActions";
 import { removalPrompt } from "../core/library";
 import type { Entry, Media, Shelf } from "../core/types";
 import { LibraryTools } from "./LibraryTools";
+import { translator } from "../core/i18n";
 
 const SHELVES: Shelf[] = ["Planned", "In progress", "Completed", "On hold"];
 const PAGE_SIZE = 60;
@@ -53,6 +54,7 @@ function clamp(value: unknown, max: number) {
 
 export function Library({ offline = false }: { offline?: boolean }) {
   const app = useApp();
+  const t = translator(app.prefs.language);
   const [filters, setFilters] = useUrlState(app, {
     shelf: "All",
     kind: "all",
@@ -442,8 +444,12 @@ export function Library({ offline = false }: { offline?: boolean }) {
       {dragActive && (
         <div className="library-drop-overlay" role="status">
           <UploadCloud size={38} />
-          <strong>Drop books, comics, videos, or a mochi-library.json backup</strong>
-          <span>They stay on this device and appear in your library.</span>
+          <strong>
+            {t("Drop books, comics, videos, or a mochi-library.json backup")}
+          </strong>
+          <span>
+            {t("They stay on this device and appear in your library.")}
+          </span>
         </div>
       )}
       <div className={"intro-banner library-intro " + (offline ? "mint" : "")}>
@@ -453,41 +459,50 @@ export function Library({ offline = false }: { offline?: boolean }) {
         <div>
           <h2>
             {offline
-              ? libraryBase.length + " saved offline"
+              ? t("{count} saved offline", { count: libraryBase.length })
               : app.entries.length
-                ? app.entries.length +
-                  (app.entries.length === 1 ? " saved title" : " saved titles")
-                : "Start your collection"}
+                ? t(
+                    app.entries.length === 1
+                      ? "{count} saved title"
+                      : "{count} saved titles",
+                    { count: app.entries.length },
+                  )
+                : t("Start your collection")}
           </h2>
           <p>
             {offline
-              ? "Available on this device, even without Wi-Fi."
+              ? t("Available on this device, even without Wi-Fi.")
               : app.entries.length
-                ? app.entries.filter((e) => e.shelf === "In progress").length +
-                  " in progress · " +
-                  app.entries.filter((e) => e.favorite).length +
-                  " favorites · Saved on this device"
-                : "Bookmark a title, drop a file, or restore a backup."}
+                ? t(
+                    "{progress} in progress · {favorites} favorites · Saved on this device",
+                    {
+                      progress: app.entries.filter(
+                        (e) => e.shelf === "In progress",
+                      ).length,
+                      favorites: app.entries.filter((e) => e.favorite).length,
+                    },
+                  )
+                : t("Bookmark a title, drop a file, or restore a backup.")}
           </p>
         </div>
         <div className="row library-intro-actions">
           <button className="button" onClick={exportLibrary}>
             <Download size={16} />
-            Export library
+            {t("Export library")}
           </button>
           <button
             className="button"
             onClick={() => restoreRef.current?.click()}
           >
             <RotateCcw size={16} />
-            Restore backup
+            {t("Restore backup")}
           </button>
           <button
             className="button primary"
             onClick={() => fileRef.current?.click()}
           >
             <Plus size={16} />
-            Import files
+            {t("Import files")}
           </button>
         </div>
         <input
@@ -496,7 +511,7 @@ export function Library({ offline = false }: { offline?: boolean }) {
           type="file"
           multiple
           accept=".epub,.pdf,.txt,.cbz,.mp4,.webm"
-          aria-label="Import media files"
+          aria-label={t("Import media files")}
           onChange={async (e) => {
             if (e.target.files) await app.importFiles(e.target.files);
             e.target.value = "";
@@ -507,7 +522,7 @@ export function Library({ offline = false }: { offline?: boolean }) {
           ref={restoreRef}
           type="file"
           accept=".json,application/json"
-          aria-label="Restore library backup"
+          aria-label={t("Restore library backup")}
           onChange={async (e) => {
             const file = e.target.files?.[0];
             if (file) await restoreLibrary(file);
@@ -517,9 +532,9 @@ export function Library({ offline = false }: { offline?: boolean }) {
       </div>
 
       {(offline || organize.offline) && (
-        <section className="library-storage" aria-label="Offline storage">
+        <section className="library-storage" aria-label={t("Offline storage")}>
           <div>
-            <strong>Offline storage</strong>
+            <strong>{t("Offline storage")}</strong>
             <span>
               {storageInfo
                 ? `${(storageInfo.usage / 1048576).toFixed(1)} MB used of ${(
@@ -545,16 +560,19 @@ export function Library({ offline = false }: { offline?: boolean }) {
       )}
 
       {showResume && (
-        <section className="library-resume" aria-label="Continue reading">
+        <section
+          className="library-resume"
+          aria-label={t("Continue reading")}
+        >
           <div className="shelf-cap">
             <h2>
-              <Clock size={18} /> Continue reading
+              <Clock size={18} /> {t("Continue reading")}
             </h2>
             <button
               className="text-link"
               onClick={() => app.navigate("/history")}
             >
-              History
+              {t("History")}
             </button>
           </div>
           <div className="library-resume-row">
@@ -608,7 +626,7 @@ export function Library({ offline = false }: { offline?: boolean }) {
             aria-pressed={shelf === s}
             onClick={() => setShelf(s)}
           >
-            {s === "Favorites" && <Heart size={14} />} {s}{" "}
+            {s === "Favorites" && <Heart size={14} />} {t(s)}{" "}
             <span>{tabCounts[s] ?? 0}</span>
           </button>
         ))}
@@ -641,42 +659,42 @@ export function Library({ offline = false }: { offline?: boolean }) {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search titles, authors, tags, collections…"
-            aria-label="Search library"
+            placeholder={t("Search titles, authors, tags, collections…")}
+            aria-label={t("Search library")}
           />
         </div>
         <select
-          aria-label="Filter library media type"
+          aria-label={t("Filter library media type")}
           value={kind}
           onChange={(e) => setKind(e.target.value)}
         >
-          <option value="all">All media</option>
+          <option value="all">{t("All media")}</option>
           {Object.entries(kindLabels)
             .filter(([k]) => videoAllowed || !isVideoKind(k))
             .map(([k, l]) => (
               <option key={k} value={k}>
-                {l}
+                {t(l)}
               </option>
             ))}
         </select>
         <select
-          aria-label="Sort library"
+          aria-label={t("Sort library")}
           value={sort}
           onChange={(e) => setSort(e.target.value)}
         >
-          <option value="recent">Recently added</option>
-          <option value="opened">Recently read / opened</option>
-          <option value="title">Title A–Z</option>
-          <option value="progress">Progress</option>
-          <option value="rating">My rating</option>
-          <option value="unread">Unread first</option>
-          <option value="year">Release year</option>
+          <option value="recent">{t("Recently added")}</option>
+          <option value="opened">{t("Recently read / opened")}</option>
+          <option value="title">{t("Title A-Z")}</option>
+          <option value="progress">{t("Progress")}</option>
+          <option value="rating">{t("My rating")}</option>
+          <option value="unread">{t("Unread first")}</option>
+          <option value="year">{t("Release year")}</option>
         </select>
         <div className="view-toggle">
           <button
             className={app.prefs.layout === "grid" ? "active" : ""}
             onClick={() => app.setPrefs({ layout: "grid" })}
-            aria-label="Grid view"
+            aria-label={t("Grid view")}
             aria-pressed={app.prefs.layout === "grid"}
           >
             <Grid2X2 size={17} />
@@ -684,7 +702,7 @@ export function Library({ offline = false }: { offline?: boolean }) {
           <button
             className={app.prefs.layout === "list" ? "active" : ""}
             onClick={() => app.setPrefs({ layout: "list" })}
-            aria-label="List view"
+            aria-label={t("List view")}
             aria-pressed={app.prefs.layout === "list"}
           >
             <List size={17} />
@@ -706,7 +724,7 @@ export function Library({ offline = false }: { offline?: boolean }) {
             </button>
           ))}
           <button className="text-link" onClick={clearAllFilters}>
-            Clear filters
+            {t("Clear filters")}
           </button>
         </div>
       )}
@@ -824,7 +842,9 @@ export function Library({ offline = false }: { offline?: boolean }) {
                   }
                 />
                 <button className="button" onClick={() => app.resume(e.media)}>
-                  {requiresNativePlayback(e.media) ? "View details" : "Continue"}
+                  {requiresNativePlayback(e.media)
+                    ? t("View details")
+                    : t("Continue")}
                 </button>
                 <button
                   className="list-cover"
@@ -840,7 +860,7 @@ export function Library({ offline = false }: { offline?: boolean }) {
                     <strong>{e.media.title}</strong>
                   </button>
                   <p>
-                    {e.media.creator} · {kindLabels[e.media.kind]}
+                    {e.media.creator} · {t(kindLabels[e.media.kind])}
                     {e.collections?.length
                       ? " · " + e.collections.join(", ")
                       : ""}
@@ -859,7 +879,9 @@ export function Library({ offline = false }: { offline?: boolean }) {
                   }}
                 >
                   {SHELVES.map((s) => (
-                    <option key={s}>{s}</option>
+                    <option key={s} value={s}>
+                      {t(s)}
+                    </option>
                   ))}
                 </select>
                 <span>
@@ -903,29 +925,33 @@ export function Library({ offline = false }: { offline?: boolean }) {
           icon={offline ? Download : BookOpen}
           title={
             offline
-              ? "Pack a little story for the road"
+              ? t("Pack a little story for the road")
               : app.entries.length
-                ? "No titles match these filters"
-                : "Your next chapter starts here"
+                ? t("No titles match these filters")
+                : t("Your next chapter starts here")
           }
           body={
             offline
-              ? "Save a supported book from its details, or import a file to carry it with you."
+              ? t(
+                  "Save a supported book from its details, or import a file to carry it with you.",
+                )
               : app.entries.length
-                ? "Try a different shelf, clear the filters, or search by author or tag."
-                : "Discover something you love, or drop files from your device."
+                ? t(
+                    "Try a different shelf, clear the filters, or search by author or tag.",
+                  )
+                : t("Discover something you love, or drop files from your device.")
           }
         >
           {app.entries.length && activeChips.length ? (
             <button className="button primary" onClick={clearAllFilters}>
-              Clear filters <X size={16} />
+              {t("Clear filters")} <X size={16} />
             </button>
           ) : (
             <button
               className="button primary"
               onClick={() => app.navigate("/explore")}
             >
-              Discover your first favorite <ArrowUpRight size={16} />
+              {t("Discover your first favorite")} <ArrowUpRight size={16} />
             </button>
           )}
         </Empty>
@@ -939,11 +965,14 @@ export function Library({ offline = false }: { offline?: boolean }) {
             disabled={page === 0}
             onClick={() => turn(page - 1)}
           >
-            Previous
+            {t("Previous")}
           </button>
           <span role="status">
-            Page {page + 1} of {Math.ceil(entries.length / PAGE_SIZE)} ·{" "}
-            {entries.length} titles
+            {t("Page {page} of {pages} · {count} titles", {
+              page: page + 1,
+              pages: Math.ceil(entries.length / PAGE_SIZE),
+              count: entries.length,
+            })}
           </span>
           <button
             className="button"
@@ -951,7 +980,7 @@ export function Library({ offline = false }: { offline?: boolean }) {
             disabled={(page + 1) * PAGE_SIZE >= entries.length}
             onClick={() => turn(page + 1)}
           >
-            Next
+            {t("Next")}
           </button>
         </div>
       )}
@@ -966,7 +995,7 @@ export function Library({ offline = false }: { offline?: boolean }) {
               setUndo(null);
             }}
           >
-            Undo
+            {t("Undo")}
           </button>
           <button
             className="icon-button"
@@ -990,7 +1019,7 @@ export function Library({ offline = false }: { offline?: boolean }) {
             )}
           </span>
           <button className="button" onClick={() => setConfirm(null)}>
-            Keep it
+            {t("Keep it")}
           </button>
           <button
             className="button danger"
@@ -1001,7 +1030,7 @@ export function Library({ offline = false }: { offline?: boolean }) {
               for (const id of ids) void app.remove(id);
             }}
           >
-            Remove
+            {t("Remove")}
           </button>
         </div>
       )}

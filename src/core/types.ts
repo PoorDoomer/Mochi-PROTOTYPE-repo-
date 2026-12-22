@@ -97,6 +97,8 @@ export interface Entry {
   updatedAt?: string;
 }
 export interface Preferences {
+  /** Interface language: en, fr, es, ar, ru. */
+  language: string;
   theme: "sakura" | "matcha" | "lavender" | "midnight";
   density: "comfortable" | "compact";
   layout: "grid" | "list";

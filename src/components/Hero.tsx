@@ -15,6 +15,7 @@ import { preloadIntent } from "../core/preload";
 import { catalog } from "../core/catalog";
 import { delivery } from "../core/originals";
 import { canWatchVideo, isVideoKind } from "../core/nativeStreaming";
+import { translator } from "../core/i18n";
 const stories = [
   {
     media: delivery,
@@ -46,6 +47,7 @@ const stories = [
 ];
 export function Hero() {
   const app = useApp();
+  const t = translator(app.prefs.language);
   const [index, setIndex] = useViewState("spotlight", 0);
   const video = canWatchVideo();
   const available = video
@@ -56,10 +58,10 @@ export function Hero() {
     available[activeIndex];
   const entry = app.entries.find((e) => e.media.id === media?.id);
   const action = !media
-    ? "Browse films"
+    ? t("Browse films")
     : entry?.reader || entry?.position
-      ? "Continue"
-      : "Read now";
+      ? t("Continue")
+      : t("Read now");
   const openFilms =
     video &&
     app.online &&
@@ -72,7 +74,7 @@ export function Hero() {
   return (
     <section
       aria-roledescription="carousel"
-      aria-label="Featured stories"
+      aria-label={t("Featured stories")}
       className={"spotlight " + image}
       onKeyDown={(e) => {
         if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -111,15 +113,17 @@ export function Hero() {
           <div className="story-label">
             <span>
               <Icon size={16} />
-              {!media && !openFilms ? "Spotlight" : label}
+              {!media && !openFilms ? t("Spotlight") : t(label)}
             </span>
-            {!media && !openFilms ? "Movies" : detail}
+            {!media && !openFilms ? t("Movies") : t(detail)}
           </div>
           <h2>{title}</h2>
           <p>
             {!media && !openFilms
-              ? "Find your next film on the movie shelf, or revisit a favorite from your library."
-              : line}
+              ? t(
+                  "Find your next film on the movie shelf, or revisit a favorite from your library.",
+                )
+              : t(line)}
           </p>
         </div>
         <div className="story-actions">
@@ -143,8 +147,8 @@ export function Hero() {
           {media && (
             <button
               className="save-story"
-              title={entry ? "View saved title" : "Save to library"}
-              aria-label={(entry ? "View saved " : "Save ") + title}
+              title={entry ? t("View saved title") : t("Save to library")}
+              aria-label={(entry ? t("View saved title") : t("Save to library")) + " " + title}
               onClick={() => (entry ? app.setSelected(media) : app.add(media))}
             >
               {entry ? <BookmarkCheck size={20} /> : <Bookmark size={20} />}
@@ -156,7 +160,7 @@ export function Hero() {
         {available.map((s, i) => (
           <button
             key={s.title}
-            aria-label={"Show " + s.title}
+            aria-label={t("Show {title}", { title: s.title })}
             aria-current={activeIndex === i ? "true" : undefined}
             onClick={() => setIndex(i)}
           >
@@ -165,10 +169,10 @@ export function Hero() {
         ))}
       </div>
       <div className="scene-nav">
-        <button aria-label="Previous feature" onClick={() => turn(-1)}>
+        <button aria-label={t("Previous feature")} onClick={() => turn(-1)}>
           <ChevronLeft />
         </button>
-        <button aria-label="Next feature" onClick={() => turn(1)}>
+        <button aria-label={t("Next feature")} onClick={() => turn(1)}>
           <ChevronRight />
         </button>
       </div>

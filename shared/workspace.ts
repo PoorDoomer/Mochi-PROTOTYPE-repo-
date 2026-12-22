@@ -1,4 +1,5 @@
 import type { Entry, Preferences, Addon } from "../src/core/types.ts";
+import { INTERFACE_LANGUAGE_CODES } from "./languages.ts";
 export interface Annotation {
   id: string;
   mediaId: string;
@@ -128,6 +129,11 @@ export function validateSnapshot(raw: unknown): Snapshot {
       !/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(p.videoAudioLanguage))
   )
     throw Error("Invalid audio language preference.");
+  if (
+    p.language !== undefined &&
+    !(INTERFACE_LANGUAGE_CODES as readonly string[]).includes(p.language)
+  )
+    throw Error("Invalid interface language preference.");
   const options: Record<string, string[]> = {
     theme: ["sakura", "matcha", "lavender", "midnight"],
     density: ["comfortable", "compact"],

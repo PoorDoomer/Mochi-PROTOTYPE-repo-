@@ -1,0 +1,106 @@
+/* Interface language picker and right-to-left adjustments. */
+.settings-language {
+  border-color: color-mix(in srgb, var(--accent) 25%, var(--line));
+  background:
+    radial-gradient(
+      circle at top right,
+      color-mix(in srgb, var(--tint) 62%, transparent),
+      transparent 46%
+    ),
+    var(--surface);
+}
+.language-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0 10px;
+}
+.language-choice {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  min-width: 130px;
+  padding: 11px 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface) 90%, var(--tint) 10%);
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+  transition:
+    border-color var(--motion-fast) var(--ease-ui),
+    transform var(--motion-fast) var(--ease-ui),
+    box-shadow var(--motion-fast) var(--ease-ui);
+}
+.language-choice:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent);
+}
+.language-choice strong {
+  font-size: 0.95rem;
+  color: var(--story-ink, var(--text));
+}
+.language-choice span {
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+.language-choice svg {
+  position: absolute;
+  top: 9px;
+  inset-inline-end: 9px;
+  color: var(--accent-dark);
+}
+.language-choice.selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--tint) 78%, var(--surface));
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.settings-hint {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.profile-language {
+  display: grid;
+  gap: 5px;
+  margin: 10px 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--tint) 42%, var(--surface));
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.profile-language select {
+  width: 100%;
+  min-height: 38px;
+  padding-block: 6px;
+  font-size: 0.78rem;
+}
+html[dir="rtl"] body {
+  font-family:
+    "Segoe UI", Tahoma, "Noto Sans Arabic", "Noto Naskh Arabic", system-ui,
+    sans-serif;
+}
+html[dir="rtl"] .page-footer,
+html[dir="rtl"] .shelf-cap,
+html[dir="rtl"] .search-feedback,
+html[dir="rtl"] .settings-footer,
+html[dir="rtl"] .station-bar,
+html[dir="rtl"] .discover-search,
+html[dir="rtl"] .guide-actions {
+  text-align: start;
+}
+html[dir="rtl"] .edition-result,
+html[dir="rtl"] .story-copy,
+html[dir="rtl"] .intro-banner,
+html[dir="rtl"] .settings-section,
+html[dir="rtl"] .thread-main {
+  text-align: right;
+}
+html[dir="rtl"] .global-search kbd,
+html[dir="rtl"] .jump-button kbd {
+  direction: ltr;
+  unicode-bidi: embed;
+}

@@ -37,6 +37,10 @@ import {
 import { api } from "../providers";
 import { readWorkspace, resumePath, type Workspace } from "./workspace";
 import { startDownloads, cancelMediaDownloads } from "./downloads";
+import {
+  interfaceLanguageDir,
+  normalizeInterfaceLanguage,
+} from "../../shared/languages";
 interface State {
   entries: Entry[];
   prefs: Preferences;
@@ -171,6 +175,10 @@ export function Store({ children }: { children: React.ReactNode }) {
     } catch (e) {
       notify((e as Error).message);
     }
+    const language = normalizeInterfaceLanguage(prefs.language);
+    document.documentElement.lang = language;
+    document.documentElement.dir = interfaceLanguageDir(language);
+    document.documentElement.dataset.language = language;
     document.documentElement.dataset.theme = prefs.theme;
     document.documentElement.dataset.density = prefs.density;
     document.documentElement.dataset.cardSize = prefs.cardSize;

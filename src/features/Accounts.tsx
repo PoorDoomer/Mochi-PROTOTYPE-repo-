@@ -19,6 +19,7 @@ import { sharedForum } from "../core/community";
 import type { Media } from "../core/types";
 import { Modal } from "../components/ui";
 import { validateSnapshot } from "../core/workspace";
+import { translator } from "../core/i18n";
 function csvRows(text: string) {
   const rows: string[][] = [];
   let row: string[] = [],
@@ -55,6 +56,7 @@ const tabLabels: Record<AccountTab, string> = {
 };
 export function Accounts() {
   const app = useApp(),
+    t = translator(app.prefs.language),
     [modal, setModal] = useState(""),
     [username, setUsername] = useState(""),
     [loading, setLoading] = useState(false),
@@ -311,16 +313,20 @@ export function Accounts() {
     <>
       <div className="intro-banner">
         <div>
-          <span className="eyebrow">YOUR MOCHI ACCOUNT</span>
+          <span className="eyebrow">{t("YOUR MOCHI ACCOUNT")}</span>
           <h2>
             {signedIn
-              ? `Hello, ${accountUser!.name}.`
-              : "A calm little corner for your account."}
+              ? t("Hello, {name}.", { name: accountUser!.name })
+              : t("A calm little corner for your account.")}
           </h2>
           <p>
             {signedIn
-              ? "Manage your community account, optional cloud sync, backups and imports."
-              : "Sign in to join the community and keep your reading in sync. Browsing and your library stay open as a guest."}
+              ? t(
+                  "Manage your community account, optional cloud sync, backups and imports.",
+                )
+              : t(
+                  "Sign in to join the community and keep your reading in sync. Browsing and your library stay open as a guest.",
+                )}
           </p>
         </div>
         <User size={54} strokeWidth={1} />
@@ -328,7 +334,7 @@ export function Accounts() {
       <div
         className="library-tabs account-tabs"
         role="tablist"
-        aria-label="Account sections"
+        aria-label={t("Account sections")}
       >
         {(Object.keys(tabLabels) as AccountTab[]).map((id) => {
           const Icon = tabIcons[id];
@@ -343,7 +349,7 @@ export function Accounts() {
               onClick={() => selectTab(id)}
             >
               <Icon size={16} />
-              {tabLabels[id]}
+              {t(tabLabels[id])}
             </button>
           );
         })}
@@ -355,20 +361,22 @@ export function Accounts() {
         hidden={tab !== "account"}
       >
         <section className="settings-section">
-          <h2>Your account</h2>
+          <h2>{t("Your account")}</h2>
           <div className="setting-row">
             <div>
               <strong>
                 {app.communityUser
-                  ? "Community account"
+                  ? t("Community account")
                   : app.user
-                    ? "Mochi account"
-                    : "Guest mode"}
+                    ? t("Mochi account")
+                    : t("Guest mode")}
               </strong>
               <p>
                 {accountUser
-                  ? "Signed in as " + accountUser.name + "."
-                  : "Browsing as a guest. Sign in when you want to join a discussion or sync across devices."}
+                  ? t("Signed in as {name}.", { name: accountUser.name })
+                  : t(
+                      "Browsing as a guest. Sign in when you want to join a discussion or sync across devices.",
+                    )}
               </p>
               {app.user?.banned && (
                 <p className="account-warning" role="alert">
@@ -380,11 +388,11 @@ export function Accounts() {
             {accountUser ? (
               app.user && !nativeShared ? (
                 <a className="button" href="/auth/signout?return_to=/">
-                  Sign out
+                  {t("Sign out")}
                 </a>
               ) : (
                 <span className="pill">
-                  <Check size={13} /> Connected
+                  <Check size={13} /> {t("Connected")}
                 </span>
               )
             ) : isMobile() ? (
@@ -398,28 +406,29 @@ export function Accounts() {
                   Open Mochi site <ArrowUpRight size={15} />
                 </a>
               ) : (
-                <span className="pill">Not connected</span>
+                <span className="pill">{t("Not connected")}</span>
               )
             ) : (
               <a
                 className="button primary"
                 href="/auth/signin?return_to=/accounts"
               >
-                Sign in or create account <ArrowUpRight size={15} />
+                {t("Sign in or create account")} <ArrowUpRight size={15} />
               </a>
             )}
           </div>
           {app.user?.admin && (
             <div className="setting-row">
               <div>
-                <strong>Owner dashboard</strong>
+                <strong>{t("Owner dashboard")}</strong>
                 <p>
-                  Manage discussions, review reports and keep the community
-                  kind.
+                  {t(
+                    "Manage discussions, review reports and keep the community kind.",
+                  )}
                 </p>
               </div>
               <button className="button" onClick={() => app.navigate("/admin")}>
-                Open Admin dashboard <ArrowUpRight size={15} />
+                {t("Admin dashboard")} <ArrowUpRight size={15} />
               </button>
             </div>
           )}
@@ -436,18 +445,19 @@ export function Accounts() {
       >
         <WorkspaceTools />
         <section className="settings-section">
-          <h2>Older library backup</h2>
+          <h2>{t("Older library backup")}</h2>
           <div className="setting-row">
             <div>
-              <strong>Restore your library</strong>
+              <strong>{t("Restore your library")}</strong>
               <p>
-                Import a library JSON exported from another browser. Media
-                files stay separate.
+                {t(
+                  "Import a library JSON exported from another browser. Media files stay separate.",
+                )}
               </p>
             </div>
             <button className="button" onClick={() => backup.current?.click()}>
               <Upload size={16} />
-              Restore backup
+              {t("Restore backup")}
             </button>
           </div>
         </section>
@@ -461,9 +471,11 @@ export function Accounts() {
         <TrackerConnections />
         <div className="intro-banner">
           <div>
-            <span className="eyebrow">YOUR TASTE, ALL TOGETHER</span>
-            <h2>Bring your other little universes.</h2>
-            <p>Import your lists without giving Mochi your passwords.</p>
+            <span className="eyebrow">{t("YOUR TASTE, ALL TOGETHER")}</span>
+            <h2>{t("Bring your other little universes.")}</h2>
+            <p>
+              {t("Import your lists without giving Mochi your passwords.")}
+            </p>
           </div>
           <Link size={50} strokeWidth={1} />
         </div>

@@ -12,7 +12,11 @@ import {
   clearMangaSearchCache,
   mangaApi,
   mangaSources,
+  mangaSourcePriority,
+  supportedMangaLanguage,
 } from "../providers/manga";
+import { translator } from "../core/i18n";
+import { normalizeInterfaceLanguage } from "../../shared/languages";
 import { discussionWork } from "../../shared/media-identity";
 import { FormatStamp, kindLabels, Cover, MediaCard } from "../components/ui";
 import { catalog } from "../core/catalog";
@@ -132,6 +136,9 @@ function filterParams(q: string, kind: string, filters: SearchFilters) {
 }
 export function FederatedSearch({ initial = "" }: { initial?: string }) {
   const app = useApp();
+  const t = translator(app.prefs.language);
+  const uiLanguage = normalizeInterfaceLanguage(app.prefs.language);
+  const uiMangaLanguage = supportedMangaLanguage(uiLanguage);
   const params = new URLSearchParams(app.search);
   const committed = params.get("q") ?? initial;
   const requested = params.get("kind") || "";
@@ -297,7 +304,13 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
         });
       }
       const sources = [
-        ...mangaSources,
+        ...mangaSources
+          .slice()
+          .sort(
+            (a, b) =>
+              mangaSourcePriority(a, uiLanguage) -
+              mangaSourcePriority(b, uiLanguage),
+          ),
         ...app.workspace.mangaAddons.filter((a) => a.enabled),
       ];
       const mangaParams: Record<string, string> = { q };
@@ -309,15 +322,22 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
         if (accepts("manga"))
           jobs.push({
             name: s.name,
-            run: async () =>
-              (
+            run: async () => {
+              const sourceParams =
+                s.id === "mangadex" &&
+                !mangaParams.lang &&
+                uiMangaLanguage
+                  ? { ...mangaParams, lang: uiMangaLanguage }
+                  : mangaParams;
+              return (
                 await mangaApi<{ items: Media[] }>(
                   s.id,
                   "search",
-                  mangaParams,
+                  sourceParams,
                   signal,
                 )
-              ).items,
+              ).items;
+            },
           });
       }
       addManga(sources[0]);
@@ -630,7 +650,7 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
       <div
         className="category-tabs search-kinds"
         role="group"
-        aria-label="Search format"
+        aria-label={t("Search format")}
       >
         {[["", "All"], ...visibleKinds].map(([k, label]) => (
           <button
@@ -645,7 +665,7 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
             }}
           >
             <FormatStamp kind={k} />
-            {label}
+            {k === "" ? "All" : t(label)}
           </button>
         ))}
       </div>
@@ -663,61 +683,66 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
         <input
           ref={inputRef}
           type="search"
-          aria-label="Search all sources"
+          aria-label={t("Search all sources")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           maxLength={150}
           placeholder={
             kind === "manga"
-              ? "Find manga or manhwa… (leave empty to browse filters)"
-              : "A title, author or idea… (or pick a filter below)"
+              ? t("Find manga or manhwa… (leave empty to browse filters)")
+              : t("A title, author or idea… (or pick a filter below)")
           }
         />
         <button className="button primary">
           {busy
-            ? "Search this instead"
+            ? t("Search this instead")
             : query.trim()
               ? kind
-                ? "Search"
-                : "Search everywhere"
+                ? t("Search")
+                : t("Search everywhere")
               : hasCriteria
-                ? "Refresh results"
-                : "Search everywhere"}
+                ? t("Refresh results")
+                : t("Search everywhere")}
         </button>
         {busy && (
           <button className="button" type="button" onClick={cancel}>
-            Cancel search
+            {t("Cancel search")}
           </button>
         )}
       </form>
-      <section className="search-filter-shell" aria-label="Search filter panel">
+      <section
+        className="search-filter-shell"
+        aria-label={t("Search filters")}
+      >
         <div className="search-filter-heading">
           <div>
-            <strong>Refine results</strong>
+            <strong>{t("Refine results")}</strong>
             <span>
               {kind
-                ? kindLabels[kind as keyof typeof kindLabels] + " filters"
-                : "Filters apply to every format"}
+                ? t("{kind} filters", {
+                    kind: t(kindLabels[kind as keyof typeof kindLabels]),
+                  })
+                : t("Filters apply to every format")}
             </span>
           </div>
           {(activeFilters > 0 || filters.sort !== "relevance") && (
             <button className="button" type="button" onClick={clearFilters}>
-              Clear filters
+              {t("Clear filters")}
             </button>
           )}
         </div>
         <div
           className="filter-bar search-filters"
           role="group"
-          aria-label="Search filters"
+          aria-label={t("Search filters")}
         >
           <label>
-            Author
+            {t("Author")}
             <input
               type="search"
-              aria-label="Filter by author"
+              aria-label={t("Filter by author")}
               list="search-author-options"
-              placeholder="Any author"
+              placeholder={t("Any author")}
               value={filters.author}
               maxLength={120}
               onChange={(e) => changeFilters({ author: e.target.value })}
@@ -729,15 +754,15 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
             </datalist>
           </label>
           <label>
-            Genre
+            {t("Genre")}
             <select
-              aria-label="Filter by genre"
+              aria-label={t("Filter by genre")}
               value={filters.genre}
               onChange={(e) => changeFilters({ genre: e.target.value })}
             >
-              <option value="">All genres</option>
+              <option value="">{t("All genres")}</option>
               {shownGenreGroups.map((group) => (
-                <optgroup key={group.label} label={group.label}>
+                <optgroup key={group.label} label={t(group.label)}>
                   {group.genres.map((g) => (
                     <option key={g} value={g}>
                       {g}
@@ -748,13 +773,13 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
             </select>
           </label>
           <label>
-            Decade
+            {t("Decade")}
             <select
-              aria-label="Filter by decade"
+              aria-label={t("Filter by decade")}
               value={filters.decade}
               onChange={(e) => changeFilters({ decade: e.target.value })}
             >
-              <option value="">Any year</option>
+              <option value="">{t("Any year")}</option>
               {decades.map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
@@ -763,15 +788,15 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
             </select>
           </label>
           <label>
-            Language
+            {t("Language")}
             <select
-              aria-label="Filter by language"
+              aria-label={t("Filter by language")}
               value={filters.lang}
               onChange={(e) => changeFilters({ lang: e.target.value })}
             >
-              <option value="">Any language</option>
+              <option value="">{t("Any language")}</option>
               {shownLanguageGroups.map((group) => (
-                <optgroup key={group.label} label={group.label}>
+                <optgroup key={group.label} label={t(group.label)}>
                   {group.languages.map((language) => (
                     <option key={language.code} value={language.code}>
                       {language.label}
@@ -782,42 +807,46 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
             </select>
           </label>
           <label>
-            Availability
+            {t("Availability")}
             <select
-              aria-label="Filter by availability"
+              aria-label={t("Filter by availability")}
               value={filters.avail}
               onChange={(e) => changeFilters({ avail: e.target.value })}
             >
-              <option value="">Any availability</option>
-              <option value="readable">Read in Mochi</option>
-              <option value="library">In my library</option>
-              <option value="offline">Offline / downloaded</option>
+              <option value="">{t("Any availability")}</option>
+              <option value="readable">{t("Read in Mochi")}</option>
+              <option value="library">{t("In my library")}</option>
+              <option value="offline">{t("Offline / downloaded")}</option>
             </select>
           </label>
           <label>
-            Sort
+            {t("Sort")}
             <select
-              aria-label="Sort search results"
+              aria-label={t("Sort search results")}
               value={filters.sort}
               onChange={(e) => changeFilters({ sort: e.target.value })}
             >
               {sortOptions.map((option) => (
                 <option key={option.value} value={option.value}>
-                  {option.label}
+                  {t(option.label)}
                 </option>
               ))}
             </select>
           </label>
         </div>
         {(activeFilters > 0 || filters.sort !== "relevance") && (
-          <div className="search-filter-chips" aria-label="Active filters">
+          <div
+            className="search-filter-chips"
+            aria-label={t("Active filters")}
+          >
             {filters.author.trim() && (
               <button
                 type="button"
                 className="pill filter-chip"
                 onClick={() => changeFilters({ author: "" })}
               >
-                Author: {filters.author.trim()} <span aria-hidden>×</span>
+                {t("Author: {value}", { value: filters.author.trim() })}{" "}
+                <span aria-hidden>×</span>
               </button>
             )}
             {filters.genre && (
@@ -826,7 +855,8 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
                 className="pill filter-chip"
                 onClick={() => changeFilters({ genre: "" })}
               >
-                Genre: {filters.genre} <span aria-hidden>×</span>
+                {t("Genre: {value}", { value: filters.genre })}{" "}
+                <span aria-hidden>×</span>
               </button>
             )}
             {filters.decade && (
@@ -835,9 +865,11 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
                 className="pill filter-chip"
                 onClick={() => changeFilters({ decade: "" })}
               >
-                Year:{" "}
-                {decades.find(([value]) => value === filters.decade)?.[1] ||
-                  filters.decade}{" "}
+                {t("Year: {value}", {
+                  value:
+                    decades.find(([value]) => value === filters.decade)?.[1] ||
+                    filters.decade,
+                })}{" "}
                 <span aria-hidden>×</span>
               </button>
             )}
@@ -847,11 +879,13 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
                 className="pill filter-chip"
                 onClick={() => changeFilters({ lang: "" })}
               >
-                Language:{" "}
-                {languageGroupsList
-                  .flatMap((group) => group.languages)
-                  .find((language) => language.code === filters.lang)?.label ||
-                  filters.lang}{" "}
+                {t("Language: {value}", {
+                  value:
+                    languageGroupsList
+                      .flatMap((group) => group.languages)
+                      .find((language) => language.code === filters.lang)
+                      ?.label || filters.lang,
+                })}{" "}
                 <span aria-hidden>×</span>
               </button>
             )}
@@ -861,12 +895,14 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
                 className="pill filter-chip"
                 onClick={() => changeFilters({ avail: "" })}
               >
-                Availability:{" "}
-                {filters.avail === "readable"
-                  ? "Read in Mochi"
-                  : filters.avail === "library"
-                    ? "In my library"
-                    : "Offline"}{" "}
+                {t("Availability: {value}", {
+                  value:
+                    filters.avail === "readable"
+                      ? t("Read in Mochi")
+                      : filters.avail === "library"
+                        ? t("In my library")
+                        : t("Offline / downloaded"),
+                })}{" "}
                 <span aria-hidden>×</span>
               </button>
             )}
@@ -876,9 +912,12 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
                 className="pill filter-chip"
                 onClick={() => changeFilters({ sort: "relevance" })}
               >
-                Sort:{" "}
-                {sortOptions.find((option) => option.value === filters.sort)
-                  ?.label || filters.sort}{" "}
+                {t("Sort: {value}", {
+                  value: t(
+                    sortOptions.find((option) => option.value === filters.sort)
+                      ?.label || filters.sort,
+                  ),
+                })}{" "}
                 <span aria-hidden>×</span>
               </button>
             )}
@@ -888,7 +927,9 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
       {!hasCriteria && (
         <section className="search-start">
           <div className="shelf-options">
-            <h2>{kind === "manga" ? "Manga & manhwa" : "From your shelves"}</h2>
+            <h2>
+              {kind === "manga" ? t("Manga & manhwa") : t("From your shelves")}
+            </h2>
             <button
               className="text-link"
               onClick={() =>
@@ -900,8 +941,8 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
               }
             >
               {kind === "manga"
-                ? "Browse by manga source"
-                : "Browse popular titles"}{" "}
+                ? t("Browse by manga source")
+                : t("Browse popular titles")}{" "}
               →
             </button>
           </div>
@@ -922,25 +963,29 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
       {hasCriteria && (
         <div className="search-feedback">
           <p role="status">
-            {groups.size} titles
+            {t("{count} titles", { count: groups.size })}
             {(() => {
               const total =
                 activeFilters + (filters.sort !== "relevance" ? 1 : 0);
               return total
-                ? " · " + total + (total === 1 ? " filter" : " filters")
+                ? " · " +
+                    total +
+                    (total === 1 ? " " + t("filter") : " " + t("filters"))
                 : "";
             })()}{" "}
             {busy
-              ? " · Searching…"
+              ? " · " + t("Searching…")
               : statesList.some(([, v]) => v === "Cancelled")
-                ? " · Cancelled"
+                ? " · " + t("Cancelled")
                 : ""}
           </p>
           {statesList.length > 0 && (
             <details>
               <summary>
-                Sources · {statesList.length}
-                {unavailable ? " · " + unavailable + " unavailable" : ""}
+                {t("Sources")} · {statesList.length}
+                {unavailable
+                  ? " · " + unavailable + " " + t("unavailable")
+                  : ""}
               </summary>
               <div className="source-search-status">
                 {statesList.map(([name, state]) => (
@@ -954,7 +999,7 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
         </div>
       )}
       {!app.online && (
-        <p>Offline search covers your library and included titles.</p>
+        <p>{t("Offline search covers your library and included titles.")}</p>
       )}
       <div className="edition-groups">
         {ranked.slice(0, limit).map(({ key, editions }) => {
@@ -967,12 +1012,12 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
                 <div>
                   <strong>{m.source}</strong>
                   <p>
-                    {kindLabels[m.kind]}
+                    {t(kindLabels[m.kind])}
                     {m.year ? " · " + m.year : ""}
                     {m.mangaSource || m.textUrl || m.localFile
-                      ? " · Reader available"
+                      ? " · " + t("Reader available")
                       : action === "Find editions"
-                        ? " · Metadata"
+                        ? " · " + t("Metadata")
                         : ""}
                     {m.score
                       ? " · ★ " +
@@ -982,13 +1027,14 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
                           : "")
                       : m.citations
                         ? " · " +
-                          shortNumber(m.citations) +
-                          " citations" +
+                          t("{count} citations", {
+                            count: shortNumber(m.citations),
+                          }) +
                           (m.ratingSource && m.ratingSource !== m.source
                             ? " · " + m.ratingSource
                             : "")
                         : ""}
-                    {e?.offline ? " · On this device" : ""}
+                    {e?.offline ? " · " + t("On this device") : ""}
                   </p>
                   {m.tags?.length ? (
                     <p className="edition-tags">
@@ -1005,11 +1051,11 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
                       className="button primary"
                       onClick={() => app.resume(m)}
                     >
-                      {action}
+                      {t(action)}
                     </button>
                   )}
                   <button className="button" onClick={() => app.setSelected(m)}>
-                    Edition details
+                    {t("Edition details")}
                   </button>
                   {i > 0 && (
                     <button
@@ -1027,10 +1073,10 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
                             [editions[0].id]: canonical,
                           },
                         }));
-                        app.toast("Editions share one discussion ♡");
+                        app.toast(t("Editions share one discussion ♡"));
                       }}
                     >
-                      Link to this work
+                      {t("Link to this work")}
                     </button>
                   )}
                 </div>
@@ -1053,8 +1099,10 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
                 {editions.length > 1 && (
                   <details>
                     <summary>
-                      {editions.length - 1} other{" "}
-                      {editions.length === 2 ? "edition" : "editions"}
+                      {editions.length - 1}{" "}
+                      {editions.length === 2
+                        ? t("other edition")
+                        : t("other editions")}
                     </summary>
                     {editions.slice(1).map((m, i) => row(m, i + 1))}
                   </details>
@@ -1066,26 +1114,27 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
       </div>
       {groups.size > limit && (
         <button className="button" onClick={() => setLimit((n) => n + 24)}>
-          Show more titles
+          {t("Show more titles")}
         </button>
       )}
       {!busy && hasCriteria && complete && !groups.size && (
         <div className="reader-notice">
           {items.length || activeFilters || filters.sort !== "relevance" ? (
             <>
-              <h3>No titles match these filters</h3>
+              <h3>{t("No titles match these filters")}</h3>
               <p>
-                Loosen the {committed.trim() ? "" : "genre, language, "}
-                author, decade or availability filters.
+                {t("Try loosening the author, genre, decade or availability filters.")}
               </p>
               <button className="button" onClick={clearFilters}>
-                Clear filters
+                {t("Clear filters")}
               </button>
             </>
           ) : (
             <>
-              <h3>No editions found yet ✿</h3>
-              <p>Try an alternate title or check the source status above.</p>
+              <h3>{t("No editions found yet ✿")}</h3>
+              <p>
+                {t("Try an alternate title or check the source status above.")}
+              </p>
               {kind && (
                 <button
                   className="button"
@@ -1094,14 +1143,14 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
                     void search(query, "");
                   }}
                 >
-                  Search all formats
+                  {t("Search all formats")}
                 </button>
               )}{" "}
               <button
                 className="button"
                 onClick={() => app.navigate("/sources")}
               >
-                Manage sources
+                {t("Manage sources")}
               </button>
             </>
           )}

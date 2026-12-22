@@ -19,6 +19,7 @@ import { Mascot } from "../components/Mascot";
 import { Hero } from "../components/Hero";
 import { MediaCard, Cover } from "../components/ui";
 import { mediaFromHistory } from "../core/history";
+import { translator } from "../core/i18n";
 
 const formats = [
   ["Manga", "/manga", "manga", 0],
@@ -44,6 +45,7 @@ const lineup = [
 ];
 function Picks() {
   const app = useApp();
+  const t = translator(app.prefs.language);
   const shelf = useRef<HTMLDivElement>(null);
   const [offset] = useViewState("picks-scroll", () => ({ left: 0 }));
   useLayoutEffect(() => {
@@ -77,17 +79,17 @@ function Picks() {
       <div className="shelf-cap">
         <h2 id="picks-heading">
           <Sparkles />
-          Mochi’s picks
+          {t("Mochi's picks")}
         </h2>
         <button className="text-link" onClick={() => app.navigate("/explore")}>
-          Discover all
+          {t("Discover all")}
           <ArrowRight size={16} />
         </button>
         <div className="shelf-turn">
-          <button aria-label="Previous picks" onClick={() => scroll(-1)}>
+          <button aria-label={t("Previous picks")} onClick={() => scroll(-1)}>
             <ChevronLeft />
           </button>
-          <button aria-label="Next picks" onClick={() => scroll(1)}>
+          <button aria-label={t("Next picks")} onClick={() => scroll(1)}>
             <ChevronRight />
           </button>
         </div>
@@ -114,6 +116,7 @@ function Picks() {
 }
 export function Home() {
   const app = useApp();
+  const t = translator(app.prefs.language);
   const reading = app.entries
     .filter((e) => e.shelf === "In progress" && !requiresNativePlayback(e.media))
     .sort((a, b) =>
@@ -124,7 +127,12 @@ export function Home() {
     .slice(0, 4);
   // Opening a title no longer saves it, so an unsaved trail continues here.
   const recent = reading.length ? [] : app.history.filter((item) => !requiresNativePlayback(mediaFromHistory(item))).slice(0, 4);
-  function shortcut(path: string, icon: number, title: string, detail: string) {
+  function shortcut(
+    path: string,
+    icon: number,
+    title: React.ReactNode,
+    detail: React.ReactNode,
+  ) {
     return (
       <button className="postcard" onClick={() => app.navigate(path)}>
         {app.prefs.mascot &&
@@ -153,13 +161,13 @@ export function Home() {
         <div className="shelf-cap">
           <h2>
             <History />
-            Pick up where you left off
+            {t("Pick up where you left off")}
           </h2>
           <button
             className="text-link"
             onClick={() => app.navigate(reading.length ? "/library" : "/history")}
           >
-            {reading.length ? "My library" : "History"}
+            {reading.length ? t("My library") : t("History")}
             <ArrowRight size={15} />
           </button>
         </div>
@@ -178,7 +186,7 @@ export function Home() {
                       {media.unit === "%"
                         ? Math.round(progress) + "%"
                         : progress + " / " + media.total + " " + media.unit}
-                      {reader ? " · Resume chapter" : ""}
+                      {reader ? " · " + t("Resume chapter") : ""}
                     </small>
                     <span className="progress-track">
                       <span
@@ -205,7 +213,7 @@ export function Home() {
                   <span>
                     <strong>{item.media.title}</strong>
                     <small>
-                      {"Recently opened"}
+                      {t("Recently opened")}
                       {item.rating ? " · " + item.rating + "/5" : ""}
                     </small>
                   </span>
@@ -221,34 +229,35 @@ export function Home() {
         {shortcut(
           "/library",
           2,
-          "My library",
+          t("My library"),
           app.entries.length
-            ? app.entries.length +
-                " saved · " +
-                app.entries.filter((e) => e.favorite).length +
-                " favorites"
-            : "Save a title or import your own files",
+            ? t("{count} saved · {fav} favorites", {
+                count: app.entries.length,
+                fav: app.entries.filter((e) => e.favorite).length,
+              })
+            : t("Save a title or import your own files"),
         )}
         {shortcut(
           "/community",
           5,
-          "Community",
-          "Join the discussion on a title or chapter",
+          t("Community"),
+          t("Join the discussion on a title or chapter"),
         )}
       </div>
     ),
     sources: shortcut(
       "/sources",
       4,
-      "Sources & addons",
-      app.addons.filter((a) => a.enabled).length +
-        " active addons · Browse catalogs or connect your own",
+      t("Sources & addons"),
+      t("{count} active addons · Browse catalogs or connect your own", {
+        count: app.addons.filter((a) => a.enabled).length,
+      }),
     ),
   };
   return (
     <>
       {app.prefs.hero && <Hero />}
-      <nav className="format-rail" aria-label="Browse by format">
+      <nav className="format-rail" aria-label={t("Browse by format")}>
         {formats
           .filter(([, , kind]) => canWatchVideo() || !isVideoKind(kind))
           .map(([label, path, , stamp]) => (
@@ -259,7 +268,7 @@ export function Home() {
                 alt=""
                 src={"/assets/mochi-stamps-" + stamp + ".webp"}
               />
-              {label}
+              {t(label)}
               <ChevronRight size={17} />
             </button>
           ))}
