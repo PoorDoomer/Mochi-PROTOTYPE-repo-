@@ -3034,3 +3034,13 @@
     height: 100%;
   }
 }
+.manga-language-filter {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 8px 0 12px;
+}
+.manga-language-filter .cozy-field {
+  min-width: min(260px, 100%);
+}

@@ -41,6 +41,10 @@ import {
   cacheJson,
   windowKey,
   preferredLanguage,
+  preferredMangaLanguage,
+  savePreferredMangaLanguage,
+  isRtlLanguage,
+  mangaReadingLanguages,
   chapterWindow,
   saveLanguage,
   type Chapter,
@@ -86,16 +90,29 @@ export function MangaBrowser({
     "manga-layout",
     app.prefs.layout,
   );
+  const [languageFilter, setLanguageFilter] = useState(() => {
+    try {
+      return localStorage.getItem("mochi.manga.browseLanguage") || "all";
+    } catch {
+      return "all";
+    }
+  });
   const mangaCatalogs = [
     ...mangaSources
       .slice()
       .sort(
         (a, b) =>
           Number(b.id === initialSource) - Number(a.id === initialSource),
+      )
+      .filter(
+        (s) =>
+          languageFilter === "all" ||
+          s.id === "mangadex" ||
+          s.language === languageFilter,
       ),
     ...app.workspace.mangaAddons.filter((a) => a.enabled),
   ];
-  async function run(s = source, q = search, offset = 0) {
+  async function run(s = source, q = search, offset = 0, languageOverride?: string) {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -103,6 +120,7 @@ export function MangaBrowser({
     setError("");
     setComplete(false);
     setFailedOffset(offset);
+    const activeLanguage = languageOverride ?? languageFilter;
     if (!offset) {
       setItems([]);
       setNext(null);
@@ -115,7 +133,11 @@ export function MangaBrowser({
       const r = await mangaApi<{ items: Media[]; next: number | null }>(
         s,
         "search",
-        { q, offset: String(offset) },
+        {
+          q,
+          offset: String(offset),
+          ...(activeLanguage !== "all" ? { lang: activeLanguage } : {}),
+        },
         controller.signal,
       );
       if (controller.signal.aborted) return;
@@ -204,6 +226,51 @@ export function MangaBrowser({
             <List size={19} />
           </button>
         </div>
+      </div>
+      <div className="manga-language-filter">
+        <label className="cozy-field">
+          <span className="cozy-field-label">Reading language</span>
+          <select
+            aria-label="Reading language"
+            value={languageFilter}
+            onChange={(e) => {
+              const value = e.target.value;
+              setLanguageFilter(value);
+              try {
+                localStorage.setItem("mochi.manga.browseLanguage", value);
+              } catch {}
+              if (value !== "all") savePreferredMangaLanguage(value);
+              const current = mangaSources.find((s) => s.id === source);
+              if (
+                value !== "all" &&
+                current &&
+                current.id !== "mangadex" &&
+                current.language !== value
+              ) {
+                clearAuto();
+                setSource("mangadex");
+                setItems([]);
+                setNext(null);
+                void run("mangadex", search, 0, value);
+              }
+            }}
+          >
+            <option value="all">All languages</option>
+            {mangaReadingLanguages.map((language) => (
+              <option key={language.code} value={language.code}>
+                {language.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {preferredMangaLanguage() !== "en" && (
+          <span className="chapter-count">
+            Chapters prefer{" "}
+            {mangaReadingLanguages.find(
+              (language) => language.code === preferredMangaLanguage(),
+            )?.label || preferredMangaLanguage()}
+          </span>
+        )}
       </div>
       <div className="library-tabs" aria-label="Manga sources">
         {mangaCatalogs.map((s) => (
@@ -516,6 +583,7 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
     app.navigate(chapterPath(source, id, c.id));
   }
   const available = media?.languages?.length ? media.languages : ["en"];
+  const rtl = isRtlLanguage(language);
   return (
     <>
       <button
@@ -534,8 +602,14 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
             <span className="eyebrow">
               {media.source} · YOUR READING CORNER
             </span>
-            <h2>{media.title}</h2>
-            <p className="description">{media.description}</p>
+            <h2 dir={rtl ? "rtl" : undefined}>{media.title}</h2>
+            <p
+              className="description"
+              dir={rtl ? "rtl" : undefined}
+              lang={language || undefined}
+            >
+              {media.description}
+            </p>
             <div className="row">
               {start && (
                 <button

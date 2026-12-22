@@ -61,13 +61,32 @@ export async function remote(
   const start = safeUrl(url);
   const signal = AbortSignal.timeout(timeoutMs);
   let current = start;
+  const method = String(
+    options.method || (options.body === undefined ? "GET" : "POST"),
+  ).toUpperCase();
+  const headers = {
+    Accept: accept,
+    "User-Agent":
+      options.userAgent || "Mozilla/5.0 (compatible; Mochi/4.1)",
+    ...(options.contentType ? { "Content-Type": options.contentType } : {}),
+    ...(options.headers && typeof options.headers === "object"
+      ? Object.fromEntries(
+          Object.entries(options.headers).filter(
+            ([name, value]) =>
+              typeof name === "string" &&
+              typeof value === "string" &&
+              /^[A-Za-z0-9-]+$/.test(name),
+          ),
+        )
+      : {}),
+  };
   for (let hop = 0; hop <= (options.followSameOrigin ? 3 : 0); hop++) {
     const r = await fetch(current.href, {
-      headers: {
-        Accept: accept,
-        "User-Agent":
-          options.userAgent || "Mozilla/5.0 (compatible; Mochi/4.1)",
-      },
+      method,
+      headers,
+      ...(method === "GET" || method === "HEAD" || options.body === undefined
+        ? {}
+        : { body: options.body }),
       signal,
       redirect: "manual",
     });

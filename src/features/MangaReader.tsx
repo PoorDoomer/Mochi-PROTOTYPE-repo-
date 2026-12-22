@@ -50,6 +50,7 @@ import {
   pageProxy,
   mangaImageHash,
   mangaImageMetaBatch,
+  isRtlLanguage,
   chapterKey,
   cachedJson,
   downloadChapter,
@@ -2015,6 +2016,9 @@ export function MangaReader({
     !!prefs.guidedPanels &&
     !spreads &&
     !!urls[page];
+  const chapterLanguage =
+    current?.language || media?.languages?.[0] || "en";
+  const rtlText = isRtlLanguage(chapterLanguage);
   return (
     <main
       id="main-content"
@@ -2108,7 +2112,11 @@ export function MangaReader({
         >
           <ArrowLeft size={21} />
         </button>
-        <div className="reader-title">
+        <div
+          className="reader-title"
+          dir={rtlText ? "rtl" : undefined}
+          lang={chapterLanguage || undefined}
+        >
           <h1>{media?.title || "Your manga"}</h1>
           <span>
             {current

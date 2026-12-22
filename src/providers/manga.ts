@@ -10,15 +10,180 @@ import {
   removeFilesWithPrefix,
 } from "../core/storage";
 import type { Media } from "../core/types";
-export const mangaSources = [
-  { id: "mangakatana", name: "MangaKatana" },
-  { id: "mangak", name: "MangaK (MangaBuddy)" },
-  { id: "asura", name: "Asura" },
-  { id: "mangafreak", name: "MangaFreak" },
-  { id: "mangadex", name: "MangaDex" },
-  { id: "mangapill", name: "MangaPill" },
-  { id: "weebcentral", name: "Weeb Central" },
+export interface MangaSourceInfo {
+  id: string;
+  name: string;
+  /** BCP-47 code, "multi" for MangaDex, or a region label. */
+  language: string;
+  languageLabel: string;
+  website?: string;
+}
+export const mangaSources: MangaSourceInfo[] = [
+  {
+    id: "mangakatana",
+    name: "MangaKatana",
+    language: "en",
+    languageLabel: "English",
+    website: "https://mangakatana.com",
+  },
+  {
+    id: "mangak",
+    name: "MangaK (MangaBuddy)",
+    language: "en",
+    languageLabel: "English",
+    website: "https://mangak.io",
+  },
+  {
+    id: "asura",
+    name: "Asura",
+    language: "en",
+    languageLabel: "English · manhwa",
+    website: "https://asurascans.com",
+  },
+  {
+    id: "mangafreak",
+    name: "MangaFreak",
+    language: "en",
+    languageLabel: "English",
+    website: "https://ww3.mangafreak.me",
+  },
+  {
+    id: "mangadex",
+    name: "MangaDex",
+    language: "multi",
+    languageLabel: "Multilingual",
+    website: "https://mangadex.org",
+  },
+  {
+    id: "mangapill",
+    name: "MangaPill",
+    language: "en",
+    languageLabel: "English",
+    website: "https://mangapill.com",
+  },
+  {
+    id: "weebcentral",
+    name: "Weeb Central",
+    language: "en",
+    languageLabel: "English",
+    website: "https://weebcentral.com",
+  },
+  {
+    id: "mangastarz",
+    name: "Manga Starz",
+    language: "ar",
+    languageLabel: "Arabic",
+    website: "https://starzmanga.org",
+  },
+  {
+    id: "mangalek",
+    name: "Mangalek",
+    language: "ar",
+    languageLabel: "Arabic",
+    website: "https://mangaleknet.com",
+  },
+  {
+    id: "azora",
+    name: "Azora",
+    language: "ar",
+    languageLabel: "Arabic · manhwa",
+    website: "https://azorafly.com",
+  },
+  {
+    id: "sushiscan",
+    name: "SushiScan",
+    language: "fr",
+    languageLabel: "French",
+    website: "https://sushiscan.net",
+  },
+  {
+    id: "mangascantrad",
+    name: "Manga-Scantrad",
+    language: "fr",
+    languageLabel: "French",
+    website: "https://manga-scantrad.com",
+  },
+  {
+    id: "ganganonline",
+    name: "Gangan Online",
+    language: "ja",
+    languageLabel: "Japanese · official",
+    website: "https://www.ganganonline.com",
+  },
+  {
+    id: "inmanga",
+    name: "InManga",
+    language: "es",
+    languageLabel: "Spanish",
+    website: "https://inmanga.com",
+  },
+  {
+    id: "mangaoni",
+    name: "MangaOni",
+    language: "es",
+    languageLabel: "Spanish",
+    website: "https://manga-oni.com",
+  },
+  {
+    id: "mangaworld",
+    name: "MangaWorld",
+    language: "it",
+    languageLabel: "Italian",
+    website: "https://www.mangaworld.me",
+  },
+  {
+    id: "tuttoanimemanga",
+    name: "Tutto Anime Manga",
+    language: "it",
+    languageLabel: "Italian",
+    website: "https://tuttoanimemanga.net",
+  },
+  {
+    id: "kiryuu",
+    name: "Kiryuu",
+    language: "id",
+    languageLabel: "Indonesian",
+    website: "https://v8.kiryuu.to",
+  },
 ];
+/** Languages with broad MangaDex / dedicated-source coverage. */
+export const mangaReadingLanguages = [
+  { code: "en", label: "English" },
+  { code: "ar", label: "العربية · Arabic" },
+  { code: "ja", label: "日本語 · Japanese" },
+  { code: "ru", label: "Русский · Russian" },
+  { code: "es", label: "Español · Spanish" },
+  { code: "fr", label: "Français · French" },
+  { code: "id", label: "Bahasa Indonesia" },
+  { code: "pt-br", label: "Português (Brasil)" },
+  { code: "it", label: "Italiano" },
+  { code: "de", label: "Deutsch" },
+  { code: "tr", label: "Türkçe" },
+  { code: "pl", label: "Polski" },
+  { code: "vi", label: "Tiếng Việt" },
+  { code: "th", label: "ไทย" },
+  { code: "zh", label: "中文" },
+  { code: "ko", label: "한국어" },
+];
+const RTL_LANGUAGES = new Set(["ar", "he", "fa", "ur"]);
+export function isRtlLanguage(language?: string) {
+  return !!language && RTL_LANGUAGES.has(language.toLowerCase().split("-")[0]);
+}
+const LANGUAGE_KEY = "mochi.manga.language";
+export function preferredMangaLanguage() {
+  try {
+    const value = localStorage.getItem(LANGUAGE_KEY) || "en";
+    return /^[a-z]{2}(?:-[a-z]{2})?$/.test(value) ? value : "en";
+  } catch {
+    return "en";
+  }
+}
+export function savePreferredMangaLanguage(language: string) {
+  if (!/^[a-z]{2}(?:-[a-z]{2})?$/.test(language)) return;
+  try {
+    localStorage.setItem(LANGUAGE_KEY, language);
+  } catch {}
+}
 export interface Chapter {
   id: string;
   number: string;
@@ -433,7 +598,9 @@ export const windowKey = (source: string, id: string, language: string) =>
   key(source, id) + ":window:" + language;
 export function preferredLanguage(source: string, id: string) {
   try {
-    const l = localStorage.getItem(key(source, id) + ":language") || "en";
+    const l =
+      localStorage.getItem(key(source, id) + ":language") ||
+      preferredMangaLanguage();
     return /^[a-z]{2}(?:-[a-z]{2})?$/.test(l) ? l : "en";
   } catch {
     return "en";

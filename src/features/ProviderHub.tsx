@@ -279,13 +279,14 @@ export function ProviderHub() {
       id: s.id,
       name: s.name,
       endpoint:
-        s.id === "mangadex"
+        s.website ||
+        (s.id === "mangadex"
           ? "https://api.mangadex.org/ping"
           : s.id === "mangafreak"
             ? "https://ww3.mangafreak.me/Manga/Yotsubato"
             : s.id === "mangapill"
               ? "https://mangapill.com"
-              : "https://weebcentral.com",
+              : "https://weebcentral.com"),
     })),
     ...app.addons
       .filter((a) => a.enabled)

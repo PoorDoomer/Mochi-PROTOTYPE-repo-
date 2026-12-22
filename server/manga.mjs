@@ -1,5 +1,11 @@
 import { parseHTML } from "linkedom";
 import { expandedSources, expandedManga } from "./manga-expanded.mjs";
+import {
+  worldSources,
+  worldManga,
+  worldImageAllowed,
+  worldImageReferer,
+} from "./manga-world.mjs";
 import { createConcurrencyLimiter } from "./cache.mjs";
 import { remote, safeUrl, secureHttpsUrl } from "./security.mjs";
 import { genreRule } from "../shared/search-catalog.ts";
@@ -32,6 +38,7 @@ export const mangaSources = [
     language: "English",
     website: "https://weebcentral.com",
   },
+  ...worldSources,
 ];
 const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 function checkedId(source, id, chapter = false) {
@@ -152,6 +159,8 @@ function wcMedia(a) {
 export async function mangaResource(source, action, p = {}) {
   if (!mangaSources.some((s) => s.id === source))
     throw new Error("Choose an installed manga source.");
+  if (worldSources.some((s) => s.id === source))
+    return worldManga(source, action, p);
   if (expandedSources.some((s) => s.id === source))
     return expandedManga(source, action, p);
   if (source === "mangafreak") {
@@ -531,6 +540,7 @@ export async function mangaResource(source, action, p = {}) {
 export function mangaImageUrl(value) {
   const u = safeUrl(value);
   const allowed =
+    worldImageAllowed(u) ||
     ([
       "i1.mangakatana.com",
       "i2.mangakatana.com",
@@ -870,12 +880,16 @@ function imageRequest(value) {
   // Use the ambient fetch dispatcher: in the Node/local runtime that is the
   // shared pooled Agent configured with the guarded DNS lookup, so image
   // transport can never bypass the SSRF/rebind checks.
-  return fetch(mangaImageUrl(value), {
+  const safe = safeUrl(mangaImageUrl(value));
+  const worldReferer = worldImageReferer(safe);
+  return fetch(safe.href, {
     redirect: "manual",
     signal: AbortSignal.timeout(15000),
     headers: {
       Accept: "image/avif,image/webp,image/*",
-      Referer: value.includes("images.mangafreak.me/")
+      Referer:
+        worldReferer ||
+        (value.includes("images.mangafreak.me/")
         ? "https://ww3.mangafreak.me/"
         : value.includes(".mangakatana.com/")
           ? "https://mangakatana.com/"
@@ -889,7 +903,7 @@ function imageRequest(value) {
                 ? "https://mangadex.org/"
                 : /lowee|planeptune|lastation/.test(value)
                   ? "https://weebcentral.com/"
-                  : "https://mangapill.com/",
+                  : "https://mangapill.com/"),
     },
   });
 }
