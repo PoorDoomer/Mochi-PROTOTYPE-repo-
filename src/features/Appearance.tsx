@@ -282,59 +282,68 @@ export function Appearance() {
           </p>
         </section>
       </div>
-      <section className="settings-section">
-        <h2>Your connected Mochi home</h2>
-        <p>
-          Native mobile clients bundle the interface and readers. Connect them
-          to an HTTPS Mochi instance for discovery and the shared forum. Browser
-          and desktop normally use their own API.
-        </p>
-        <form
-          className="backend-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            try {
-              const url = new URL(backend);
-              if (url.protocol !== "https:" && url.origin !== location.origin)
-                throw new Error();
-              localStorage.setItem("mochi.apiOrigin", url.origin);
-              app.toast("Backend saved. Reload to connect.");
-            } catch {
-              app.toast("Use a valid HTTPS Mochi backend URL.");
-            }
-          }}
-        >
-          <input
-            aria-label="Mochi backend URL"
-            type="url"
-            value={backend}
-            onChange={(e) => setBackend(e.target.value)}
-            required
-          />
-          <button className="button">Save backend</button>
-          <button
-            type="button"
-            className="button"
-            onClick={() => {
-              localStorage.removeItem("mochi.apiOrigin");
-              setBackend(isMobile() ? hostedOrigin : location.origin);
-              app.toast("Default backend restored. Reload to connect.");
-            }}
-          >
-            Use default
-          </button>
-        </form>
-        {isMobile() && (
-          <a
-            className="text-link"
-            href={apiOrigin() + "/community"}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Open your shared forum & sign in →
-          </a>
+      {typeof window !== "undefined" &&
+        (isMobile() || !!window.mochiDesktop) && (
+          <section className="settings-section">
+            <details className="advanced-connection" open={isMobile()}>
+              <summary>Advanced connection settings</summary>
+              <h2>Your connected Mochi home</h2>
+              <p>
+                Native mobile clients bundle the interface and readers. Connect
+                them to an HTTPS Mochi instance for discovery and the shared
+                forum. Browser and desktop normally use their own API.
+              </p>
+              <form
+                className="backend-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  try {
+                    const url = new URL(backend);
+                    if (
+                      url.protocol !== "https:" &&
+                      url.origin !== location.origin
+                    )
+                      throw new Error();
+                    localStorage.setItem("mochi.apiOrigin", url.origin);
+                    app.toast("Backend saved. Reload to connect.");
+                  } catch {
+                    app.toast("Use a valid HTTPS Mochi backend URL.");
+                  }
+                }}
+              >
+                <input
+                  aria-label="Mochi backend URL"
+                  type="url"
+                  value={backend}
+                  onChange={(e) => setBackend(e.target.value)}
+                  required
+                />
+                <button className="button">Save backend</button>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => {
+                    localStorage.removeItem("mochi.apiOrigin");
+                    setBackend(isMobile() ? hostedOrigin : location.origin);
+                    app.toast("Default backend restored. Reload to connect.");
+                  }}
+                >
+                  Use default
+                </button>
+              </form>
+              {isMobile() && hostedOrigin && (
+                <a
+                  className="text-link"
+                  href={apiOrigin() + "/community"}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open your shared forum & sign in →
+                </a>
+              )}
+            </details>
+          </section>
         )}
-      </section>
     </>
   );
 }

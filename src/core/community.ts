@@ -7,6 +7,7 @@ export interface CommunitySession {
 const storageKey = "mochi.forum.session";
 export const sharedForum = () =>
   typeof window !== "undefined" &&
+  !!hostedOrigin &&
   (!!window.mochiDesktop || isMobile()) &&
   localStorage.getItem("mochi.forum.local") !== "true";
 export function communitySession(): CommunitySession | null {

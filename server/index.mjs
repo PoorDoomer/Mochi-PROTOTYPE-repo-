@@ -57,6 +57,7 @@ const publicRoutes = new Set([
   "/api/forum",
   "/api/discussions",
   "/api/community/settings",
+  "/api/site-info",
   "/api/manga",
   "/api/manga/image",
   "/api/image-meta",
@@ -64,6 +65,36 @@ const publicRoutes = new Set([
 ]);
 // A Capacitor origin identifies the transport, never a signed-in account.
 // Only guest resources belong here. Pairing has a separate bearer-token policy.
+// Public deployment identity and contact details, configured through the
+// host environment. Nothing here is secret or required.
+function publicSiteInfo(env) {
+  const pick = (key, max = 200) => {
+    const value = env?.[key];
+    return typeof value === "string" ? value.trim().slice(0, max) : "";
+  };
+  const email = (value) =>
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) && value.length <= 254
+      ? value
+      : "";
+  const link = (value) => {
+    try {
+      const url = new URL(value);
+      return url.protocol === "https:" && !url.username && !url.password
+        ? url.href
+        : "";
+    } catch {
+      return "";
+    }
+  };
+  return {
+    name: pick("MOCHI_SITE_NAME", 80) || "Mochi",
+    operator: pick("MOCHI_SITE_OPERATOR", 120),
+    contactEmail: email(pick("MOCHI_CONTACT_EMAIL", 254)),
+    abuseEmail: email(pick("MOCHI_ABUSE_EMAIL", 254)),
+    privacyUrl: link(pick("MOCHI_PRIVACY_URL", 500)),
+    termsUrl: link(pick("MOCHI_TERMS_URL", 500)),
+  };
+}
 const mobileCatalogs = new Map([
   ...[
     "books/public",
@@ -127,6 +158,28 @@ async function api(request, env) {
       .prepare("SELECT value FROM settings WHERE key='ownerUserId'")
       .first();
     if (owner?.value === user.id) user.admin = true;
+  }
+  if (
+    user &&
+    db &&
+    !user.admin &&
+    request.method !== "GET" &&
+    (path.startsWith("/api/forum") ||
+      path.startsWith("/api/discussions") ||
+      path === "/api/pair/code")
+  ) {
+    const suspended = await db
+      .prepare("SELECT 1 AS suspended FROM user_bans WHERE user_id=?")
+      .bind(user.id)
+      .first();
+    if (suspended)
+      return json(
+        {
+          error:
+            "Your community account is suspended. Please contact the site owner.",
+        },
+        403,
+      );
   }
   if (path === "/api/anime-map" && request.method === "GET")
     return json(await animeMapping(u.searchParams.get("mal") || ""));
@@ -197,6 +250,11 @@ async function api(request, env) {
   }
   if (path === "/api/openapi.json" && request.method === "GET")
     return json(openapi);
+  if (path === "/api/site-info") {
+    if (request.method !== "GET")
+      return json({ error: "Method not allowed." }, 405);
+    return json(publicSiteInfo(env));
+  }
   if (path === "/api/health") {
     if (request.method !== "GET")
       return json({ error: "Method not allowed." }, 405);
@@ -239,11 +297,20 @@ async function api(request, env) {
         : ["POST"];
   if (!methods.includes(request.method))
     return json({ error: "Method not allowed." }, 405);
-  if (path === "/api/session")
+  if (path === "/api/session") {
+    let banned = false;
+    if (user && db) {
+      const row = await db
+        .prepare("SELECT 1 AS banned FROM user_bans WHERE user_id=?")
+        .bind(user.id)
+        .first();
+      banned = !!row;
+    }
     return json({
-      user,
+      user: user ? { ...user, banned } : null,
       adminConfigured: !!env.ADMIN_EMAIL || !!env.ADMIN_SETUP_TOKEN,
     });
+  }
   if (path === "/api/search") {
     const pageParam = Number(u.searchParams.get("page") || 0);
     const page =
@@ -349,11 +416,21 @@ async function api(request, env) {
       if (path === "/api/admin/metrics" && request.method === "GET")
       return json(metrics.snapshot());
     if (path === "/api/admin" && request.method === "GET") {
-      const [profiles, threads, replies, reports] = await db.batch(
-        ["profiles", "threads", "replies", "reports"].map((t) =>
-          db.prepare("SELECT COUNT(*) AS count FROM " + t),
-        ),
-      );
+      const [profiles, threads, replies, reports, members, recentReplies] =
+        await db.batch([
+          ...[
+            "SELECT COUNT(*) AS count FROM profiles",
+            "SELECT COUNT(*) AS count FROM threads",
+            "SELECT COUNT(*) AS count FROM replies",
+            "SELECT COUNT(*) AS count FROM reports",
+          ].map((sql) => db.prepare(sql)),
+          db.prepare(
+            "SELECT p.id,p.name,p.created_at,CASE WHEN b.user_id IS NULL THEN 0 ELSE 1 END AS banned,b.reason AS ban_reason,b.created_at AS banned_at FROM profiles p LEFT JOIN user_bans b ON b.user_id=p.id ORDER BY p.created_at DESC LIMIT 100",
+          ),
+          db.prepare(
+            "SELECT r.id,r.thread_id,r.author,r.author_id,r.body,r.spoiler,r.created_at,t.title AS thread_title,t.channel FROM replies r LEFT JOIN threads t ON t.id=r.thread_id ORDER BY r.created_at DESC LIMIT 50",
+          ),
+        ]);
       const reportList = await db
         .prepare(
           "SELECT r.*,t.title FROM reports r LEFT JOIN threads t ON r.thread_id=t.id ORDER BY r.created_at DESC",
@@ -365,6 +442,8 @@ async function api(request, env) {
         replies: replies.results[0].count,
         reports: reports.results[0].count,
         reportList: reportList.results,
+        members: members.results,
+        replyList: recentReplies.results,
       });
     }
     if (path === "/api/admin/settings" && request.method === "POST") {
@@ -396,7 +475,56 @@ async function api(request, env) {
         );
       else if (p.action === "resolve")
         await db.prepare("DELETE FROM reports WHERE id=?").bind(p.id).run();
-      else throw new Error("Unknown moderation action.");
+      else if (p.action === "delete-reply") {
+        const replyId = clean(p.id, 100);
+        if (!replyId) throw new Error("Choose a reply to delete.");
+        const removed = await db
+          .prepare("DELETE FROM replies WHERE id=? RETURNING id")
+          .bind(replyId)
+          .first();
+        if (!removed)
+          return json({ error: "That reply no longer exists." }, 404);
+      } else if (p.action === "ban") {
+        const memberId = clean(p.id, 255);
+        if (!memberId) throw new Error("Choose a community member.");
+        if (memberId === user.id)
+          return json(
+            { error: "You cannot suspend your own account." },
+            400,
+          );
+        const owner = await db
+          .prepare("SELECT value FROM settings WHERE key='ownerUserId'")
+          .first();
+        if (owner?.value === memberId)
+          return json({ error: "The site owner cannot be suspended." }, 400);
+        const member = await db
+          .prepare("SELECT id,name FROM profiles WHERE id=?")
+          .bind(memberId)
+          .first();
+        if (!member)
+          return json(
+            { error: "That community member could not be found." },
+            404,
+          );
+        await db
+          .prepare(
+            "INSERT INTO user_bans(user_id,name,reason,created_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET name=excluded.name,reason=excluded.reason,created_at=excluded.created_at",
+          )
+          .bind(
+            memberId,
+            member.name,
+            clean(p.reason, 500),
+            new Date().toISOString(),
+          )
+          .run();
+      } else if (p.action === "unban") {
+        const memberId = clean(p.id, 255);
+        if (!memberId) throw new Error("Choose a community member.");
+        await db
+          .prepare("DELETE FROM user_bans WHERE user_id=?")
+          .bind(memberId)
+          .run();
+      } else throw new Error("Unknown moderation action.");
       return json({ ok: true });
     }
     return json({ error: "Unknown admin action." }, 404);
@@ -593,9 +721,14 @@ async function handleRequest(request, env) {
       if (
         env.DEV_AUTH === "true" &&
         ["localhost", "127.0.0.1"].includes(u.hostname) &&
-        ["/signin-with-chatgpt", "/signout-with-chatgpt"].includes(u.pathname)
+        [
+          "/auth/signin",
+          "/auth/signout",
+          "/signin-with-chatgpt",
+          "/signout-with-chatgpt",
+        ].includes(u.pathname)
       ) {
-        const out = u.pathname.startsWith("/signout");
+        const out = u.pathname.includes("signout");
         const dest = u.searchParams.get("return_to") || "/";
         return new Response(null, {
           status: 302,

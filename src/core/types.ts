@@ -139,6 +139,7 @@ export interface User {
   name: string;
   email: string;
   admin: boolean;
+  banned?: boolean;
 }
 export interface Thread {
   id: string;

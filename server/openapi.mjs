@@ -505,15 +505,28 @@ export const openapi = {
     },
     "/api/admin/moderate": {
       post: post(
-        "Owner: lock, delete or resolve a report",
+        "Owner: lock, delete, resolve, suspend a member or delete a reply",
         {
           id: string,
-          action: { enum: ["lock", "delete", "resolve"] },
+          action: {
+            enum: [
+              "lock",
+              "delete",
+              "resolve",
+              "ban",
+              "unban",
+              "delete-reply",
+            ],
+          },
           locked: boolean,
+          reason: string,
         },
         ["id", "action"],
         true,
       ),
+    },
+    "/api/site-info": {
+      get: get("Public site name, operator and contact details"),
     },
     "/api/admin/claim": {
       post: post(
@@ -542,7 +555,7 @@ export const openapi = {
     },
     "/api/local-auth/register": {
       post: post(
-        "Local only: create a forum account after owner setup",
+        "Local only: create an account after owner setup",
         { name: string, email: string, password: string },
         ["name", "email", "password"],
       ),

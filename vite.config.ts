@@ -5,6 +5,7 @@ export default defineConfig({
   server: {
     proxy: {
       "/api": "http://127.0.0.1:8787",
+      "/auth": "http://127.0.0.1:8787",
       "/signin-with-chatgpt": "http://127.0.0.1:8787",
       "/signout-with-chatgpt": "http://127.0.0.1:8787",
     },

@@ -21,6 +21,11 @@ export function Admin() {
     [error, setError] = useState(""),
     [forumEnabled, setForumEnabled] = useState(true),
     [confirm, setConfirm] = useState(""),
+    [confirmReply, setConfirmReply] = useState(""),
+    [banTarget, setBanTarget] = useState<{ id: string; name: string } | null>(
+      null,
+    ),
+    [banReason, setBanReason] = useState(""),
     [claiming, setClaiming] = useState(false);
   const setup = new URLSearchParams(location.search).get("setup");
   async function load() {
@@ -51,14 +56,22 @@ export function Admin() {
         });
     }
   }, [app.user]);
-  async function moderate(id: string, action: string, locked?: boolean) {
+  async function moderate(
+    id: string,
+    action: string,
+    locked?: boolean,
+    reason?: string,
+  ) {
     try {
       await api("/admin/moderate", {
         method: "POST",
-        body: JSON.stringify({ id, action, locked }),
+        body: JSON.stringify({ id, action, locked, reason }),
       });
       app.toast("Moderation saved.");
       setConfirm("");
+      setConfirmReply("");
+      setBanTarget(null);
+      setBanReason("");
       load();
     } catch (e) {
       setError((e as Error).message);
@@ -96,7 +109,7 @@ export function Admin() {
             <a
               className="button primary"
               href={
-                "/signin-with-chatgpt?return_to=" +
+                "/auth/signin?return_to=" +
                 encodeURIComponent("/admin" + (setup ? "?setup=" + setup : ""))
               }
               target="_top"
@@ -232,6 +245,78 @@ export function Admin() {
           </p>
         )}
       </section>
+      <section className="settings-section">
+        <h2>Community members</h2>
+        {stats?.members?.length ? (
+          stats.members.map((member: any) => (
+            <div className="member-row" key={member.id}>
+              <div>
+                <strong>{member.name}</strong>
+                <p>
+                  {member.banned
+                    ? "Suspended" +
+                      (member.ban_reason ? " · " + member.ban_reason : "")
+                    : "Active member"}
+                </p>
+              </div>
+              {member.banned ? (
+                <button
+                  className="button small"
+                  aria-label={"Restore access for " + member.name}
+                  onClick={() => moderate(member.id, "unban")}
+                >
+                  <Check size={14} />
+                  Restore access
+                </button>
+              ) : (
+                <button
+                  className="button small danger"
+                  aria-label={"Suspend " + member.name}
+                  onClick={() => {
+                    setBanReason("");
+                    setBanTarget({ id: member.id, name: member.name });
+                  }}
+                >
+                  Suspend
+                </button>
+              )}
+            </div>
+          ))
+        ) : (
+          <p className="quiet-note">
+            Members appear here after they post in the community.
+          </p>
+        )}
+      </section>
+      <section className="settings-section">
+        <h2>Recent replies & comments</h2>
+        {stats?.replyList?.length ? (
+          stats.replyList.map((reply: any) => (
+            <div className="reply-moderation-row" key={reply.id}>
+              <div>
+                <strong>
+                  {reply.author}
+                  {reply.thread_title ? " · " + reply.thread_title : ""}
+                </strong>
+                <p>
+                  {reply.body.length > 200
+                    ? reply.body.slice(0, 200) + "…"
+                    : reply.body}
+                </p>
+              </div>
+              <button
+                className="icon-button danger-text"
+                aria-label={"Delete reply by " + reply.author}
+                onClick={() => setConfirmReply(reply.id)}
+              >
+                <Trash2 size={17} />
+              </button>
+            </div>
+          ))
+        ) : (
+          <p className="quiet-note">No replies or comments yet.</p>
+        )}
+      </section>
       <div className="admin-runtime">
         <span>
           <HardDrive size={17} />
@@ -259,6 +344,44 @@ export function Admin() {
             onClick={() => moderate(confirm, "delete")}
           >
             Delete discussion
+          </button>
+        </div>
+      )}
+      {confirmReply && (
+        <div className="confirm-bar">
+          <span>Permanently delete this reply?</span>
+          <button className="button" onClick={() => setConfirmReply("")}>
+            Cancel
+          </button>
+          <button
+            className="button danger"
+            onClick={() => moderate(confirmReply, "delete-reply")}
+          >
+            Delete reply
+          </button>
+        </div>
+      )}
+      {banTarget && (
+        <div className="confirm-bar">
+          <span>
+            Suspend {banTarget.name} from posting? You can restore access
+            later.
+          </span>
+          <input
+            aria-label="Reason for suspension"
+            placeholder="Optional reason"
+            maxLength={500}
+            value={banReason}
+            onChange={(e) => setBanReason(e.target.value)}
+          />
+          <button className="button" onClick={() => setBanTarget(null)}>
+            Cancel
+          </button>
+          <button
+            className="button danger"
+            onClick={() => moderate(banTarget.id, "ban", false, banReason)}
+          >
+            Suspend member
           </button>
         </div>
       )}

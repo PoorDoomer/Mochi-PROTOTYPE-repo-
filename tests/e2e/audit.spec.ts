@@ -10,6 +10,7 @@ test("reviewed device restore keeps private sources local and restores saved sea
     { name: "mochi-dev-user", value: "1", url: "http://127.0.0.1:8787" },
   ]);
   await page.goto("/accounts");
+  await page.getByRole("tab", { name: "Sync & backups", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Sync workspace", exact: true }),
   ).toBeVisible();
@@ -178,6 +179,7 @@ test("D1 sync grants one revision to identical concurrent writes and shows a con
     { name: "mochi-dev-user", value: "1", url: "http://127.0.0.1:8787" },
   ]);
   await page.goto("/accounts");
+  await page.getByRole("tab", { name: "Sync & backups", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Sync workspace", exact: true }),
   ).toBeVisible();
@@ -355,6 +357,7 @@ test("large library backups restore their own export without losing titles", asy
     );
   });
   await page.goto("/accounts");
+  await page.getByRole("tab", { name: "Sync & backups", exact: true }).click();
   const downloaded = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "Export full backup", exact: true })

@@ -477,7 +477,7 @@ test("mobile navigation, profile dismissal and modal focus follow keyboard conve
   await profile.click();
   await page.locator(".page-footer").click();
   await expect(page.locator(".profile-menu")).toHaveCount(0);
-  const updates = page.getByRole("button", { name: "What’s new", exact: true });
+  const updates = page.getByRole("button", { name: "What's new", exact: true });
   await updates.click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Shift+Tab");

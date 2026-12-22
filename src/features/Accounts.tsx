@@ -4,17 +4,19 @@ import {
   ArrowUpRight,
   Check,
   Link,
-  ExternalLink,
-  Download,
+  User,
+  RefreshCw,
+  Library,
 } from "lucide-react";
 import { CommunityConnection } from "../components/CommunityConnection";
 import { WorkspaceTools } from "./WorkspaceTools";
 import { TrackerConnections } from "./TrackerConnections";
 import { useApp } from "../core/Store";
 import { api } from "../providers";
-import { storage, saveFile } from "../core/storage";
+import { storage } from "../core/storage";
 import { isMobile, hostedOrigin } from "../core/platform";
-import type { Media, Entry } from "../core/types";
+import { sharedForum } from "../core/community";
+import type { Media } from "../core/types";
 import { Modal } from "../components/ui";
 import { validateSnapshot } from "../core/workspace";
 function csvRows(text: string) {
@@ -44,15 +46,42 @@ function csvRows(text: string) {
   if (row.some(Boolean)) rows.push(row);
   return rows;
 }
+type AccountTab = "account" | "sync" | "imports";
+const tabIcons = { account: User, sync: RefreshCw, imports: Library };
+const tabLabels: Record<AccountTab, string> = {
+  account: "Account",
+  sync: "Sync & backups",
+  imports: "Trackers & imports",
+};
 export function Accounts() {
   const app = useApp(),
     [modal, setModal] = useState(""),
     [username, setUsername] = useState(""),
     [loading, setLoading] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [tab, setTab] = useState<AccountTab>(() => {
+      const requested = new URLSearchParams(
+        typeof location !== "undefined" ? location.search : "",
+      ).get("tab");
+      return requested === "sync" || requested === "imports"
+        ? requested
+        : "account";
+    });
   const mal = useRef<HTMLInputElement>(null),
     goodreads = useRef<HTMLInputElement>(null),
     backup = useRef<HTMLInputElement>(null);
+  const accountUser = app.communityUser || app.user;
+  const signedIn = !!accountUser;
+  const nativeShared = typeof window !== "undefined" && sharedForum();
+  function selectTab(next: AccountTab) {
+    setTab(next);
+    if (typeof history !== "undefined" && history.replaceState)
+      history.replaceState(
+        {},
+        "",
+        next === "account" ? "/accounts" : "/accounts?tab=" + next,
+      );
+  }
   async function importMAL(file: File) {
     try {
       const doc = new DOMParser().parseFromString(
@@ -280,73 +309,232 @@ export function Accounts() {
   }
   return (
     <>
-      <CommunityConnection key={app.user?.id} />
-      <WorkspaceTools />
-      <TrackerConnections />
       <div className="intro-banner">
         <div>
-          <span className="eyebrow">YOUR TASTE, ALL TOGETHER</span>
-          <h2>Bring your other little universes.</h2>
-          <p>Import your lists without giving Mochi your passwords.</p>
+          <span className="eyebrow">YOUR MOCHI ACCOUNT</span>
+          <h2>
+            {signedIn
+              ? `Hello, ${accountUser!.name}.`
+              : "A calm little corner for your account."}
+          </h2>
+          <p>
+            {signedIn
+              ? "Manage your community account, optional cloud sync, backups and imports."
+              : "Sign in to join the community and keep your reading in sync. Browsing and your library stay open as a guest."}
+          </p>
         </div>
-        <Link size={50} strokeWidth={1} />
+        <User size={54} strokeWidth={1} />
       </div>
-      <div className="source-grid tracker-grid">
-        {[
-          [
-            "M",
-            "MyAnimeList",
-            "Anime & manga lists",
-            "Import official XML exports with progress and reading status.",
-            () => mal.current?.click(),
-            "Import MAL XML",
-            "#638dc5",
-          ],
-          [
-            "g",
-            "Goodreads",
-            "Your bookshelves",
-            "Bring books and reading shelves from a Goodreads CSV export.",
-            () => goodreads.current?.click(),
-            "Import Goodreads CSV",
-            "#ae976b",
-          ],
-          [
-            "A",
-            "AniList",
-            "Public anime profiles",
-            "Import your public anime list by username. This is a one-way snapshot.",
-            () => {
-              setModal("anilist");
-              setError("");
-            },
-            "Import public profile",
-            "#8e9fca",
-          ],
-        ].map(([initial, name, subtitle, desc, action, label, color]) => (
-          <article className="source-card" key={String(name)}>
-            <div className="source-card-head">
-              <span
-                aria-hidden="true"
-                className="source-icon"
-                style={{
-                  color: String(color),
-                  background: String(color) + "20",
-                }}
-              >
-                {String(initial)}
-              </span>
-              <span className="source-status">Import supported</span>
-            </div>
-            <h3>{String(name)}</h3>
-            <p>{String(subtitle)}</p>
-            <p className="tracker-description">{String(desc)}</p>
-            <button className="button" onClick={action as () => void}>
-              <Upload size={15} />
-              {String(label)}
+      <div
+        className="library-tabs account-tabs"
+        role="tablist"
+        aria-label="Account sections"
+      >
+        {(Object.keys(tabLabels) as AccountTab[]).map((id) => {
+          const Icon = tabIcons[id];
+          return (
+            <button
+              key={id}
+              role="tab"
+              id={"account-tab-" + id}
+              aria-selected={tab === id}
+              aria-controls={"account-panel-" + id}
+              className={tab === id ? "active" : ""}
+              onClick={() => selectTab(id)}
+            >
+              <Icon size={16} />
+              {tabLabels[id]}
             </button>
-          </article>
-        ))}
+          );
+        })}
+      </div>
+      <div
+        id="account-panel-account"
+        role="tabpanel"
+        aria-labelledby="account-tab-account"
+        hidden={tab !== "account"}
+      >
+        <section className="settings-section">
+          <h2>Your account</h2>
+          <div className="setting-row">
+            <div>
+              <strong>
+                {app.communityUser
+                  ? "Community account"
+                  : app.user
+                    ? "Mochi account"
+                    : "Guest mode"}
+              </strong>
+              <p>
+                {accountUser
+                  ? "Signed in as " + accountUser.name + "."
+                  : "Browsing as a guest. Sign in when you want to join a discussion or sync across devices."}
+              </p>
+              {app.user?.banned && (
+                <p className="account-warning" role="alert">
+                  Your community posting is currently suspended. Contact the
+                  site owner if you think this is a mistake.
+                </p>
+              )}
+            </div>
+            {accountUser ? (
+              app.user && !nativeShared ? (
+                <a className="button" href="/auth/signout?return_to=/">
+                  Sign out
+                </a>
+              ) : (
+                <span className="pill">
+                  <Check size={13} /> Connected
+                </span>
+              )
+            ) : isMobile() ? (
+              hostedOrigin ? (
+                <a
+                  className="button primary"
+                  href={hostedOrigin + "/auth/signin?return_to=/accounts"}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open Mochi site <ArrowUpRight size={15} />
+                </a>
+              ) : (
+                <span className="pill">Not connected</span>
+              )
+            ) : (
+              <a
+                className="button primary"
+                href="/auth/signin?return_to=/accounts"
+              >
+                Sign in or create account <ArrowUpRight size={15} />
+              </a>
+            )}
+          </div>
+          {app.user?.admin && (
+            <div className="setting-row">
+              <div>
+                <strong>Owner dashboard</strong>
+                <p>
+                  Manage discussions, review reports and keep the community
+                  kind.
+                </p>
+              </div>
+              <button className="button" onClick={() => app.navigate("/admin")}>
+                Open Admin dashboard <ArrowUpRight size={15} />
+              </button>
+            </div>
+          )}
+        </section>
+        <CommunityConnection
+          key={app.communityUser?.id || app.user?.id || "guest"}
+        />
+      </div>
+      <div
+        id="account-panel-sync"
+        role="tabpanel"
+        aria-labelledby="account-tab-sync"
+        hidden={tab !== "sync"}
+      >
+        <WorkspaceTools />
+        <section className="settings-section">
+          <h2>Older library backup</h2>
+          <div className="setting-row">
+            <div>
+              <strong>Restore your library</strong>
+              <p>
+                Import a library JSON exported from another browser. Media
+                files stay separate.
+              </p>
+            </div>
+            <button className="button" onClick={() => backup.current?.click()}>
+              <Upload size={16} />
+              Restore backup
+            </button>
+          </div>
+        </section>
+      </div>
+      <div
+        id="account-panel-imports"
+        role="tabpanel"
+        aria-labelledby="account-tab-imports"
+        hidden={tab !== "imports"}
+      >
+        <TrackerConnections />
+        <div className="intro-banner">
+          <div>
+            <span className="eyebrow">YOUR TASTE, ALL TOGETHER</span>
+            <h2>Bring your other little universes.</h2>
+            <p>Import your lists without giving Mochi your passwords.</p>
+          </div>
+          <Link size={50} strokeWidth={1} />
+        </div>
+        <div className="source-grid tracker-grid">
+          {[
+            [
+              "M",
+              "MyAnimeList",
+              "Anime & manga lists",
+              "Import official XML exports with progress and reading status.",
+              () => mal.current?.click(),
+              "Import MAL XML",
+              "#638dc5",
+            ],
+            [
+              "g",
+              "Goodreads",
+              "Your bookshelves",
+              "Bring books and reading shelves from a Goodreads CSV export.",
+              () => goodreads.current?.click(),
+              "Import Goodreads CSV",
+              "#ae976b",
+            ],
+            [
+              "A",
+              "AniList",
+              "Public anime profiles",
+              "Import your public anime list by username. This is a one-way snapshot.",
+              () => {
+                setModal("anilist");
+                setError("");
+              },
+              "Import public profile",
+              "#8e9fca",
+            ],
+          ].map(([initial, name, subtitle, desc, action, label, color]) => (
+            <article className="source-card" key={String(name)}>
+              <div className="source-card-head">
+                <span
+                  aria-hidden="true"
+                  className="source-icon"
+                  style={{
+                    color: String(color),
+                    background: String(color) + "20",
+                  }}
+                >
+                  {String(initial)}
+                </span>
+                <span className="source-status">Import supported</span>
+              </div>
+              <h3>{String(name)}</h3>
+              <p>{String(subtitle)}</p>
+              <p className="tracker-description">{String(desc)}</p>
+              <button className="button" onClick={action as () => void}>
+                <Upload size={15} />
+                {String(label)}
+              </button>
+            </article>
+          ))}
+        </div>
+        <div className="source-note">
+          <Check size={24} />
+          <div>
+            <strong>Your data deserves a little honesty.</strong>
+            <p>
+              These are imports, not continuous account sync. MAL OAuth needs a
+              registered client. Goodreads no longer issues public API keys. No
+              passwords or access tokens are stored in your browser.
+            </p>
+          </div>
+        </div>
       </div>
       <input
         ref={mal}
@@ -381,66 +569,6 @@ export function Accounts() {
           e.target.value = "";
         }}
       />
-      <div className="source-note">
-        <Check size={24} />
-        <div>
-          <strong>Your data deserves a little honesty.</strong>
-          <p>
-            These are imports, not continuous account sync. MAL OAuth needs a
-            registered client. Goodreads no longer issues public API keys. No
-            passwords or access tokens are stored in your browser.
-          </p>
-        </div>
-      </div>
-      <section className="settings-section">
-        <h2>Your Mochi backup</h2>
-        <div className="setting-row">
-          <div>
-            <strong>Restore your library</strong>
-            <p>
-              Import a library JSON exported from another browser. Media files
-              stay separate.
-            </p>
-          </div>
-          <button className="button" onClick={() => backup.current?.click()}>
-            <Upload size={16} />
-            Restore backup
-          </button>
-        </div>
-        <div className="setting-row">
-          <div>
-            <strong>Forum identity</strong>
-            <p>
-              {app.user
-                ? "Signed in as " + app.user.name + "."
-                : "Browsing as a guest. Sign in when you want to join a discussion."}
-            </p>
-          </div>
-          {app.communityUser || app.user ? (
-            <span className="pill">
-              <Check size={13} />
-              Connected
-            </span>
-          ) : isMobile() ? (
-            <a
-              className="button"
-              href={hostedOrigin + "/accounts"}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Open Mochi site <ArrowUpRight size={15} />
-            </a>
-          ) : (
-            <a
-              className="button"
-              href="/signin-with-chatgpt?return_to=/accounts"
-              target="_top"
-            >
-              Sign in <ArrowUpRight size={15} />
-            </a>
-          )}
-        </div>
-      </section>
       {modal && (
         <Modal
           title="Bring your AniList favorites"

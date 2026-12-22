@@ -12,12 +12,15 @@ const names: Record<string, [string, string]> = {
   "/downloads": ["Your offline companions", "Offline downloads"],
   "/statistics": ["Your story over time", "Reading history"],
   "/appearance": ["Make yourself at home", "Make it yours"],
-  "/accounts": ["Connected accounts", "Accounts"],
+  "/accounts": ["Your Mochi account", "Account"],
+  "/about": ["About, privacy & contact", "About"],
   "/admin": ["Owner dashboard", "Admin dashboard"],
   "/guide": ["Your little guide", "User guide"],
   "/developers": ["The developer garden", "Developers"],
   "/dev": ["The developer garden", "Developers"],
   "/local-auth": ["A cozy hello", "Sign in"],
+  "/auth/signin": ["A cozy hello", "Sign in"],
+  "/auth/signout": ["Signing out", "Sign out"],
 };
 export function routeInfo(path: string) {
   const group = path.startsWith("/title/")

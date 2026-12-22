@@ -66,8 +66,7 @@ export async function remote(
       headers: {
         Accept: accept,
         "User-Agent":
-          options.userAgent ||
-          "Mozilla/5.0 (compatible; Mochi/2.0; +https://mochi-media-garden.poordoomer.chatgpt.site)",
+          options.userAgent || "Mozilla/5.0 (compatible; Mochi/4.1)",
       },
       signal,
       redirect: "manual",

@@ -231,3 +231,55 @@ test("a disconnected player cancels upstream preparation instead of leaving work
     await rm(dataDir, { recursive: true, force: true });
   }
 });
+
+test("public site info exposes only validated optional contact details", async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), "mochi-site-info-"));
+  const keys = [
+    "MOCHI_SITE_NAME",
+    "MOCHI_SITE_OPERATOR",
+    "MOCHI_CONTACT_EMAIL",
+    "MOCHI_ABUSE_EMAIL",
+    "MOCHI_PRIVACY_URL",
+    "MOCHI_TERMS_URL",
+  ];
+  const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  process.env.MOCHI_SITE_NAME = "Cozy Garden";
+  process.env.MOCHI_SITE_OPERATOR = "Mochi Test";
+  process.env.MOCHI_CONTACT_EMAIL = "hello@example.org";
+  process.env.MOCHI_ABUSE_EMAIL = "not-an-email";
+  process.env.MOCHI_PRIVACY_URL = "javascript:alert(1)";
+  process.env.MOCHI_TERMS_URL = "https://example.org/terms";
+  let app;
+  try {
+    app = await startLocal({ dataDir, guardDns: false });
+    const info = await (await fetch(app.url + "/api/site-info")).json();
+    assert.deepEqual(info, {
+      name: "Cozy Garden",
+      operator: "Mochi Test",
+      contactEmail: "hello@example.org",
+      abuseEmail: "",
+      privacyUrl: "",
+      termsUrl: "https://example.org/terms",
+    });
+    assert.equal(
+      (await fetch(app.url + "/api/site-info", { method: "POST" })).status,
+      405,
+    );
+    const signin = await fetch(app.url + "/auth/signin?return_to=/community", {
+      redirect: "manual",
+    });
+    assert.equal(signin.status, 302);
+    assert.match(signin.headers.get("location"), /\/local-auth\?return_to=/);
+    const signout = await fetch(app.url + "/auth/signout", {
+      redirect: "manual",
+    });
+    assert.equal(signout.status, 302);
+    assert.match(signout.headers.get("location"), /\/local-auth\?signout=1$/);
+  } finally {
+    await app?.close();
+    for (const key of keys)
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});

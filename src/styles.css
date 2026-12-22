@@ -5729,3 +5729,88 @@ html[data-theme="midnight"] .intro-banner.mint h2 {
 [data-motion="reduced"] .stream-loading-overlay {
   animation: none !important;
 }
+
+/* Account, about and moderation refinements */
+.account-tabs {
+  margin: 0 0 22px;
+}
+.profile-menu .profile-signin {
+  width: 100%;
+  justify-content: center;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  font-size: 0.72rem;
+}
+.account-warning {
+  color: #a85252;
+  font-weight: 600;
+}
+.advanced-connection summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.74rem;
+  margin-bottom: 10px;
+}
+.advanced-connection[open] summary {
+  margin-bottom: 18px;
+}
+.report-row,
+.moderation-row,
+.member-row,
+.reply-moderation-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+}
+.report-row > div,
+.moderation-row > div,
+.member-row > div,
+.reply-moderation-row > div {
+  flex: 1;
+  min-width: 0;
+}
+.report-row strong,
+.moderation-row strong,
+.member-row strong,
+.reply-moderation-row strong {
+  font-size: 0.79rem;
+}
+.report-row p,
+.moderation-row p,
+.member-row p,
+.reply-moderation-row p {
+  font-size: 0.7rem;
+  color: var(--muted);
+  margin-top: 6px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.member-row:last-child,
+.reply-moderation-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 3px;
+}
+.confirm-bar input {
+  min-width: 160px;
+  flex: 1;
+  max-width: 280px;
+}
+@media (max-width: 760px) {
+  .member-row,
+  .reply-moderation-row {
+    gap: 10px;
+  }
+  .member-row strong,
+  .reply-moderation-row strong {
+    font-size: 0.72rem;
+  }
+  .member-row p,
+  .reply-moderation-row p {
+    font-size: 0.61rem;
+  }
+  .account-tabs {
+    margin-bottom: 16px;
+  }
+}

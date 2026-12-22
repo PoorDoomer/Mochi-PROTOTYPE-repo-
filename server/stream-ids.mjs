@@ -43,8 +43,7 @@ async function aniList(media) {
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
-      "User-Agent":
-        "Mozilla/5.0 (compatible; Mochi/2.0; +https://mochi-media-garden.poordoomer.chatgpt.site)",
+      "User-Agent": "Mozilla/5.0 (compatible; Mochi/4.1)",
     },
     body: JSON.stringify({
       query:

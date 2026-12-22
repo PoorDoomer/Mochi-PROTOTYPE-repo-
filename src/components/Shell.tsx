@@ -27,6 +27,7 @@ import {
 import { useViewState } from "../core/navigation";
 import { useApp } from "../core/Store";
 import { useDesktopUpdate } from "../core/desktopUpdate";
+import { sharedForum } from "../core/community";
 
 import { useFocusScope } from "../core/focus";
 import { routeInfo } from "../core/routes";
@@ -234,6 +235,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
     </a>
   );
   const jump = term.trim().toLowerCase();
+  const displayName = app.communityUser?.name || app.user?.name || "Guest";
+  const signedIn = displayName !== "Guest";
+  const nativeShared = sharedForum();
+  const signInHref =
+    "/auth/signin?return_to=" +
+    encodeURIComponent(location.pathname + location.search);
   return (
     <div className={"app-shell station" + (compact ? " simple-nav" : "")}>
       <aside
@@ -475,7 +482,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   aria-controls="profile-panel"
                 >
                   <span className="avatar">
-                    {app.user?.name?.slice(0, 1).toUpperCase() || (
+                    {signedIn ? (
+                      displayName.slice(0, 1).toUpperCase()
+                    ) : (
                       <img
                         src="/assets/sprouts-5.webp"
                         width={36}
@@ -484,23 +493,44 @@ export function Shell({ children }: { children: React.ReactNode }) {
                       />
                     )}
                   </span>
-                  <span>{app.user?.name || "Guest"}</span>
+                  <span>{displayName}</span>
                   <ChevronDown size={14} />
                 </button>
                 {profile && (
                   <div className="profile-menu" id="profile-panel">
-                    <strong>{app.user?.name || "Welcome, wanderer ♡"}</strong>
+                    <strong>
+                      {signedIn ? displayName : "Welcome, wanderer ♡"}
+                    </strong>
                     <p>
-                      {app.user
-                        ? "Your forum account is connected."
+                      {signedIn
+                        ? nativeShared && app.communityUser
+                          ? "Connected to the shared Mochi community."
+                          : "Signed in to your Mochi account."
                         : "Your library stays on this device."}
                     </p>
+                    {!signedIn &&
+                      (nativeShared ? (
+                        <button
+                          className="button primary profile-signin"
+                          onClick={() => {
+                            setProfile(false);
+                            app.navigate("/accounts");
+                          }}
+                        >
+                          Connect your account
+                        </button>
+                      ) : (
+                        <a className="button primary profile-signin" href={signInHref}>
+                          Sign in or create account
+                        </a>
+                      ))}
                     {[
-                      ["/history", "History"],
+                      ["/accounts", "Account & sync"],
+                      ["/history", "Recently opened"],
+                      ["/statistics", "Reading stats"],
                       ["/sources", "Sources & addons"],
                       ["/appearance", "Make it yours"],
                       ["/downloads", "Offline downloads"],
-                      ["/statistics", "Reading history"],
                     ].map(([url, name]) => (
                       <button
                         key={url}
@@ -512,23 +542,19 @@ export function Shell({ children }: { children: React.ReactNode }) {
                         {name}
                       </button>
                     ))}
-                    <button
-                      onClick={() => {
-                        app.navigate("/accounts");
-                        setProfile(false);
-                      }}
-                    >
-                      Connected accounts
-                    </button>
-                    {app.user ? (
-                      <a href="/signout-with-chatgpt?return_to=/" target="_top">
-                        Sign out
-                      </a>
-                    ) : (
-                      <a href="/signin-with-chatgpt?return_to=/" target="_top">
-                        Sign in for the forum <ArrowUpRight size={14} />
-                      </a>
-                    )}
+                    {signedIn &&
+                      (nativeShared && app.communityUser && !app.user ? (
+                        <button
+                          onClick={() => {
+                            setProfile(false);
+                            app.navigate("/accounts");
+                          }}
+                        >
+                          Manage connection
+                        </button>
+                      ) : (
+                        <a href="/auth/signout?return_to=/">Sign out</a>
+                      ))}
                   </div>
                 )}
               </div>
@@ -537,7 +563,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </header>
         {!app.online && (
           <div className="offline-banner">
-            <WifiOff size={16} /> You're offline. Your downloaded files and
+            <WifiOff size={16} /> You’re offline. Your downloaded files and
             library are still here.
           </div>
         )}
@@ -597,6 +623,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </span>
             <div className="footer-links">
               <button onClick={() => app.navigate("/guide")}>User guide</button>
+              <button onClick={() => app.navigate("/about")}>
+                About & privacy
+              </button>
               <button onClick={() => app.navigate("/developers")}>
                 Developers
               </button>

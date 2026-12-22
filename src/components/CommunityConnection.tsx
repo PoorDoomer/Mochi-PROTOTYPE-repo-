@@ -29,6 +29,7 @@ export function CommunityConnection() {
   if (!native && !app.user) return null;
   if (!native && location.origin !== hostedOrigin) return null;
   const hosted = sharedForum();
+  if (native && !hosted && !hostedOrigin) return null;
   return (
     <section className="community-connection">
       <strong>
@@ -65,14 +66,16 @@ export function CommunityConnection() {
               Read as a guest or sign in with your browser. Copy the one-time
               code back here to post. Your library stays on this device.
             </p>
-            <a
-              className="button"
-              href={hostedOrigin + "/accounts"}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Get a code in your browser ↗
-            </a>
+            {hostedOrigin && (
+              <a
+                className="button"
+                href={hostedOrigin + "/auth/signin?return_to=/accounts"}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Get a code in your browser ↗
+              </a>
+            )}
             <form
               className="book-tools"
               onSubmit={(e) => {
@@ -149,7 +152,10 @@ export function CommunityConnection() {
           )}
         </>
       )}
-      {native && !!window.mochiDesktop && (!hosted || !app.communityUser) && (
+      {native &&
+        !!window.mochiDesktop &&
+        !!hostedOrigin &&
+        (!hosted || !app.communityUser) && (
         <button
           className="text-link"
           onClick={() => {

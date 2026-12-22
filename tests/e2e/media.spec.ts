@@ -126,7 +126,7 @@ test("forum refuses guest writes; owner can post, reply, report, lock, and delet
     .click();
   await expect(page.getByRole("dialog")).toContainText("Sign in");
   await page.getByRole("button", { name: "Close dialog" }).click();
-  await page.goto("/signin-with-chatgpt?return_to=/community");
+  await page.goto("/auth/signin?return_to=/community");
   await expect(
     page.getByRole("button", { name: "Start a discussion", exact: true }),
   ).toBeVisible();
@@ -426,5 +426,65 @@ test("imported MP4 plays in the local video reader", async ({ page }) => {
     .click();
   await expect(page.getByLabel("Progress", { exact: true })).not.toHaveValue(
     "0",
+  );
+});
+
+test("guest profile menu, account tabs and about page read clearly", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open profile menu" }).click();
+  const menu = page.locator(".profile-menu");
+  await expect(menu).toContainText("Sign in or create account");
+  await expect(menu).toContainText("Account & sync");
+  await expect(menu).not.toContainText("Connected accounts");
+  await expect(menu).not.toContainText("Reading history");
+  await page.keyboard.press("Escape");
+
+  await page.goto("/accounts");
+  await expect(
+    page.getByRole("tab", { name: "Account", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(
+    page.getByRole("link", { name: /Sign in or create account/ }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Connection provider")).toBeHidden();
+  await page
+    .getByRole("tab", { name: "Trackers & imports", exact: true })
+    .click();
+  await expect(page.getByLabel("Connection provider")).toBeVisible();
+  await expect(page).toHaveURL(/tab=imports/);
+
+  await page.goto("/appearance");
+  await expect(page.getByLabel("Mochi backend URL")).toHaveCount(0);
+
+  await page.route("**/api/site-info", (route) =>
+    route.fulfill({
+      json: {
+        name: "Mochi",
+        operator: "Cozy Garden",
+        contactEmail: "hello@example.org",
+        abuseEmail: "abuse@example.org",
+        privacyUrl: "https://example.org/privacy",
+        termsUrl: "https://example.org/terms",
+      },
+    }),
+  );
+  await page.goto("/about");
+  await expect(
+    page.getByRole("heading", { name: "Mochi, hosted by Cozy Garden." }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "hello@example.org" }),
+  ).toHaveAttribute("href", "mailto:hello@example.org");
+  await expect(
+    page.getByRole("link", { name: "abuse@example.org" }),
+  ).toHaveAttribute("href", "mailto:abuse@example.org");
+  await expect(
+    page.getByRole("link", { name: /Privacy policy/ }),
+  ).toHaveAttribute("href", "https://example.org/privacy");
+  await expect(page.getByRole("link", { name: "Terms of use" })).toHaveAttribute(
+    "href",
+    "https://example.org/terms",
   );
 });

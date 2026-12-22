@@ -255,7 +255,7 @@ export function WorkspaceTools() {
   }
   return (
     <section className="settings-section">
-      <h2>Backups & optional sync</h2>
+      <h2>Cloud sync & backups</h2>
       <label className="row">
         <input
           type="checkbox"

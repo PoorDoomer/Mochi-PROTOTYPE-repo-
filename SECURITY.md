@@ -2,7 +2,9 @@
 
 Never commit runtime data, OAuth credentials, owner setup codes or signing keys. Do not post vulnerability details in public forum threads. For a self-hosted fork, configure a private reporting contact before exposing a public backend. This distribution does not invent a security email address or claim an independent security certification.
 
-Hosted identity is supplied by the Sites dispatch layer. Local identity is supplied by an HttpOnly SameSite=Strict session after scrypt password verification. Local servers strip incoming identity headers, require the exact loopback Host and never listen on a LAN address. Admin authorization is enforced by the backend, not client preferences.
+Public deployments must set `MOCHI_PUBLIC_ORIGIN` to their HTTPS origin and run behind a TLS reverse proxy. Production community authentication can be delegated to an external OIDC identity service; keep its client secret, issuer configuration, `.env` files, SQLite databases, `integration-key` and `owner-setup.txt` only on the server and out of git. Prefer GitHub private vulnerability reporting (Security → Report a vulnerability) or a private fork security contact for disclosures. See `README.md` and the deployment guidance for the required origin and cookie settings.
+
+Sign-in is supplied either by an external OIDC identity service or, for local and desktop deployments, by an HttpOnly SameSite=Strict session after scrypt password verification. Local servers strip incoming identity headers, accept only the exact loopback Host or the configured public HTTPS origin behind a TLS reverse proxy, and never listen on a LAN address. Admin authorization is enforced by the backend, not client preferences.
 
 Untrusted source responses are bounded, timed out and HTTPS-only. Redirects are rejected. Local DNS resolution is validated and pinned to the connection. The hosted Worker runs in the hosting platform's network boundary. Manga images are restricted to known provider hosts and image paths, with a 12 MB streamed limit. The app does not execute addon/APK code.
 

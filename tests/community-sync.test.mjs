@@ -674,3 +674,99 @@ test("pairing codes stay forum-only and expired, unknown or revoked sessions are
       "Your community session expired. Connect again.",
     );
   }));
+
+test("owners can suspend members, enforce suspension and delete single replies", () =>
+  withWorker(async ({ call }) => {
+    const created = await call("/api/forum", {
+      method: "POST",
+      data: { title: "Moderation room", body: "A thread for member checks." },
+      id: "owner",
+    });
+    assert.equal(created.status, 201);
+    const { id } = await created.json();
+    const first = await call(`/api/forum/${id}/replies`, {
+      method: "POST",
+      data: { body: "First reply to moderate." },
+      id: "bob",
+    });
+    assert.equal(first.status, 201);
+    const second = await call(`/api/forum/${id}/replies`, {
+      method: "POST",
+      data: { body: "Second reply to keep." },
+      id: "bob",
+    });
+    assert.equal(second.status, 201);
+    const dashboard = await (await call("/api/admin", { id: "owner" })).json();
+    const bob = dashboard.members.find((m) => m.id === "bob");
+    assert.ok(bob, "member list includes posters");
+    assert.equal(bob.banned, 0);
+    assert.equal(dashboard.replyList.length, 2);
+    const replyId = dashboard.replyList[0].id;
+    assert.equal(
+      (
+        await call("/api/admin/moderate", {
+          method: "POST",
+          data: { id: replyId, action: "delete-reply" },
+          id: "owner",
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (await (await call(`/api/forum/${id}`)).json()).replies.length,
+      1,
+    );
+    assert.equal(
+      (
+        await call("/api/admin/moderate", {
+          method: "POST",
+          data: { id: "owner", action: "ban" },
+          id: "owner",
+        })
+      ).status,
+      400,
+    );
+    assert.equal(
+      (
+        await call("/api/admin/moderate", {
+          method: "POST",
+          data: { id: "bob", action: "ban", reason: "Spam" },
+          id: "owner",
+        })
+      ).status,
+      200,
+    );
+    const bannedSession = await call("/api/session", { id: "bob" });
+    assert.equal((await bannedSession.json()).user.banned, true);
+    const blocked = await call(`/api/forum/${id}/replies`, {
+      method: "POST",
+      data: { body: "This must be refused while suspended." },
+      id: "bob",
+    });
+    assert.equal(blocked.status, 403);
+    assert.match((await blocked.json()).error, /suspended/i);
+    assert.equal((await call("/api/pair/code", { method: "POST", data: {}, id: "bob" })).status, 403);
+    assert.equal((await call(`/api/forum/${id}`, { id: "bob" })).status, 200);
+    const suspendedList = await (await call("/api/admin", { id: "owner" })).json();
+    assert.equal(suspendedList.members.find((m) => m.id === "bob").banned, 1);
+    assert.equal(
+      (
+        await call("/api/admin/moderate", {
+          method: "POST",
+          data: { id: "bob", action: "unban" },
+          id: "owner",
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await call(`/api/forum/${id}/replies`, {
+          method: "POST",
+          data: { body: "Posting works again after restoration." },
+          id: "bob",
+        })
+      ).status,
+      201,
+    );
+  }));

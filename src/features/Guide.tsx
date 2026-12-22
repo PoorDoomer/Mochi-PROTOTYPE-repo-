@@ -25,7 +25,7 @@ const topics = [
   ],
   [
     "Join a discussion",
-    "A chapter or episode has its own conversation and a separate whole-work tab. Link other editions from search if needed. You can edit or remove your own comments in open discussions. In a native app, open Accounts, sign in through the system browser, create a connection code and paste it into the app within five minutes. This grants community access only.",
+    "A chapter or episode has its own conversation and a separate whole-work tab. Link other editions from search if needed. You can edit or remove your own comments in open discussions. In a native app, open Account, sign in through the system browser, create a connection code and paste it into the app within five minutes. This grants community access only.",
   ],
   [
     "Mochi Stream: only in the apps",
@@ -70,7 +70,7 @@ const topics = [
   ],
   [
     "Sync across devices",
-    "Sign in, then open Accounts → Sync workspace. Review added/removed titles and conflicting reading positions before choosing which device's positions to keep. To move public built-in addon settings, saved searches and appearance onto a new device, choose Restore the other device’s workspace; this replaces this device's metadata. Enable automatic sync to queue offline changes. Downloads stay on each device. Reconfigure private URLs and custom manga addons separately after moving. Cloud metadata supports 900 KB; full backups support 10 MB metadata and up to 200 MB downloaded files.",
+    "Sign in, then open Account → Sync & backups → Sync workspace. Review added/removed titles and conflicting reading positions before choosing which device's positions to keep. To move public built-in addon settings, saved searches and appearance onto a new device, choose Restore the other device’s workspace; this replaces this device's metadata. Enable automatic sync to queue offline changes. Downloads stay on each device. Reconfigure private URLs and custom manga addons separately after moving. Cloud metadata supports 900 KB; full backups support 10 MB metadata and up to 200 MB downloaded files.",
   ],
   [
     "Your first little adventure",
@@ -102,11 +102,11 @@ const topics = [
   ],
   [
     "One title, one conversation",
-    "Discussions follow canonical IDs such as mal:anime:52991, imdb:tt1254207, isbn:978… and doi:10.…, so different sources can meet in the same discussion. Reading is public. Posting, replying, voting and reporting require a forum account. Mark spoilers before posting.",
+    "Discussions follow canonical IDs such as mal:anime:52991, imdb:tt1254207, isbn:978… and doi:10.…, so different sources can meet in the same discussion. Reading is public. Posting, replying, voting and reporting require a Mochi account. Mark spoilers before posting.",
   ],
   [
     "Your owner dashboard",
-    "On the hosted app, sign in with the owner’s ChatGPT account, then open Admin dashboard. Local and desktop users create the first owner with the startup code saved in owner-setup.txt. Owners can pause posting, moderate discussions and resolve reports.",
+    "On the hosted app, open Admin dashboard to see whether owner access is configured. Local and desktop users create the first owner with the startup code saved in owner-setup.txt. Owners can pause posting, moderate discussions, remove replies, suspend accounts and resolve reports.",
   ],
   [
     "Make Mochi yours",

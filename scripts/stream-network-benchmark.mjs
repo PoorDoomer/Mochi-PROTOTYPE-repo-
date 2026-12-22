@@ -43,7 +43,7 @@ async function open(url, headers = {}) {
       dispatcher: agent,
       redirect: "manual",
       headers: {
-        "User-Agent": "Mochi/4.1 stream benchmark (+https://mochi-media-garden.poordoomer.chat.site)",
+        "User-Agent": "Mochi/4.1 stream benchmark",
         ...headers,
       },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT),

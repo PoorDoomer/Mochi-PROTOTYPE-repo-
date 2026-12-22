@@ -2,24 +2,44 @@ import { useEffect, useState } from "react";
 import { api } from "../providers";
 export function LocalAuth() {
   const [configured, setConfigured] = useState<boolean | null>(null),
+    [identityMode, setIdentityMode] = useState(false),
+    [inviteRequired, setInviteRequired] = useState(false),
+    [registrationEnabled, setRegistrationEnabled] = useState(true),
     [mode, setMode] = useState("login"),
     [email, setEmail] = useState(""),
     [name, setName] = useState(""),
     [password, setPassword] = useState(""),
     [code, setCode] = useState(""),
+    [invite, setInvite] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const query = new URLSearchParams(location.search);
+  const returnTo = query.get("return_to") || "/community";
   useEffect(() => {
-    if (new URLSearchParams(location.search).has("signout"))
+    if (query.get("error") === "identity")
+      setError("Sign-in could not be completed. Please try again.");
+    if (query.has("signout"))
       api("/local-auth/logout", { method: "POST", body: "{}" })
         .then(() => location.assign("/"))
         .catch((e) =>
           setError((e as Error).message || "Could not sign out right now."),
         );
     else
-      api<{ configured: boolean }>("/local-auth/status")
+      api<{
+        configured: boolean;
+        mode?: string;
+        inviteRequired?: boolean;
+        registrationEnabled?: boolean;
+      }>("/local-auth/status")
         .then((r) => {
+          if (r.mode === "identity") {
+            setIdentityMode(true);
+            setConfigured(true);
+            return;
+          }
           setConfigured(r.configured);
+          setInviteRequired(!!r.inviteRequired);
+          setRegistrationEnabled(r.registrationEnabled !== false);
           if (!r.configured) setMode("setup");
         })
         .catch(() =>
@@ -35,12 +55,16 @@ export function LocalAuth() {
     try {
       await api("/local-auth/" + mode, {
         method: "POST",
-        body: JSON.stringify({ email, name, password, setupCode: code }),
+        body: JSON.stringify({
+          email,
+          name,
+          password,
+          setupCode: code,
+          inviteCode: invite,
+        }),
       });
-      const dest =
-        new URLSearchParams(location.search).get("return_to") || "/community";
       location.assign(
-        dest.startsWith("/") && !dest.startsWith("//") ? dest : "/",
+        returnTo.startsWith("/") && !returnTo.startsWith("//") ? returnTo : "/",
       );
     } catch (e) {
       setError((e as Error).message);
@@ -48,6 +72,29 @@ export function LocalAuth() {
       setBusy(false);
     }
   }
+  if (identityMode)
+    return (
+      <section className="settings-section auth-card">
+        <span className="eyebrow">YOUR COZY COMMUNITY</span>
+        <h2>Continue with Mochi Identity</h2>
+        <p>
+          This community uses Mochi's dedicated secure identity service for
+          sign-in. Your library always stays yours, account or not.
+        </p>
+        <a
+          className="button primary"
+          href={"/auth/signin?return_to=" + encodeURIComponent(returnTo)}
+          target="_top"
+        >
+          Sign in with Mochi Identity
+        </a>
+        {error && (
+          <p className="error-box" role="alert">
+            {error}
+          </p>
+        )}
+      </section>
+    );
   return (
     <section className="settings-section auth-card">
       <span className="eyebrow">YOUR COZY COMMUNITY</span>
@@ -59,8 +106,8 @@ export function LocalAuth() {
             : "Welcome back, friend"}
       </h2>
       <p>
-        Your library works as a guest. Sign in to post, reply and manage your
-        own local forum.
+        Your library works as a guest. Sign in to join the community, comment,
+        and keep your reading in sync across devices.
       </p>
       {configured !== null && (
         <form onSubmit={submit}>
@@ -119,16 +166,29 @@ export function LocalAuth() {
               </small>
             </label>
           )}
+          {mode === "register" && inviteRequired && (
+            <label className="field-label">
+              Invite code
+              <input
+                aria-label="Invite code"
+                value={invite}
+                onChange={(e) => setInvite(e.target.value)}
+                required
+                autoComplete="off"
+              />
+              <small>This community requires an invite code to join.</small>
+            </label>
+          )}
           <button className="button primary" disabled={busy}>
             {busy
               ? "One little moment…"
               : mode === "setup"
                 ? "Create owner account"
                 : mode === "register"
-                  ? "Create forum account"
+                  ? "Create account"
                   : "Sign in"}
           </button>
-          {configured && (
+          {configured && (registrationEnabled || mode === "register") && (
             <button
               type="button"
               className="text-link"

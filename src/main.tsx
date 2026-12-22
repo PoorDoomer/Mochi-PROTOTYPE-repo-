@@ -26,6 +26,9 @@ const Appearance = lazy(() =>
 const Accounts = lazy(() =>
   import("./features/Accounts").then((m) => ({ default: m.Accounts })),
 );
+const About = lazy(() =>
+  import("./features/About").then((m) => ({ default: m.About })),
+);
 const Admin = lazy(() =>
   import("./features/Admin").then((m) => ({ default: m.Admin })),
 );
@@ -42,6 +45,9 @@ const Developers = lazy(() =>
 );
 const LocalAuth = lazy(() =>
   import("./features/LocalAuth").then((m) => ({ default: m.LocalAuth })),
+);
+const AuthRoute = lazy(() =>
+  import("./features/AuthRoute").then((m) => ({ default: m.AuthRoute })),
 );
 const MangaBrowser = lazy(() =>
   import("./features/Manga").then((m) => ({ default: m.MangaBrowser })),
@@ -144,6 +150,9 @@ function App() {
     case "/accounts":
       page = <Accounts />;
       break;
+    case "/about":
+      page = <About />;
+      break;
     case "/admin":
       page = <Admin />;
       break;
@@ -156,6 +165,12 @@ function App() {
       break;
     case "/local-auth":
       page = <LocalAuth />;
+      break;
+    case "/auth/signin":
+      page = <AuthRoute action="signin" />;
+      break;
+    case "/auth/signout":
+      page = <AuthRoute action="signout" />;
       break;
     case "/manga":
       page = <MangaBrowser />;

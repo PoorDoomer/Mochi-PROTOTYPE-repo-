@@ -290,7 +290,7 @@ export function SignIn({
       <a
         className="button primary"
         href={
-          "/signin-with-chatgpt?return_to=" +
+          "/auth/signin?return_to=" +
           encodeURIComponent(location.pathname + location.search)
         }
         target="_top"

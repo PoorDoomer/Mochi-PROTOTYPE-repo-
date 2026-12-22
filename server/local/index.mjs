@@ -6,11 +6,17 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { lookup } from "node:dns";
+import { isIP } from "node:net";
 import { promisify } from "node:util";
 import { brotliCompress, gzip, constants as zlibConstants } from "node:zlib";
 import { Agent, setGlobalDispatcher } from "undici";
 import { openDatabase } from "./sqlite.mjs";
 import { createAuth } from "./auth.mjs";
+import {
+  createIdentityService,
+  parseIdentityConfig,
+  parsePublicOrigin,
+} from "./identity.mjs";
 import worker from "../index.mjs";
 import { json } from "../security.mjs";
 import { staticHeaders } from "../static.mjs";
@@ -112,15 +118,37 @@ export function guardedLookup(hostname, options, callback) {
     callback(null, chosen.address, chosen.family);
   });
 }
+function requestClientIp(req, proxied) {
+  const socket = String(req.socket?.remoteAddress || "").replace(/^::ffff:/, "");
+  if (proxied) {
+    const real = String(req.headers["x-real-ip"] || "").trim();
+    const forwarded = String(req.headers["x-forwarded-for"] || "")
+      .split(",")[0]
+      .trim();
+    for (const candidate of [real, forwarded]) {
+      const clean = candidate.replace(/^::ffff:/, "");
+      if (isIP(clean)) return clean;
+    }
+  }
+  return isIP(socket) ? socket : "unknown";
+}
+
 export async function startLocal({
   port = 0,
   dataDir = path.resolve(".mochi"),
   assetsDir = path.resolve(directory, "../../dist/client"),
   migrationsDir = path.resolve(directory, "../../drizzle"),
   guardDns = true,
+  publicOrigin = null,
+  identity = null,
+  allowRegistration = true,
+  inviteCode = "",
   nativeHandler,
   monitoring,
 } = {}) {
+  const normalizedOrigin = parsePublicOrigin(publicOrigin);
+  if (identity && !normalizedOrigin)
+    throw Error("A public origin is required when identity auth is enabled.");
   const metrics =
     monitoring ||
     createMonitoring({
@@ -131,6 +159,13 @@ export async function startLocal({
   if (guardDns)
     setGlobalDispatcher(
       new Agent({
+        // Pooled upstream transport shared by provider and image requests.
+        // Every connection still resolves through guardedLookup (public
+        // addresses only, pinned to the checked result).
+        connections: 32,
+        pipelining: 1,
+        keepAliveTimeout: 30000,
+        keepAliveMaxTimeout: 60000,
         connect: { lookup: guardedLookup },
         headersTimeout: 15000,
         bodyTimeout: 15000,
@@ -148,8 +183,22 @@ export async function startLocal({
   }
   const DB = openDatabase(path.join(dataDir, "mochi.sqlite"), migrationsDir);
   const setupCode = randomBytes(18).toString("base64url"),
-    auth = createAuth(DB.raw, setupCode);
-  if (!auth.configured())
+    auth = createAuth(DB.raw, setupCode, {
+      secure: Boolean(normalizedOrigin),
+      identity: Boolean(identity),
+      ownerEmail: identity?.ownerEmail || "",
+      allowRegistration,
+      inviteCode,
+    });
+  const identityService = identity
+    ? createIdentityService({
+        config: identity,
+        publicOrigin: normalizedOrigin,
+        db: DB.raw,
+        auth,
+      })
+    : null;
+  if (!identity && !auth.configured())
     await writeFile(path.join(dataDir, "owner-setup.txt"), setupCode, {
       mode: 0o600,
     });
@@ -157,12 +206,19 @@ export async function startLocal({
     const started = Date.now();
       try {
       const host = req.headers.host;
-      if (!host || host !== `127.0.0.1:${server.address().port}`) {
+      const expectedHost = normalizedOrigin
+        ? normalizedOrigin.host
+        : `127.0.0.1:${server.address().port}`;
+      if (!host || host !== expectedHost) {
         res.writeHead(403);
-        res.end("Use the loopback Mochi address.");
+        res.end(
+          normalizedOrigin
+            ? "Use the configured Mochi origin."
+            : "Use the loopback Mochi address.",
+        );
         return;
       }
-      const origin = `http://${host}`,
+      const origin = normalizedOrigin ? normalizedOrigin.origin : `http://${host}`,
         url = new URL(req.url, origin);
       const headers = new Headers(req.headers);
       for (const key of [...headers.keys()])
@@ -183,16 +239,34 @@ export async function startLocal({
       let response;
       if (nativeHandler) response = await nativeHandler(request);
       if (response) {
+      } else if (url.pathname.startsWith("/api/auth/identity/")) {
+        if (!identityService) response = new Response("Not found", { status: 404 });
+        else if (url.pathname === "/api/auth/identity/login")
+          response = await identityService.login(request);
+        else if (url.pathname === "/api/auth/identity/callback")
+          response = await identityService.callback(request);
+        else response = new Response("Not found", { status: 404 });
       } else if (url.pathname.startsWith("/api/local-auth/"))
-        response = await auth.handle(request);
-      else if (url.pathname === "/signin-with-chatgpt")
+        response = await auth.handle(request, {
+          clientIp: requestClientIp(req, Boolean(normalizedOrigin)),
+        });
+      else if (
+        url.pathname === "/auth/signin" ||
+        url.pathname === "/signin-with-chatgpt"
+      )
         response = Response.redirect(
           origin +
-            "/local-auth?return_to=" +
+            (identityService
+              ? "/api/auth/identity/login"
+              : "/local-auth") +
+            "?return_to=" +
             encodeURIComponent(url.searchParams.get("return_to") || "/"),
           302,
         );
-      else if (url.pathname === "/signout-with-chatgpt")
+      else if (
+        url.pathname === "/auth/signout" ||
+        url.pathname === "/signout-with-chatgpt"
+      )
         response = Response.redirect(origin + "/local-auth?signout=1", 302);
       else if (
         url.pathname.startsWith("/api/") ||
@@ -218,6 +292,12 @@ export async function startLocal({
           LOCAL_RUNTIME: "true",
           INTEGRATION_KEY: vaultKey,
           MONITORING: metrics,
+          MOCHI_SITE_NAME: process.env.MOCHI_SITE_NAME || "",
+          MOCHI_SITE_OPERATOR: process.env.MOCHI_SITE_OPERATOR || "",
+          MOCHI_CONTACT_EMAIL: process.env.MOCHI_CONTACT_EMAIL || "",
+          MOCHI_ABUSE_EMAIL: process.env.MOCHI_ABUSE_EMAIL || "",
+          MOCHI_PRIVACY_URL: process.env.MOCHI_PRIVACY_URL || "",
+          MOCHI_TERMS_URL: process.env.MOCHI_TERMS_URL || "",
           });
       } else {
         let name = decodeURIComponent(url.pathname);
@@ -339,9 +419,12 @@ export async function startLocal({
     server.once("error", reject);
     server.listen(port, "127.0.0.1", resolve);
   });
+  const localUrl = `http://127.0.0.1:${server.address().port}`;
   return {
-    url: `http://127.0.0.1:${server.address().port}`,
-    setupCode: auth.configured() ? null : setupCode,
+    url: localUrl,
+    localUrl,
+    publicUrl: normalizedOrigin?.origin || null,
+    setupCode: identity || auth.configured() ? null : setupCode,
     monitoring: metrics,
     stats: () => metrics.snapshot(),
     close: () =>
@@ -357,11 +440,17 @@ if (
   process.argv[1] &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
+  const publicOrigin = parsePublicOrigin(process.env.MOCHI_PUBLIC_ORIGIN);
+  const identity = parseIdentityConfig(process.env, publicOrigin);
   const app = await startLocal({
     port: Number(process.env.MOCHI_PORT || 8788),
     dataDir: process.env.MOCHI_DATA_DIR || path.resolve(".mochi"),
+    publicOrigin,
+    identity,
+    allowRegistration: process.env.MOCHI_ALLOW_REGISTRATION !== "false",
+    inviteCode: process.env.MOCHI_INVITE_CODE || "",
   });
-  console.log("Mochi is listening at " + app.url);
+  console.log("Mochi is listening at " + (publicOrigin?.origin || app.url));
   if (app.setupCode)
     console.log(
       "First owner setup code is in " +

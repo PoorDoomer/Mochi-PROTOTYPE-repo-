@@ -125,6 +125,7 @@ test("EPUB highlights, bookmark navigation, file backups and restoration", async
   await page.getByLabel("Annotation type").selectOption("bookmark");
   await page.getByRole("button", { name: "Save annotation" }).click();
   await page.goto("/accounts");
+  await page.getByRole("tab", { name: "Sync & backups", exact: true }).click();
   await page.getByLabel("Include downloaded files").check();
   const d = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export full backup" }).click();
@@ -265,6 +266,7 @@ test("signed-in sync merges devices and preserves private access", async ({
   await expect(
     page.getByText("Signed in as owner.", { exact: true }),
   ).toBeVisible();
+  await page.getByRole("tab", { name: "Sync & backups", exact: true }).click();
   await page
     .getByRole("button", { name: "Sync workspace", exact: true })
     .click();
@@ -281,6 +283,7 @@ test("signed-in sync merges devices and preserves private access", async ({
   await expect(
     p.getByText("Signed in as owner.", { exact: true }),
   ).toBeVisible();
+  await p.getByRole("tab", { name: "Sync & backups", exact: true }).click();
   await p.getByRole("button", { name: "Sync workspace", exact: true }).click();
   await p
     .getByRole("button", { name: "Use the other device’s positions" })
@@ -298,6 +301,7 @@ test("real tracker request contracts connect, import and write completed counts"
 }) => {
   await signIn(context);
   await page.goto("/accounts");
+  await page.getByRole("tab", { name: "Trackers & imports", exact: true }).click();
   await page.getByLabel("Connection provider").selectOption("anilist");
   await page.getByLabel("Provider access token").fill("mochi-qa-anilist");
   await page.getByRole("button", { name: "Verify & connect" }).click();
@@ -377,6 +381,7 @@ test("citation import/export and invalid backups fail safely", async ({
   await page.getByRole("button", { name: "Export RIS", exact: true }).click();
   expect((await d).suggestedFilename()).toBe("mochi-references.ris");
   await page.goto("/accounts");
+  await page.getByRole("tab", { name: "Sync & backups", exact: true }).click();
   await page.getByLabel("Restore workspace backup").setInputFiles({
     name: "invalid.json",
     mimeType: "application/json",
@@ -579,6 +584,7 @@ test("offline automatic sync uploads queued appearance changes when online", asy
   await signIn(context);
   await importFile(page);
   await page.goto("/accounts");
+  await page.getByRole("tab", { name: "Sync & backups", exact: true }).click();
   await page
     .getByRole("button", { name: "Sync workspace", exact: true })
     .click();
