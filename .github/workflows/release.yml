@@ -37,9 +37,9 @@ on:
         default: ""
         type: string
       suffix:
-        description: "Tag suffix, e.g. -test (leave default for test releases)"
+        description: "Optional tag suffix, e.g. -test (leave empty for production)"
         required: false
-        default: "-test"
+        default: ""
         type: string
       prerelease:
         description: "Mark both GitHub releases as prereleases"
@@ -302,7 +302,10 @@ jobs:
           BT="${ANDROID_HOME}/build-tools/36.0.0"
           "$BT/apksigner" verify --verbose --print-certs "$APK"
           aab_verify=$("$JAVA_HOME/bin/jarsigner" -verify "$AAB" 2>&1 || true)
-          echo "$aab_verify" | grep -q "jar verified" || { echo "$aab_verify"; exit 1; }
+          if [[ "$aab_verify" != *"jar verified."* ]]; then
+            echo "$aab_verify"
+            exit 1
+          fi
           badging=$("$BT/aapt" dump badging "$APK")
           echo "$badging" | head -n5
           echo "$badging" | grep -q "versionCode='${VERSION_CODE}'" || { echo "APK versionCode mismatch." >&2; exit 1; }
