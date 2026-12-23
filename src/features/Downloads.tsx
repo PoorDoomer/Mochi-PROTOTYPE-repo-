@@ -6,6 +6,7 @@ import {
   cancelMediaDownloads,
 } from "../core/downloads";
 import { offlineIssue } from "../core/readiness";
+import { isPdfMedia, pdfWorkerCached } from "../core/reader/pdf-preload";
 import {
   getFile,
   removeFile,
@@ -62,9 +63,14 @@ export function Downloads() {
     setChecking(true);
     try {
       const issues = new Map<string, string>();
+      const pdfWorker = complete.some((t) => isPdfMedia(t.media))
+        ? await pdfWorkerCached()
+        : true;
       for (const t of complete) {
         const issue = await offlineIssue(t, getFile);
         if (issue) issues.set(t.id, issue);
+        else if (pdfWorker === false && isPdfMedia(t.media))
+          issues.set(t.id, "Reader engine was not cached. Go online and check again.");
       }
       for (const item of chapters) {
         const id = item.source + ":" + item.chapter;

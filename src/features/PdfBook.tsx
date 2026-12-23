@@ -792,7 +792,7 @@ export function PdfBook({
   });
   const density = Math.min(
     typeof devicePixelRatio === "number" ? devicePixelRatio || 1 : 1,
-    2,
+    3,
   );
 
   useEffect(() => {

@@ -285,7 +285,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const app = useApp();
   const t = translator(app.prefs.language);
   const update = useDesktopUpdate();
-  const appVersion = import.meta.env?.VITE_MOCHI_VERSION || "5.0.0";
+  const appVersion = import.meta.env?.VITE_MOCHI_VERSION || "5.5.0";
   useEffect(() => {
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta)

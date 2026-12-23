@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-22T22:23:02.789Z",
+  "generatedAt": "2026-12-23T15:56:59.603Z",
   "node": "v26.12.1",
   "platform": "win32",
   "cpu": "13th Gen Intel(R) Core(TM) i7-1355U",
@@ -22,17 +22,17 @@
   "sota": {
     "status": "PASS",
     "results": {
-      "heightIndexPerRoundMs": 0.7076,
-      "linearScanPerRoundMs": 62.8813,
-      "heightIndexLookupSpeedup": 88.9,
-      "fullUnzipMs": 10.33,
-      "streamingOpenMs": 0.8,
-      "streamingRead3Ms": 17.7,
-      "streamingOpenAnd3PagesMs": 18.5,
+      "heightIndexPerRoundMs": 0.7483,
+      "linearScanPerRoundMs": 63.1777,
+      "heightIndexLookupSpeedup": 84.4,
+      "fullUnzipMs": 9.54,
+      "streamingOpenMs": 0.78,
+      "streamingRead3Ms": 15.28,
+      "streamingOpenAnd3PagesMs": 16.07,
       "fullUnpackedBytes": 16777216,
       "streamingReadBytes": 786432,
       "streamingMemoryRatio": 0.0469,
-      "prefetchBrain100kMs": 6.26
+      "prefetchBrain100kMs": 5.47
     },
     "violations": []
   },

@@ -1,12 +1,12 @@
 # Prolonged playback session soak
 
-Measured 2026-12-22T22:23:01.845Z on win32 (v26.12.1, 13th Gen Intel(R) Core(TM) i7-1355U).
+Measured 2026-12-23T15:56:58.716Z on win32 (v26.12.1, 13th Gen Intel(R) Core(TM) i7-1355U).
 
 Accelerated simulated clock: 4 simulated hours at 5-second ticks against the real PlaybackSession via esbuild, mock media element, deterministic stalls/seeks/audio/quality/source switches; no wall-clock endurance, decoder, GPU or OS audio device measurement.
 
 | Scenario | Operations | Result |
 | --- | --- | --- |
-| Simulated playback | 4 h, 2880 ticks of 5 s | 11.2 ms wall clock (2.8 ms per simulated hour) |
+| Simulated playback | 4 h, 2880 ticks of 5 s | 10.6 ms wall clock (2.65 ms per simulated hour) |
 | Stalls | 77 waiting/playing transitions | watchdog timers cleared; peak armed timers 1 |
 | Seeks | 54 seeking/seeked cycles | position checkpoints 2936 |
 | Audio switches | 99 | selected track stayed enabled after each switch |
@@ -17,7 +17,7 @@ Accelerated simulated clock: 4 simulated hours at 5-second ticks against the rea
 | Object URLs | created 0, revoked 0 | playback creates none |
 | Metrics event log | max 43 | bounded at 64 |
 | Final checkpoint | [1990,3600] | expected [1990,3600] |
-| Heap delta | 2.77 MB | single sample, GC not forced |
+| Heap delta | 2.73 MB | single sample, GC not forced |
 
 Reading sessions use the same accelerated approach in `scripts/soak-reading.mjs` (see `docs/audits/reading-soak.md`); this run covers playback only.
 

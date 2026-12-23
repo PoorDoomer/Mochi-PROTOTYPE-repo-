@@ -1295,6 +1295,13 @@ export function Reader({
     }
     move(direction);
   };
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.readerSurface = isVideo ? "theater" : "paper";
+    return () => {
+      if (root.dataset.readerSurface === "theater") root.dataset.readerSurface = "paper";
+    };
+  }, [isVideo]);
   function applyNativeImmersive(enabled: boolean) {
     if (!nativeImmersive) return;
     nativeImmersiveAppliedRef.current = enabled;
@@ -1654,6 +1661,12 @@ export function Reader({
       void resolveNativeBack(true);
       action();
     };
+    if (document.documentElement.dataset.videoFullscreen === "true") {
+      handled(() =>
+        window.dispatchEvent(new Event("mochi:exit-video-fullscreen")),
+      );
+      return;
+    }
     if (commentsOpen) {
       handled(() => setCommentsOpen(false));
       return;

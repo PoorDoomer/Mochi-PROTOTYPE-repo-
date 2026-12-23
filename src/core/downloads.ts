@@ -5,13 +5,16 @@ import {
   downloadChapter,
   readerImageQuality,
   type MangaPage,
+  type Chapter,
 } from "../providers/manga";
 import type { Media } from "./types";
+import { isPdfMedia, warmPdfRuntime } from "./reader/pdf-preload";
 export interface DownloadTask {
   id: string;
   media: Media;
   source?: string;
   chapter?: string;
+  chapterInfo?: Chapter;
   status: "queued" | "running" | "paused" | "failed" | "complete";
   done: number;
   total: number;
@@ -56,11 +59,12 @@ export function enqueue(media: Media, source?: string, chapter?: string) {
   return id;
 }
 export function enqueueMany(
-  batch: { media: Media; source?: string; chapter?: string }[],
+  batch: { media: Media; source?: string; chapter?: string; chapterInfo?: Chapter }[],
 ) {
   const next = new Map(tasks.map((t) => [t.id, t]));
   let changed = false;
-  for (const { media, source, chapter } of batch) {
+  if (batch.some(({ media }) => isPdfMedia(media))) void warmPdfRuntime();
+  for (const { media, source, chapter, chapterInfo } of batch) {
     const id = chapter ? source + ":" + chapter : media.id,
       old = next.get(id);
     if (old && old.status !== "failed" && old.status !== "paused") continue;
@@ -73,6 +77,7 @@ export function enqueueMany(
       media,
       source,
       chapter,
+      ...(chapterInfo ? { chapterInfo } : {}),
       status: "queued",
       done: 0,
       total: 0,
@@ -216,6 +221,7 @@ async function pump() {
         task.media.id,
         task.media.sourceId,
         quality,
+        task.chapterInfo,
       );
     } else {
       if (!task.media.textUrl)
@@ -225,6 +231,7 @@ async function pump() {
       signal.throwIfAborted();
       await saveFile(task.media.id, blob);
       signal.throwIfAborted();
+      if (isPdfMedia(task.media)) await warmPdfRuntime();
       patch(task.id, { done: blob.size, total: blob.size });
     }
     signal.throwIfAborted();

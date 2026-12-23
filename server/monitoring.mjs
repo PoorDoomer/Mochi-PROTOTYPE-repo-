@@ -153,7 +153,7 @@ const round = (value, digits = 2) =>
 export function createMonitoring({
   enabled = false,
   service = "mochi",
-  version = "5.0.0",
+  version = "5.5.0",
   maxLabels = 64,
   now = Date.now,
   sink = (line) => console.log(line),

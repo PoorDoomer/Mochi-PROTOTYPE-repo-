@@ -84,6 +84,7 @@ test("service worker precache keeps the shell and skips lazy or demo payloads", 
     "/",
     "/index.html",
     "/sw.js",
+    "/theme-boot.js",
     "/icon.svg",
     "/icon-192.png",
     "/icon-512.png",
@@ -126,6 +127,7 @@ test("service worker precache keeps the shell and skips lazy or demo payloads", 
   const result = precachePaths(assetPaths);
   assert.equal(result[0], "/");
   for (const expected of [
+    "/theme-boot.js",
     "/icon.svg",
     "/icon-192.png",
     "/icon-512.png",
@@ -135,6 +137,7 @@ test("service worker precache keeps the shell and skips lazy or demo payloads", 
     "/assets/Reader-abcdef12.js",
     "/assets/pdf-abcdef12.js",
     "/assets/decode.worker-abcdef12.js",
+    "/assets/pdf.worker.min-abcdef12.mjs",
     "/assets/fredoka.woff2",
     "/assets/mochi.woff2",
     "/assets/mochi-journey.webp",
@@ -157,7 +160,6 @@ test("service worker precache keeps the shell and skips lazy or demo payloads", 
     "/addon-starter.zip",
     "/api-docs/index.html",
     "/api-docs/swagger-ui-bundle.js",
-    "/assets/pdf.worker.min-abcdef12.mjs",
     "/assets/hls-abcdef12.js",
     "/assets/shaka-player.dash-abcdef12.js",
     "/assets/alice.txt",
@@ -173,5 +175,5 @@ test("service worker precache keeps the shell and skips lazy or demo payloads", 
     assert.ok(!result.includes(excluded), excluded);
   assert.equal(new Set(result).size, result.length);
   assert.equal(shouldPrecache("/assets/unknown.svg"), false);
-  assert.equal(shouldPrecache("/assets/pdf.worker.min-abc.mjs"), false);
+  assert.equal(shouldPrecache("/assets/pdf.worker.min-abcdef12.mjs"), true);
 });

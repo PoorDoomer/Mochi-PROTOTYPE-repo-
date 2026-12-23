@@ -42,8 +42,12 @@ const artwork = [
 for (const path of [...artwork, "/assets/fredoka.woff2"])
   assert.ok(assets.includes(path), path);
 assert.ok(
-  !assets.some((p) => /^\/assets\/pdf\.worker(?:\.min)?-.*\.mjs$/.test(p)),
-  "PDF worker must stay out of the first-run precache",
+  assets.some((p) => /^\/assets\/pdf\.worker(?:\.min)?-.*\.mjs$/.test(p)),
+  "PDF worker must be precached so a saved PDF opens offline first",
+);
+assert.ok(
+  assets.includes("/theme-boot.js"),
+  "Theme bootstrap script must be precached for offline cold launch",
 );
 assert.ok(
   !assets.some((p) => /^\/assets\/(?:alice|pride)\.txt$/.test(p)),

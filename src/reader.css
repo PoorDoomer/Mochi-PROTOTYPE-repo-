@@ -219,8 +219,7 @@
   border-radius: 0;
 }
 .manga-reader .manga-page img {
-  opacity: 0;
-  transition: opacity 200ms ease;
+  opacity: 1;
 }
 .manga-reader .manga-page.is-ready img {
   opacity: 1;
@@ -1865,8 +1864,9 @@
 .manga-spacer {
   overflow-anchor: auto;
 }
-/* Wave B reading aids */
-.manga-page img {
+/* Wave B reading aids. Keep the default page free of filter/compositing
+   layers; only apply a filter when brightness or tone actually differs. */
+.manga-reader.has-tone .manga-page img {
   filter: brightness(var(--reader-brightness, 1)) var(--reader-tone, none);
   transition: filter 180ms ease;
 }
@@ -3146,4 +3146,78 @@
 .manga-reader .reader-page-count-label {
   direction: ltr;
   unicode-bidi: isolate;
+}
+
+/* Reader root surface and boot fallback. These match the reader tokens so
+   overscroll, route Suspense and native WebView backgrounds never flash light. */
+html[data-reader-surface] {
+  overscroll-behavior: none;
+}
+html[data-reader-surface="ink"],
+html[data-reader-surface="ink"] body {
+  background: #0f0e13;
+}
+html[data-reader-surface="paper"],
+html[data-reader-surface="paper"] body {
+  background: #f5efe7;
+}
+html[data-reader-surface="theater"],
+html[data-reader-surface="theater"] body {
+  background: #121018;
+}
+.reader-boot {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  color-scheme: dark;
+}
+.reader-boot-ink {
+  background: #0f0e13;
+}
+.reader-boot-paper {
+  background: #f2ede5;
+  color-scheme: light;
+}
+.reader-boot-theater {
+  background: #121018;
+}
+.reader-boot-line {
+  width: min(160px, 34vw);
+  height: 2px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(244, 169, 204, 0.18);
+  position: relative;
+}
+.reader-boot-line::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  border-radius: inherit;
+  background: #f4a9cc;
+  animation: reader-boot-slide 1.1s ease-in-out infinite;
+}
+.reader-boot-paper .reader-boot-line {
+  background: rgba(150, 64, 103, 0.14);
+}
+.reader-boot-paper .reader-boot-line::after {
+  background: #964067;
+}
+@keyframes reader-boot-slide {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(240%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reader-boot-line::after,
+  [data-motion="reduced"] .reader-boot-line::after {
+    animation: none;
+    width: 100%;
+  }
 }

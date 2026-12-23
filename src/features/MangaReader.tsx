@@ -40,7 +40,16 @@ import { GuidedPanelStage } from "../components/GuidedPanelStage";
 import { decodePool } from "../core/reader/decode-pool";
 import type { PageAnalysis } from "../core/reader/panel-detection";
 import { getFiles } from "../core/storage";
-import { createComicAnchor, fingerprintUrl, saveAnchor } from "../core/anchors";
+import {
+  anchorById,
+  createComicAnchor,
+  fingerprintUrl,
+  saveAnchor,
+} from "../core/anchors";
+import {
+  mangaResumePoint,
+  resolveComicAnchorPage,
+} from "../core/reader-resume";
 import {
   mangaPages,
   mangaDetails,
@@ -76,6 +85,7 @@ import {
   pagedPrefetchTargets,
   readerAdaptiveProfile,
   readerConnection,
+  snapReaderWidth,
   spreadAwareImageWidth,
   stripWindow,
   verticalPrefetchTargets,
@@ -292,6 +302,23 @@ const PageImage = memo(function PageImage({
   const [state, setState] = useState<"loading" | "ready" | "error">("loading"),
     [attempt, setAttempt] = useState(0),
     [ratio, setRatio] = useState(aspect || 0.7);
+  const imgRef = useRef<HTMLImageElement>(null);
+  useLayoutEffect(() => {
+    const image = imgRef.current;
+    if (!image || state !== "loading") return;
+    if (image.complete && image.naturalWidth > 0) {
+      const measured =
+        image.naturalHeight > 0
+          ? image.naturalWidth / image.naturalHeight
+          : ratio;
+      if (Number.isFinite(measured) && measured > 0) {
+        setRatio(measured);
+        onRatio?.(index, measured);
+      }
+      setState("ready");
+      onSettled?.(index);
+    }
+  }, [url, state, attempt]);
   const [analysis, setAnalysis] = useState<PageAnalysis | undefined>(() =>
     url && !url.startsWith("blob:") ? decodePool.analysisFor(url) : undefined,
   );
@@ -351,6 +378,7 @@ const PageImage = memo(function PageImage({
           <span className="page-crop">
             <img
               key={attempt}
+              ref={imgRef}
               src={
                 url +
                 (attempt && !url.startsWith("blob:")
@@ -601,6 +629,10 @@ export function MangaReader({
   chapter: string;
 }) {
   const app = useApp();
+  const entriesRef = useRef(app.entries);
+  entriesRef.current = app.entries;
+  const historyRef = useRef(app.history);
+  historyRef.current = app.history;
   const profileStorageKey = "mochi.manga.profile." + source + ":" + id;
   const [prefs, setPrefs] = useState(() => {
     const base = loadPrefs();
@@ -620,17 +652,40 @@ export function MangaReader({
   prefsRef.current = prefs;
   const themeRef = useRef(app.prefs.theme);
   themeRef.current = app.prefs.theme;
-  const [rememberLayout, setRememberLayout] = useState(true);
+  const [rememberLayout, setRememberLayout] = useState(() => {
+    try {
+      return localStorage.getItem("mochi.manga.rememberLayout") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        "mochi.manga.rememberLayout",
+        rememberLayout ? "1" : "0",
+      );
+    } catch {}
+  }, [rememberLayout]);
   const [pageAnalyses, setPageAnalyses] = useState<Record<number, PageAnalysis>>(
     {},
   );
   const recordAnalysis = useCallback(
     (index: number, analysis: PageAnalysis) => {
-      setPageAnalyses((previous) =>
-        previous[index] === analysis
-          ? previous
-          : { ...previous, [index]: analysis },
-      );
+      setPageAnalyses((previous) => {
+        if (previous[index] === analysis) return previous;
+        const next = { ...previous, [index]: analysis };
+        const keys = Object.keys(next);
+        if (keys.length > 48) {
+          // Bound decoded analysis memory across long vertical scans.
+          const drop = keys
+            .map(Number)
+            .sort((a, b) => Math.abs(b - index) - Math.abs(a - index))
+            .slice(0, keys.length - 48);
+          for (const key of drop) delete next[key];
+        }
+        return next;
+      });
     },
     [],
   );
@@ -817,14 +872,73 @@ export function MangaReader({
       ),
     [adaptive.imageWidth, prefs.mode, prefs.spread, wide],
   );
+  const fitHeightImageWidth = (index: number) => {
+    if (
+      prefs.quality === "original" ||
+      prefs.mode !== "paged" ||
+      prefs.fit !== "height" ||
+      prefs.spread
+    )
+      return imageWidth;
+    const ratio = ratioFor(index);
+    if (!ratio || !Number.isFinite(ratio) || ratio <= 0) return imageWidth;
+    const dpr = Math.max(1, Math.min(4, signals.devicePixelRatio || 1));
+    const viewportH = typeof innerHeight === "number" ? innerHeight : 900;
+    const viewportW = Math.max(
+      320,
+      signals.viewportWidth || (typeof innerWidth === "number" ? innerWidth : 1280),
+    );
+    // Fit-height displays the page at min(viewportWidth, usableHeight * ratio).
+    const cssWidth = Math.min(
+      viewportW,
+      Math.max(160, (viewportH - 140) * ratio),
+    );
+    const aspectWidth = snapReaderWidth(cssWidth * dpr);
+    return imageWidth ? Math.min(imageWidth, aspectWidth || imageWidth) : aspectWidth;
+  };
+  const zoomFetch = zoom > 1.15 ? Math.min(4, zoom) : 1;
   const urls = useMemo(() => {
     if (!pages.length) return [];
     if (source === "mochi") return pages.map((p) => pageProxy(p.url, source));
     if (blobUrls.length === pages.length) return blobUrls;
-    return pages.map((p) =>
-      pageProxy(p.url, source, pageImageParams(prefs.quality, imageWidth)),
-    );
-  }, [pages, blobUrls, source, imageWidth, prefs.quality]);
+    return pages.map((p, index) => {
+      let quality = prefs.quality;
+      let width = fitHeightImageWidth(index);
+      if (
+        zoomFetch > 1 &&
+        index === page &&
+        quality !== "original"
+      ) {
+        const base = Math.max(width || 0, adaptive.imageWidth || 1600);
+        width = Math.min(
+          2560,
+          snapReaderWidth(base * zoomFetch),
+        );
+        if (quality === "saver") quality = "auto";
+      }
+      return pageProxy(
+        p.url,
+        source,
+        pageImageParams(quality, width),
+      );
+    });
+  }, [
+    pages,
+    blobUrls,
+    source,
+    imageWidth,
+    prefs.quality,
+    prefs.mode,
+    prefs.fit,
+    prefs.spread,
+    wide,
+    ratioVersion,
+    zoomFetch,
+    page,
+    adaptive.imageWidth,
+    signals.devicePixelRatio,
+    signals.viewportWidth,
+  ]);
   // Fast scrubbing decouples the preview from the committed page: the small
   // thumbnail only updates after a short dwell, so dragging never fires a
   // burst of full-resolution page requests.
@@ -1194,6 +1308,17 @@ export function MangaReader({
     } catch {}
   }, [prefs]);
   useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.readerSurface =
+      prefs.background === "paper" ? "paper" : "ink";
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta)
+      meta.setAttribute(
+        "content",
+        prefs.background === "paper" ? "#f2ede5" : "#0f0e13",
+      );
+  }, [prefs.background]);
+  useEffect(() => {
     try {
       if (rememberLayout) {
         localStorage.setItem(
@@ -1225,13 +1350,16 @@ export function MangaReader({
       .then((m) => {
         if (c.signal.aborted) return;
         setMedia(m);
-        if (automaticLayout.current)
+        if (automaticLayout.current) {
+          const strip =
+            m.format === "manhwa" || m.format === "manhua";
           setPrefs((p) => ({
             ...p,
-            mode: m.format === "manhwa" ? "webtoon" : "paged",
-            direction: m.format === "manhwa" ? "ltr" : "rtl",
-            fit: m.format === "manhwa" ? "width" : "height",
+            mode: strip ? "webtoon" : "paged",
+            direction: strip ? "ltr" : "rtl",
+            fit: strip ? "width" : "height",
           }));
+        }
       })
       .catch(() => {});
     return () => c.abort();
@@ -1273,6 +1401,7 @@ export function MangaReader({
       nextPages: MangaPage[],
       nextBlobs: string[],
       nextSaved: boolean,
+      startPage?: number,
     ) => {
       if (c.signal.aborted) {
         nextBlobs.forEach((u) => URL.revokeObjectURL(u));
@@ -1297,9 +1426,12 @@ export function MangaReader({
           embeddedPreviews = true;
       });
       if (embeddedPreviews) setPreviewVersion((version) => version + 1);
-      const nextPage = Math.min(
-        readPosition(source, requestedChapter),
-        Math.max(0, nextPages.length - 1),
+      const nextPage = Math.max(
+        0,
+        Math.min(
+          startPage ?? readPosition(source, requestedChapter),
+          Math.max(0, nextPages.length - 1),
+        ),
       );
       pageRef.current = nextPage;
       setPage(nextPage);
@@ -1319,6 +1451,47 @@ export function MangaReader({
         });
       }
     };
+    async function resolveStartPage(nextPages: MangaPage[]): Promise<number> {
+      const localPage = readPosition(source, requestedChapter);
+      const point = mangaResumePoint({
+        entries: entriesRef.current,
+        history: historyRef.current,
+        source,
+        mangaId: id,
+        chapterId: requestedChapter,
+        localPage,
+      });
+      let nextPage = point.page;
+      if (point.anchor?.format === "comic") {
+        const anchor = anchorById(point.anchor.id);
+        if (anchor?.format === "comic") {
+          const resolved = await resolveComicAnchorPage(
+            anchor,
+            nextPages.length,
+            nextPage,
+            async (index) => {
+              if (c.signal.aborted) return undefined;
+              const raw = nextPages[index]?.url;
+              if (!raw) return undefined;
+              if (source !== "mochi" && !raw.startsWith("blob:")) {
+                try {
+                  return await mangaImageHash(raw, c.signal);
+                } catch {
+                  // Fall through to the proxy fingerprint (transcoded pages).
+                }
+              }
+              return fingerprintUrl(pageProxy(raw, source), c.signal);
+            },
+            { signal: c.signal },
+          );
+          if (resolved !== null) nextPage = resolved;
+        }
+      }
+      return Math.max(
+        0,
+        Math.min(nextPages.length - 1, Math.max(0, Math.floor(nextPage))),
+      );
+    }
     async function load() {
       try {
         const offline =
@@ -1345,8 +1518,10 @@ export function MangaReader({
             blobs.length &&
             blobs.every((b) => b?.size && b.type.startsWith("image/"))
           ) {
+            const startPage = await resolveStartPage(offline.pages);
+            if (c.signal.aborted) return;
             const nextBlobs = blobs.map((b) => URL.createObjectURL(b!));
-            commit(offline.pages, nextBlobs, true);
+            commit(offline.pages, nextBlobs, true, startPage);
             return;
           }
         }
@@ -1365,7 +1540,9 @@ export function MangaReader({
             "This edition has no readable pages. Choose another chapter or source.",
           );
         if (c.signal.aborted) return;
-        commit(d.pages, [], source === "mochi");
+        const startPage = await resolveStartPage(d.pages);
+        if (c.signal.aborted) return;
+        commit(d.pages, [], source === "mochi", startPage);
       } catch (e) {
         if (!c.signal.aborted) {
           setError((e as Error).message);
@@ -2283,6 +2460,7 @@ export function MangaReader({
         media?.id || source + ":" + id,
         id,
         prefs.quality,
+        chapters.find((item) => item.id === displayChapter) || current,
       );
       recordChapterDownload(
         media ?? ({ id: source + ":" + id, title: "Manga" } as Media),
@@ -2383,6 +2561,25 @@ export function MangaReader({
       : chapters,
     chapterOrder,
   );
+  const selectChapters = sortChapters(chapters, chapterOrder);
+  const chapterSaved = useMemo(() => {
+    const entry =
+      app.entries.find(
+        (e) => e.reader?.source === source && e.reader?.mangaId === id,
+      ) ||
+      app.entries.find(
+        (e) => e.media.mangaSource === source && e.media.sourceId === id,
+      );
+    return entry?.chapterProgress || {};
+  }, [app.entries, source, id]);
+  const chapterMarker = (chapterId: string) => {
+    if (chapterId === chapter) return "Now reading";
+    const saved = chapterSaved[chapterId];
+    if (!saved) return "";
+    if (saved.completed) return "Read";
+    if (saved.page > 0) return "Page " + (saved.page + 1);
+    return "";
+  };
   const guidedActive =
     prefs.mode === "paged" &&
     !!prefs.guidedPanels &&
@@ -2398,6 +2595,7 @@ export function MangaReader({
       className={
         "immersive-reader manga-reader " +
         (!chrome ? "chrome-hidden " : "") +
+        (prefs.brightness !== 1 || prefs.tone !== "none" ? "has-tone " : "") +
         prefs.background +
         " mode-" +
         prefs.mode +
@@ -2548,11 +2746,19 @@ export function MangaReader({
           }
         >
           {!current && <option value={chapter}>Current chapter</option>}
-          {chapters.map((c) => (
-            <option key={c.id} value={c.id}>
-              Chapter {c.number} · {c.group || c.title || c.language}
-            </option>
-          ))}
+          {selectChapters.map((c) => {
+            const marker = chapterMarker(c.id);
+            const label = [c.group, c.title, c.language]
+              .filter(Boolean)
+              .join(" - ");
+            return (
+              <option key={c.id} value={c.id}>
+                {c.volume ? "Vol. " + c.volume + " " : ""}Chapter {c.number}
+                {label ? " - " + label : ""}
+                {marker ? " (" + marker + ")" : ""}
+              </option>
+            );
+          })}
         </select>
         <button
           className="icon-button manga-comments-button"
@@ -2625,23 +2831,26 @@ export function MangaReader({
                     <select
                       aria-label="Reading mode"
                       value={prefs.autoLayout ? "auto" : prefs.mode}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const stripFormat =
+                          media?.format === "manhwa" ||
+                          media?.format === "manhua";
+                        const autoWebtoon =
+                          e.target.value === "auto" && stripFormat;
                         setPrefs((v) => ({
                           ...v,
                           autoLayout: e.target.value === "auto",
                           mode:
                             e.target.value === "auto"
-                              ? media?.format === "manhwa"
+                              ? autoWebtoon
                                 ? "webtoon"
                                 : "paged"
                               : (e.target.value as ReaderPrefs["mode"]),
-                          ...(e.target.value === "webtoon" ||
-                          (e.target.value === "auto" &&
-                            media?.format === "manhwa")
+                          ...(e.target.value === "webtoon" || autoWebtoon
                             ? { direction: "ltr", fit: "width" }
                             : {}),
-                        }))
-                      }
+                        }));
+                      }}
                     >
                       <option value="auto">
                         Automatic · pages or strips
@@ -3607,14 +3816,22 @@ export function MangaReader({
                   }}
                 >
                   <span>
-                    <strong>Chapter {c.number}</strong>
+                    <strong>
+                      {c.volume ? "Vol. " + c.volume + " · " : ""}
+                      Chapter {c.number}
+                    </strong>
                     <small>
                       {[c.title, c.group, c.language]
                         .filter(Boolean)
                         .join(" · ") || "Untitled"}
                     </small>
                   </span>
-                  {isCurrent && <span className="pill">Now reading</span>}
+                  {(() => {
+                    const marker = chapterMarker(c.id);
+                    return marker ? (
+                      <span className="pill">{marker}</span>
+                    ) : null;
+                  })()}
                 </button>
               );
             })}

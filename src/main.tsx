@@ -33,12 +33,11 @@ const About = lazy(() =>
 const Admin = lazy(() =>
   import("./features/Admin").then((m) => ({ default: m.Admin })),
 );
-const Details = lazy(() =>
-  import("./features/Details").then((m) => ({ default: m.Details })),
-);
+import { Details } from "./features/Details";
 import { Loading } from "./components/Loading";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { KawaiiIntro } from "./components/KawaiiIntro";
+import { hideNativeSplash } from "./core/nativeSplash";
 const Guide = lazy(() =>
   import("./features/Guide").then((m) => ({ default: m.Guide })),
 );
@@ -95,12 +94,72 @@ const FederatedSearch = lazy(() =>
     default: m.FederatedSearch,
   })),
 );
+function ReaderBoot() {
+  let surface = "ink";
+  if (!/^\/read\/manga\//.test(location.pathname)) surface = "paper";
+  else {
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem("mochi.manga.reader") || "{}",
+      ) as { background?: string };
+      if (saved.background === "paper") surface = "paper";
+    } catch {}
+  }
+  return (
+    <div
+      className={"reader-boot reader-boot-" + surface}
+      role="status"
+      aria-label="Opening reader"
+    >
+      <span className="reader-boot-line" aria-hidden="true" />
+    </div>
+  );
+}
 function App() {
   const app = useApp();
   const t = translator(app.prefs.language);
   useEffect(() => {
     document.title = t(routeInfo(app.path).label) + " — Mochi";
   }, [app.path, app.prefs.language]);
+  useEffect(() => {
+    hideNativeSplash();
+    // Warm both reader chunks when the browser is idle so the first tap on a
+    // resume button or chapter row does not wait for a network round-trip.
+    const idle = window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let idleId: number | undefined;
+    let timer: number | undefined;
+    const warm = () => {
+      void preloadBookReader().catch(() => {});
+      void preloadMangaReader().catch(() => {});
+    };
+    if (typeof idle.requestIdleCallback === "function")
+      idleId = idle.requestIdleCallback(warm, { timeout: 2500 });
+    else timer = window.setTimeout(warm, 1200);
+    return () => {
+      if (idleId !== undefined) idle.cancelIdleCallback?.(idleId);
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, []);
+  useEffect(() => {
+    const root = document.documentElement;
+    const isMangaReader = /^\/read\/manga\//.test(location.pathname);
+    const isFileReader = /^\/read\//.test(location.pathname) && !isMangaReader;
+    if (isMangaReader) {
+      let surface = "ink";
+      try {
+        const saved = JSON.parse(
+          localStorage.getItem("mochi.manga.reader") || "{}",
+        ) as { background?: string };
+        if (saved.background === "paper") surface = "paper";
+      } catch {}
+      root.dataset.readerSurface = surface;
+    } else if (isFileReader) root.dataset.readerSurface = "paper";
+    else delete root.dataset.readerSurface;
+    if (isMangaReader && app.prefs.language === "ar") root.dir = "rtl";
+  }, [app.path]);
   let page;
   let validPath = app.path;
   try {
@@ -266,10 +325,7 @@ function App() {
         );
       else if (fileReader)
         page = (
-          <ReaderPage
-            key={app.path + app.search}
-            id={decodeURIComponent(fileReader[1])}
-          />
+          <ReaderPage key={decodeURIComponent(fileReader[1])} id={decodeURIComponent(fileReader[1])} />
         );
       else
         page = (
@@ -301,22 +357,18 @@ function App() {
       </a>
       {immersive ? (
         <ErrorBoundary
-          key={app.navigationKey}
+          resetKey={app.navigationKey}
           language={app.prefs.language}
         >
-          <Suspense key={app.navigationKey} fallback={<Loading />}>
-            {page}
-          </Suspense>
+          <Suspense fallback={<ReaderBoot />}>{page}</Suspense>
         </ErrorBoundary>
       ) : (
         <Shell>
           <ErrorBoundary
-            key={app.navigationKey}
+            resetKey={app.navigationKey}
             language={app.prefs.language}
           >
-            <Suspense key={app.navigationKey} fallback={<Loading />}>
-              {page}
-            </Suspense>
+            <Suspense fallback={<Loading />}>{page}</Suspense>
           </ErrorBoundary>
         </Shell>
       )}

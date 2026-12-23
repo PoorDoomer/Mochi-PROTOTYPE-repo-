@@ -6,6 +6,8 @@ Inputs: four read-only deep audits (Android/WebView flash + fullscreen, image-qu
 
 This is an internal engineering/UX audit, not a claim of objective “best app”. The engine is already genuinely fast; the gap to 10/10 is mostly in **entry/transition polish, native immersion, image fidelity defaults, discovery structure, resume/offline guarantees, and reader parity**.
 
+> **5.5.0 web candidate status (2026-12-23):** P0 zero-flash/interactive-reader fixes, image fidelity, resume/comic anchors, PDF offline precache, native immersion/Back wiring, discovery coherency and release version alignment are implemented and verified � see the [5.5 verification report](mochi-5.5-verification.md). Residual items (reader localization, full cross-format gesture/zoom parity, EPUB lazy spine, TTS, completion/rating prompts, source-health recovery suggestions, background Android download service, physical-device/iOS runs, signing, SSIM/real-device screenshot matrices) remain unchecked below. This document does not claim full 10/10 certification.
+
 ## 1. Verdict today
 
 | Area | Current / 10 | Why |
@@ -195,25 +197,25 @@ This is an internal engineering/UX audit, not a claim of objective “best app�
 - [ ] Add `reader:transition`, `reader:quality`, `reader:discovery` gates to CI; update existing docs claims.
 
 ### Phase 1 — Reader session, flash-free entry, fidelity defaults
-- [ ] Implement `MochiImmersivePlugin` + Capacitor wiring + `viewport-fit=cover` + safe-area aliases + edge-to-edge/theme bar colors.
-- [ ] Native splash hold-to-first-paint, inline theme bootstrap, remove/theme KawaiiIntro, root reader surface classes.
-- [ ] Preload/eager Details + reader chunks/idle preload; stable Suspense; full-bleed reader boot; in-place chapter switching retaining fullscreen/zoom/chrome; no remount on query/chapter; no placeholder fade for ready images.
-- [ ] New Auto/High/Original/Data-saver quality model; DPR up to 3–4; aspect-aware fit-height width; ceil-16/2048–2560 caps; server quality/format upgrade; raw Original; grayscale fix; high-res zoom fetch; PDF density; CSS filter/compositing cleanup; downloads high/original.
-- [ ] Resume fixes: history fallback on title, synced `reader.page` + comic anchor resolution, CTA “Resume chapter N”.
+- [x] Implement `MochiImmersivePlugin` + Capacitor wiring + `viewport-fit=cover` + safe-area aliases + edge-to-edge/theme bar colors.
+- [x] Native splash hold-to-first-paint, inline theme bootstrap, remove/theme KawaiiIntro, root reader surface classes.
+- [x] Preload/eager Details + reader chunks/idle preload; stable Suspense; full-bleed reader boot; in-place chapter switching retaining fullscreen/zoom/chrome; no remount on query/chapter; no placeholder fade for ready images.
+- [x] New Auto/High/Original/Data-saver quality model; DPR up to 3–4; aspect-aware fit-height width; ceil-16/2048–2560 caps; server quality/format upgrade; raw Original; grayscale fix; high-res zoom fetch; PDF density; CSS filter/compositing cleanup; downloads high/original.
+- [x] Resume fixes: history fallback on title, synced `reader.page` + comic anchor resolution, CTA “Resume chapter N”.
 
 ### Phase 2 — Unified Discover/search and navigation
 - [ ] Merge Discover/FederatedSearch/MangaEditionFinder into URL-driven `/explore` hub with first-class `type` + `format=manhwa|manhua|webtoon`; legacy redirects; single search bar/scope toggle.
-- [ ] Header search combobox + intent routing (manhwa/manga/books/etc.), submit-only navigation/history.
-- [ ] Peer Manhwa chip + language-grouped sources + reading language in URL + source/language mismatch banner; single chapter/search action model.
-- [ ] Unified nav active state across sidebar/top/bottom/drawer; label cleanup; consistent Details CTA/card behavior; actionable empty/loading/status states.
+- [x] Header search combobox + intent routing (manhwa/manga/books/etc.), submit-only navigation/history.
+- [x] Peer Manhwa chip + language-grouped sources + reading language in URL + source/language mismatch banner; single chapter/search action model.
+- [x] Unified nav active state across sidebar/top/bottom/drawer; label cleanup; consistent Details CTA/card behavior; actionable empty/loading/status states.
 
 ### Phase 3 — Offline, downloads, PDF/EPUB guarantees
-- [ ] Warm/precache PDF worker+pdf.js on save/queue; single-copy PDF loading; progress/cancel.
-- [ ] Unified download pipeline (reader/title/Downloads); persistent queue; Check offline files covers direct saves; merge all downloaded chapters into offline lists; cache loaded chapter window; Android background/limitation UX.
+- [x] Warm/precache PDF worker+pdf.js on save/queue; single-copy PDF loading; progress/cancel.
+- [x] Unified download pipeline (reader/title/Downloads); persistent queue; Check offline files covers direct saves; merge all downloaded chapters into offline lists; cache loaded chapter window; Android background/limitation UX is documented (no background service).
 - [ ] EPUB lazy spine/TOC (NAV/NCX) and streaming/large-file progress; MangaReader/webtoon prefetch byte budgets at higher quality.
 
 ### Phase 4 — Progress, parity, navigation, i18n/a11y
-- [ ] Max-progress/completion model, per-chapter read state/badges, Completed shelf at final chapter, statistics local-day keys.
+- [ ] Max-progress/completion model, per-chapter read state/badges and Completed shelf at final chapter are implemented; statistics local-day keys remain open.
 - [ ] Shared reader gesture/keyboard layer across PDF/TXT/EPUB/CBZ/manga; tap zones/swipe; vertical/webtoon zoom; PDF settings persistence; CBZ virtualization/RTL/smart spreads; manhua direction/layout.
 - [ ] Overlay modal history + focus traps + origin-aware Back + Android Back state machine.
 - [ ] Localize all reader UI + Arabic EPUB `dir`; PDF text accessibility; live-region polish; 44px targets; reduced-motion.

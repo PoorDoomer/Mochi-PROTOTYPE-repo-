@@ -52,3 +52,21 @@ The first-run precache keeps the app shell, icons/manifest, fonts, shell artwork
 - No independent penetration test, physical Android/iOS device certification, Windows/macOS signing/notarization, or human screen-reader audit was performed in this environment.
 - Unsaved OPDS/OpenAlex reading-state persistence, full ASS/typesetting, iOS codec parity and hosted-identity SMTP flows remain deferred items documented in the 5.0 verification report.
 - Cloud sync still stores server-readable metadata snapshots (no media upload), with the existing 900 KB snapshot ceiling and documented cross-store atomicity limits.
+
+---
+
+## Mochi 5.5.0 reader release candidate verification — 2026-12-23
+
+Scope: `reconcile/5.5` on top of `origin/main` `e897f22` (which includes `ab2bae2` reader/discovery coherency phases A–D and the Home Manhwa chip) plus the reconciled tiered image pipeline (`4f7a2f2`) and the 5.5 zero-flash/resume/offline/native/version work. Detailed evidence and residual boundaries: [5.5 verification report](docs/audits/mochi-5.5-verification.md).
+
+| Check | Result | Boundary |
+| --- | --- | --- |
+| TypeScript (`npm run typecheck`) | **Pass** | No diagnostics. |
+| Node unit/integration (`npm test`) | **352 tests: 349 passed, 3 skipped, 0 failed** | Includes new resume/anchor selector tests and updated build precache assertions. |
+| Production build (`npm run build`) | **Pass** | 134 embedded assets; 72 precached entries including PDF worker and `/theme-boot.js`. |
+| Packaged Worker/offline graph (`node scripts/verify-studio.mjs`) | **Pass** | 12 routes, 72 offline assets, 66 API paths, source ZIP verified. |
+| Release consistency (`npm run verify:release`) | **Pass** | Version `5.5.0`; Android versionCode `12`, iOS `5.5.0`/build `10`. |
+| Reader gate (`npm run gate:reader`) | **Pass** | Soaks, SOTA and browser benchmark gate; 0 violations. |
+| Player gate (`npm run gate:player`) | **Pass** | 8 player-core suites, SOTA thresholds and soak; 0 violations. |
+| Playwright targeted reader/discovery matrix | **Pass** | 60 passed across desktop + mobile projects for P0, reader coherency/loader/UX/parity/a11y, discovery, Android intro and book-reader fixes. |
+| Physical Android/iOS device, signing, real-device SSIM, full localization | **Not performed / open** | No device or Xcode environment; signing certificates not configured; reader localization and full cross-format gesture parity remain deferred/audit-unchecked. |

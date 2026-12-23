@@ -8,11 +8,12 @@ const config: CapacitorConfig = {
   ios: { contentInset: "automatic", preferredContentMode: "mobile" },
   plugins: {
     SplashScreen: {
-      launchShowDuration: 400,
-      backgroundColor: "#fff6f9",
+      launchAutoHide: false,
+      launchShowDuration: 0,
+      backgroundColor: "#fcfafb",
       showSpinner: false,
     },
-    StatusBar: { style: "LIGHT", backgroundColor: "#fff6f9" },
+    StatusBar: { style: "LIGHT", backgroundColor: "#fcfafb" },
     // Edge-to-edge insets for the reader: inject --safe-area-inset-* alongside
     // env(safe-area-inset-*). Initial hint matches index.html viewport-fit=cover.
     SystemBars: {

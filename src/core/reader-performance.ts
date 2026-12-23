@@ -115,8 +115,13 @@ export function readerAdaptiveProfile(
   let imageWidth = 0;
   if (prefs.quality !== "original") {
     const viewport = Math.max(320, Math.min(2560, signals.viewportWidth || 1280));
-    const dpr = Math.max(1, Math.min(3, signals.devicePixelRatio || 1));
-    const cssWidth = Math.min(viewport, Math.max(320, prefs.width || 900));
+    const dpr = Math.max(1, Math.min(4, signals.devicePixelRatio || 1));
+    // Paged pages are bounded by the viewport/fit-height, not the reading
+    // column width preference (which is for vertical/webtoon strips).
+    const cssWidth =
+      prefs.mode === "paged"
+        ? viewport
+        : Math.min(viewport, Math.max(320, prefs.width || 900));
     const deviceWidth = cssWidth * dpr;
     const cap =
       prefs.quality === "saver"

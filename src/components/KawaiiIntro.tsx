@@ -36,7 +36,17 @@ function isNativeAndroid() {
 export function KawaiiIntro() {
   const [visible, setVisible] = useState(() => {
     if (!isNativeAndroid()) return false;
+    // The launch veil is a light sakura greeting. Never show it in the dark
+    // theme, where a pink flash is jarring and hides the midnight splash.
     try {
+      const prefs = JSON.parse(
+        localStorage.getItem("mochi.preferences") || "{}",
+      ) as { theme?: string };
+      if (
+        prefs.theme === "midnight" ||
+        document.documentElement.dataset.theme === "midnight"
+      )
+        return false;
       if (sessionStorage.getItem("mochi.intro.seen") === "1") return false;
       sessionStorage.setItem("mochi.intro.seen", "1");
     } catch {}

@@ -11,12 +11,16 @@ function savedLanguage() {
 }
 
 export class ErrorBoundary extends Component<
-  { children: ReactNode; language?: unknown },
+  { children: ReactNode; language?: unknown; resetKey?: string },
   { failed: boolean }
 > {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+  componentDidUpdate(previous: { resetKey?: string }) {
+    if (this.state.failed && previous.resetKey !== this.props.resetKey)
+      this.setState({ failed: false });
   }
   render() {
     const t = translator(this.props.language ?? savedLanguage());

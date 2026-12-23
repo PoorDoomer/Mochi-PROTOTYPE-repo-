@@ -46,7 +46,13 @@ import {
   type AudioEnhancement,
   type AudioMasterGraph,
 } from "../core/player/audio-master";
-import { buildNativeSubtitleTracks } from "../core/player/native-subtitles";
+import {
+  isNativeImmersive,
+  setNativeImmersive,
+} from "../core/nativeImmersive";
+import {
+  buildNativeSubtitleTracks,
+} from "../core/player/native-subtitles";
 import {
   canProcessVideo,
   loadVideoShader,
@@ -355,6 +361,43 @@ export function VideoPlayer({
     return () => document.removeEventListener("click", outside);
   }, [panel]);
   const box = useRef<HTMLDivElement>(null);
+  const [nativeImmersive] = useState(() => isNativeImmersive());
+  const [nativeFullscreen, setNativeFullscreen] = useState(false);
+  useEffect(() => {
+    if (!nativeImmersive) return;
+    const root = document.documentElement;
+    if (nativeFullscreen) {
+      root.dataset.videoFullscreen = "true";
+      void setNativeImmersive({
+        enabled: true,
+        lightBars: false,
+        backgroundColor: "#0f0e13",
+      });
+    } else {
+      delete root.dataset.videoFullscreen;
+      void setNativeImmersive({
+        enabled: false,
+        lightBars: true,
+        backgroundColor: "",
+      });
+    }
+    return () => {
+      if (nativeFullscreen) {
+        delete root.dataset.videoFullscreen;
+        void setNativeImmersive({
+          enabled: false,
+          lightBars: true,
+          backgroundColor: "",
+        });
+      }
+    };
+  }, [nativeFullscreen, nativeImmersive]);
+  useEffect(() => {
+    if (!nativeImmersive || !nativeFullscreen) return;
+    const exit = () => setNativeFullscreen(false);
+    window.addEventListener("mochi:exit-video-fullscreen", exit);
+    return () => window.removeEventListener("mochi:exit-video-fullscreen", exit);
+  }, [nativeImmersive, nativeFullscreen]);
   const session = useRef<PlaybackSession | null>(null);
   const destroyed = useRef<Promise<void>>(Promise.resolve());
   const continuePlaying = useRef(false);
@@ -928,6 +971,10 @@ export function VideoPlayer({
   }
   const full = async () => {
     showControls();
+    if (nativeImmersive) {
+      setNativeFullscreen((value) => !value);
+      return;
+    }
     const v = videoRef.current as
       (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
     try {

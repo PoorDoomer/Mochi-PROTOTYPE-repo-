@@ -50,6 +50,7 @@ import {
   mangaSourceLanguageMatches,
   supportedMangaLanguage,
   chapterWindow,
+  savedChapters,
   saveLanguage,
   type Chapter,
 } from "../providers/manga";
@@ -590,6 +591,27 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
         ? await chapterWindow(source, id, "", c.signal)
         : await chapterList(source, id, requested, 0, c.signal);
       if (c.signal.aborted) return;
+      if (source !== "mochi") {
+        const saved = await savedChapters().catch(() => []);
+        if (c.signal.aborted) return;
+        const extras = saved
+          .filter(
+            (item) =>
+              item.source === source &&
+              item.chapterInfo &&
+              (item.mangaId === id || (media?.id && item.mediaId === media.id)),
+          )
+          .map((item) => item.chapterInfo!);
+        if (extras.length)
+          result = {
+            ...result,
+            chapters: [
+              ...new Map(
+                [...result.chapters, ...extras].map((ch) => [ch.id, ch]),
+              ).values(),
+            ],
+          };
+      }
       if (!result.chapters.length && navigator.onLine && requested !== "all") {
         const known = media?.languages?.length
           ? media.languages
@@ -773,7 +795,9 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
   const queueChapters = (list: Chapter[]) => {
     if (!media || !list.length) return;
     try {
-      enqueueMany(list.map((c) => ({ media, source, chapter: c.id })));
+      enqueueMany(
+        list.map((c) => ({ media, source, chapter: c.id, chapterInfo: c })),
+      );
       if (!app.entries.some((e) => e.media.id === media.id)) app.add(media);
       app.toast(
         t("{count} chapters queued for offline reading ♡", {

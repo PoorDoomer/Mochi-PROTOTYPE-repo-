@@ -79,7 +79,7 @@ function parametersFor(item, operation) {
 
 test("OpenAPI 3.1 spec covers every expected API route and method", () => {
   assert.equal(openapi.openapi, "3.1.0");
-  assert.equal(openapi.info.version, "5.0.0");
+  assert.equal(openapi.info.version, "5.5.0");
   assert.equal(openapi.info.title, "Mochi API");
   assert.ok(openapi.info.description.includes("desktop shell"));
   assert.deepEqual(openapi.servers, [{ url: "/" }]);

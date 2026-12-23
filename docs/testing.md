@@ -67,7 +67,7 @@ MOCHI_LIVE=1 npx playwright test tests/e2e/live-naruto.spec.ts --project=desktop
 
 ## 5.0 docs, OpenAPI and payload checks
 
-`npm test` also runs `tests/openapi.test.mjs` (asserts OpenAPI 3.1 validity basics, `info.version: 5.0.0`, and that the documented routes/methods/security flags cover the Worker, local-auth, OIDC and native-desktop inventory — currently 60 paths) and `tests/build-config.test.mjs` (canonical/OG/Twitter origin rewriting, meta CSP injection and service-worker precache filtering).
+`npm test` also runs `tests/openapi.test.mjs` (asserts OpenAPI 3.1 validity basics, `info.version: 5.5.0`, and that the documented routes/methods/security flags cover the Worker, local-auth, OIDC and native-desktop inventory — currently 60 paths) and `tests/build-config.test.mjs` (canonical/OG/Twitter origin rewriting, meta CSP injection, service-worker precache filtering (including the PDF worker and theme bootstrap)).
 
 ```sh
 npm run build

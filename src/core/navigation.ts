@@ -1,4 +1,10 @@
-import { useEffect, useLayoutEffect, useState, useRef } from "react";
+import {
+  startTransition,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useRef,
+} from "react";
 
 import { routeInfo } from "./routes";
 import type { Media } from "./types";
@@ -79,7 +85,10 @@ export function useNavigation() {
           window.scrollY,
         );
     };
-    const pop = () => setVisit(entry());
+    const pop = () => {
+      const next = entry();
+      startTransition(() => setVisit(next));
+    };
     const hide = () => checkpoint(entry());
     window.addEventListener("popstate", pop);
     window.addEventListener("scroll", scroll, { passive: true });
@@ -171,7 +180,7 @@ export function useNavigation() {
       "",
       destination,
     );
-    setVisit(next);
+    startTransition(() => setVisit(next));
   }
   function back(fallback: string, to?: string) {
     const current = entry();

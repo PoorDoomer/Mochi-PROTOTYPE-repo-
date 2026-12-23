@@ -802,6 +802,11 @@ export interface DownloadedChapter {
   title: string;
   mediaId?: string;
   mangaId?: string;
+  /** Chapter metadata used to keep saved later-batch chapters visible offline. */
+  chapterInfo?: Pick<
+    Chapter,
+    "id" | "number" | "title" | "volume" | "language" | "group"
+  >;
 }
 export async function savedChapters() {
   const keys = (await fileKeys("manga:")).filter(
@@ -826,6 +831,7 @@ export async function downloadChapter(
   mediaId: string,
   mangaId?: string,
   quality: MangaQuality = readerImageQuality(),
+  chapterInfo?: DownloadedChapter["chapterInfo"],
 ) {
   if (!pages.length) throw Error("This chapter has no downloadable pages.");
   if (pages.length > 300)
@@ -890,6 +896,7 @@ export async function downloadChapter(
     title,
     mediaId,
     mangaId,
+    ...(chapterInfo ? { chapterInfo } : {}),
   } satisfies DownloadedChapter);
   await removeFile(k + ":pending");
   window.dispatchEvent(new Event("mochi:chapter-downloads"));

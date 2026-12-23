@@ -29,6 +29,10 @@ export function preloadBookReader() {
   return bookReader;
 }
 
+export function preloadDetails() {
+  return import("../features/Details");
+}
+
 export function preloadMangaTitle() {
   mangaTitle ||= import("../features/Manga").catch((error) => {
     mangaTitle = null;

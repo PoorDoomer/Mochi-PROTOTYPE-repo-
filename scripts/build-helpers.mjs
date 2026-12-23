@@ -95,6 +95,7 @@ const SHELL_PUBLIC_ASSETS = new Set([
 ]);
 
 const SHELL_TOP_LEVEL = new Set([
+  "/theme-boot.js",
   "/icon.svg",
   "/icon-192.png",
   "/icon-512.png",
@@ -106,9 +107,6 @@ const SHELL_TOP_LEVEL = new Set([
 const HASHED_ASSET = /^\/assets\/.+-[a-z\d_-]{8,}\.(?:js|css|mjs)$/i;
 
 const LAZY_ASSETS = [
-  // PDF.js fetches its worker lazily when a PDF opens; the route chunk stays
-  // precached so an imported PDF can still open offline after first online use.
-  /^\/assets\/pdf\.worker(?:\.min)?-[^/]+\.mjs$/i,
   // Optional streaming engines are fetched/cached on first use. Local
   // MP4/WebM and book readers remain available in the offline shell.
   /^\/assets\/hls-[^/]+\.js$/i,

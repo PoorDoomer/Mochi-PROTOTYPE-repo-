@@ -51,7 +51,7 @@ export const openapi = {
   openapi: "3.1.0",
   info: {
     title: "Mochi API",
-    version: "5.0.0",
+    version: "5.5.0",
     description:
       "Shared API for the hosted web app and local Node / Electron runtime. Personal libraries and files are device-local. Local authentication and OIDC identity endpoints are available only in the local runtime; native media and torrent routes are available only inside the desktop shell.",
     license: { name: "MIT", url: "https://opensource.org/licenses/MIT" },
