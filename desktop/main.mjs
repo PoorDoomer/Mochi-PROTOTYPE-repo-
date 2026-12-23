@@ -172,10 +172,8 @@ else {
     .whenReady()
     .then(async () => {
       const testMode = process.env.MOCHI_DESKTOP_TEST === "true";
-      let splashShownAt = 0;
       if (!testMode) {
         splash = await showSplash();
-        splashShownAt = Date.now();
       }
       const dataDir =
         testMode
@@ -585,8 +583,13 @@ else {
       });
       await window.loadURL(server.url);
       if (!testMode) {
-        const remaining = Math.max(0, 1600 - (Date.now() - splashShownAt));
-        if (remaining) await new Promise((resolve) => setTimeout(resolve, remaining));
+        // Wait for the renderer's first committed paint instead of a fixed
+        // 1.6s timer so the splash never lingers or flashes a blank window.
+        await window.webContents
+          .executeJavaScript(
+            "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
+          )
+          .catch(() => {});
         await dismissSplash(splash);
         splash = undefined;
         if (process.platform !== "linux") {

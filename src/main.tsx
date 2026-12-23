@@ -194,7 +194,12 @@ function App() {
       page = <HistoryPage />;
       break;
     case "/explore":
-      page = <Discover />;
+      page =
+        new URLSearchParams(app.search).get("scope") === "all" ? (
+          <FederatedSearch />
+        ) : (
+          <Discover />
+        );
       break;
     case "/workbench":
       page = <ProviderHub />;

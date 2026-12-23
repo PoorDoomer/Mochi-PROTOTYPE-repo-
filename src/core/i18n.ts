@@ -3,6 +3,7 @@ import {
   normalizeInterfaceLanguage,
   type InterfaceLanguageCode,
 } from "../../shared/languages.ts";
+import { readerDictionary } from "./reader-i18n.ts";
 
 type Vars = Record<string, string | number>;
 type Dictionary = Record<string, string>;
@@ -557,6 +558,12 @@ const fr: Dictionary = {
   "In your library": "Dans votre bibliothèque",
   "Not rated": "Non noté",
   "Saved with your rating": "Enregistré avec votre note",
+  "All sources": "Toutes les sources",
+  "Browse a shelf": "Parcourir un rayon",
+  "Page {page}": "Page {page}",
+  "Search scope": "Portée de recherche",
+  "This shelf": "Ce rayon",
+  "Vol. {volume}": "Vol. {volume}",
 };
 
 const es: Dictionary = {
@@ -1099,6 +1106,12 @@ const es: Dictionary = {
   "In your library": "En tu biblioteca",
   "Not rated": "Sin valorar",
   "Saved with your rating": "Guardado con tu valoración",
+  "All sources": "Todas las fuentes",
+  "Browse a shelf": "Explorar un estante",
+  "Page {page}": "Página {page}",
+  "Search scope": "Alcance de búsqueda",
+  "This shelf": "Este estante",
+  "Vol. {volume}": "Vol. {volume}",
 };
 
 const ar: Dictionary = {
@@ -1638,6 +1651,12 @@ const ar: Dictionary = {
   "In your library": "في مكتبتك",
   "Not rated": "غير مقيّم",
   "Saved with your rating": "محفوظ مع تقييمك",
+  "All sources": "جميع المصادر",
+  "Browse a shelf": "تصفّح رفًا",
+  "Page {page}": "الصفحة {page}",
+  "Search scope": "نطاق البحث",
+  "This shelf": "هذا الرف",
+  "Vol. {volume}": "المجلد {volume}",
 };
 
 const ru: Dictionary = {
@@ -2177,6 +2196,12 @@ const ru: Dictionary = {
   "In your library": "В вашей библиотеке",
   "Not rated": "Без оценки",
   "Saved with your rating": "Сохранено с вашей оценкой",
+  "All sources": "Все источники",
+  "Browse a shelf": "Обзор полки",
+  "Page {page}": "Страница {page}",
+  "Search scope": "Область поиска",
+  "This shelf": "Эта полка",
+  "Vol. {volume}": "Том {volume}",
 };
 
 Object.assign(fr, {
@@ -4321,10 +4346,10 @@ Object.assign(ru, {
 // END GENERATED UI EXTRA TRANSLATIONS
 const dictionaries: Record<InterfaceLanguageCode, Dictionary> = {
   en: {},
-  fr,
-  es,
-  ar,
-  ru,
+  fr: { ...fr, ...readerDictionary("fr") },
+  es: { ...es, ...readerDictionary("es") },
+  ar: { ...ar, ...readerDictionary("ar") },
+  ru: { ...ru, ...readerDictionary("ru") },
 };
 
 export function translate(

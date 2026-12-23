@@ -72,6 +72,14 @@ function HistoryRow({
                 ? Math.round(item.progress) + "%"
                 : item.progress + " / " + item.media.total + " " + item.media.unit)
             : ""}
+          {item.reader
+            ? " · " +
+              t("Chapter {number}", {
+                number: item.reader.chapterNumber || item.reader.chapterId,
+              }) +
+              " · " +
+              t("Page {page}", { page: (item.reader.page || 0) + 1 })
+            : ""}
         </p>
         <RatingStars
           value={rating}

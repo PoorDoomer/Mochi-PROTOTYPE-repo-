@@ -34,6 +34,7 @@ import {
   type SearchOptions,
 } from "../../shared/search-catalog";
 import type { Entry, Media } from "../core/types";
+import { canonicalDiscoverySearch } from "../core/discovery-url";
 type SearchFilters = {
   author: string;
   genre: string;
@@ -165,7 +166,12 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
   const t = translator(app.prefs.language);
   const uiLanguage = normalizeInterfaceLanguage(app.prefs.language);
   const uiMangaLanguage = supportedMangaLanguage(uiLanguage);
-  const params = new URLSearchParams(app.search);
+  const canonicalSearch = canonicalDiscoverySearch(app.search);
+  const params = new URLSearchParams(canonicalSearch);
+  useEffect(() => {
+    if (canonicalSearch !== app.search)
+      app.navigate(app.path + canonicalSearch, { replace: true });
+  }, [canonicalSearch, app.search, app.path]);
   const committed = params.get("q") ?? initial;
   const requested = params.get("kind") || "";
   const videoAllowed = canWatchVideo();
@@ -696,6 +702,28 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
   }
   return (
     <>
+      <div
+        className="shelf-options search-scope"
+        role="group"
+        aria-label={t("Search scope")}
+      >
+        <button
+          className="button"
+          onClick={() => {
+            const query = new URLSearchParams();
+            if (kind) query.set("kind", kind);
+            if (format) query.set("format", format);
+            if (query.toString())
+              app.navigate("/explore?" + query.toString());
+            else app.navigate("/explore");
+          }}
+        >
+          {t("Browse a shelf")}
+        </button>
+        <button className="button" aria-pressed="true">
+          {t("All sources")}
+        </button>
+      </div>
       <div
         className="category-tabs search-kinds"
         role="group"

@@ -4,6 +4,7 @@ import { Search, ArrowRight, Sparkles } from "lucide-react";
 import { DailyMix } from "./DailyMix";
 import { recommendations } from "../core/discovery";
 import { useViewState, useUrlState } from "../core/navigation";
+import { canonicalDiscoverySearch } from "../core/discovery-url";
 import { useApp } from "../core/Store";
 import { catalog } from "../core/catalog";
 import { Loading } from "../components/Loading";
@@ -66,12 +67,20 @@ export function Discover() {
         mangaSourcePriority(a, uiLanguage) -
         mangaSourcePriority(b, uiLanguage),
     );
-  const [filters, setFilters] = useUrlState(app, {
-    kind: "mix",
-    q: "",
-    source: "builtin",
-    format: "all",
-  });
+  const canonicalSearch = canonicalDiscoverySearch(app.search);
+  const [filters, setFilters] = useUrlState(
+    { path: app.path, search: canonicalSearch, navigate: app.navigate },
+    {
+      kind: "mix",
+      q: "",
+      source: "builtin",
+      format: "all",
+    },
+  );
+  useEffect(() => {
+    if (canonicalSearch !== app.search)
+      app.navigate(app.path + canonicalSearch, { replace: true });
+  }, [canonicalSearch, app.search, app.path]);
   const { q, source } = filters;
   const legacyFormat = (MANGA_FORMATS as readonly string[]).includes(
     filters.kind,
@@ -483,6 +492,33 @@ export function Discover() {
         <DailyMix />
       ) : (
         <>
+          <div
+            className="shelf-options search-scope"
+            role="group"
+            aria-label={t("Search scope")}
+          >
+            <button
+              className="button"
+              aria-pressed="true"
+              onClick={() => void run()}
+            >
+              {t("This shelf")}
+            </button>
+            <button
+              className="button"
+              onClick={() => {
+                const params = new URLSearchParams({
+                  scope: "all",
+                  kind,
+                  q: draft.trim(),
+                });
+                if (format !== "all") params.set("format", format);
+                app.navigate("/explore?" + params.toString());
+              }}
+            >
+              {t("All sources")}
+            </button>
+          </div>
           <form
             className="discover-search"
             onSubmit={(e) => {

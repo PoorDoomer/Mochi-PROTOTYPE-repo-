@@ -731,7 +731,17 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
     .filter(
       (c) =>
         !filter ||
-        (c.number + " " + c.title).toLowerCase().includes(filter.toLowerCase()),
+        [
+          c.number,
+          c.title,
+          c.group,
+          c.language,
+          c.volume || "",
+          c.id,
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(filter.toLowerCase()),
     );
   const ordered = sortChapters(visible, order);
   const readingOrder = sortChapters(visible, "asc");
@@ -1093,9 +1103,18 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
                   {c.title ? " · " + c.title : ""}
                 </strong>
                 <small>
+                  {c.volume ? t("Vol. {volume}") + " · " : ""}
                   {c.group}
                   {c.pages ? " · " + t("{count} pages", { count: c.pages }) : ""}
                   {saved.has(c.id) ? " · " + t("Saved offline ♡") : ""}
+                  {libraryEntry?.chapterProgress?.[c.id]?.completed
+                    ? " · " + t("Read")
+                    : libraryEntry?.chapterProgress?.[c.id]?.page
+                      ? " · " +
+                        t("Page {page}", {
+                          page: libraryEntry.chapterProgress[c.id].page + 1,
+                        })
+                      : ""}
                 </small>
               </span>
               <ChevronRight size={18} />

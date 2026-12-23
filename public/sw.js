@@ -172,9 +172,28 @@ self.addEventListener("fetch", (event) => {
       const cache = await caches.open(CACHE);
       const cached = await cache.match(key);
       if (cached && url.pathname.startsWith("/assets/")) return cached;
+      if (cached && request.mode === "navigate") {
+        // Serve the precached shell immediately for a warm cold-open, then
+        // refresh it in the background when the network is available.
+        void fetch(
+          new Request(request, { signal: AbortSignal.timeout(5000) }),
+        )
+          .then(async (response) => {
+            if (
+              response.ok &&
+              !url.searchParams.has("setup") &&
+              !/no-store/i.test(response.headers.get("cache-control") || "") &&
+              response.headers.get("content-type")?.startsWith("text/html") &&
+              !url.pathname.startsWith("/api-docs")
+            )
+              await cache.put(key, response.clone());
+          })
+          .catch(() => {});
+        return cached;
+      }
       try {
         const response = await fetch(
-          new Request(request, { signal: AbortSignal.timeout(5000) }),
+          new Request(request, { signal: AbortSignal.timeout(2500) }),
         );
         if (
           response.ok &&

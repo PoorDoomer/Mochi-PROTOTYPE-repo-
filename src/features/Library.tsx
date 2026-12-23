@@ -157,11 +157,18 @@ export function Library({ offline = false }: { offline?: boolean }) {
           a.lastOpenedAt || a.updatedAt || a.addedAt,
         );
       if (sort === "rating") return (b.rating || 0) - (a.rating || 0);
-      if (sort === "unread")
+      if (sort === "unread") {
+        const started = (entry: Entry) =>
+          entry.progress > 0 ||
+          entry.shelf === "In progress" ||
+          Object.values(entry.chapterProgress || {}).some(
+            (chapter) => chapter.page > 0 || chapter.completed,
+          );
         return (
-          Number(b.progress > 0) - Number(a.progress > 0) ||
+          Number(started(a)) - Number(started(b)) ||
           b.addedAt.localeCompare(a.addedAt)
         );
+      }
       if (sort === "year") return (b.media.year || 0) - (a.media.year || 0);
       return b.addedAt.localeCompare(a.addedAt);
     });

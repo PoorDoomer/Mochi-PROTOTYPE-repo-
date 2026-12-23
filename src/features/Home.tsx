@@ -126,8 +126,16 @@ export function Home() {
       ),
     )
     .slice(0, 4);
-  // Opening a title no longer saves it, so an unsaved trail continues here.
-  const recent = reading.length ? [] : app.history.filter((item) => !requiresNativePlayback(mediaFromHistory(item))).slice(0, 4);
+  // Opening a title no longer saves it, so unsaved history stays visible even
+  // when the library already has titles in progress.
+  const readingIds = new Set(reading.map((entry) => entry.media.id));
+  const recent = app.history
+    .filter(
+      (item) =>
+        !readingIds.has(item.mediaId) &&
+        !requiresNativePlayback(mediaFromHistory(item)),
+    )
+    .slice(0, reading.length >= 4 ? 1 : 4 - reading.length);
   function shortcut(
     path: string,
     icon: number,
@@ -173,54 +181,70 @@ export function Home() {
           </button>
         </div>
         <div className="resume-line">
-          {reading.length > 0
-            ? reading.map(({ media, progress, reader }) => (
-                <button
-                  key={media.id}
-                  data-title-id={media.id}
-                  onClick={() => app.resume(media)}
-                >
-                  <Cover media={media} />
-                  <span>
-                    <strong>{media.title}</strong>
-                    <small>
-                      {media.unit === "%"
-                        ? Math.round(progress) + "%"
-                        : progress + " / " + media.total + " " + media.unit}
-                      {reader ? " · " + t("Resume chapter") : ""}
-                    </small>
-                    <span className="progress-track">
-                      <span
-                        style={{
-                          width:
-                            Math.min(
-                              100,
-                              (100 * progress) / Math.max(1, media.total),
-                            ) + "%",
-                        }}
-                      />
-                    </span>
-                  </span>
-                  <ChevronRight />
-                </button>
-              ))
-            : recent.map((item) => (
-                <button
-                  key={item.mediaId}
-                  data-title-id={item.mediaId}
-                  onClick={() => app.resume(mediaFromHistory(item))}
-                >
-                  <Cover media={mediaFromHistory(item)} />
-                  <span>
-                    <strong>{item.media.title}</strong>
-                    <small>
-                      {t("Recently opened")}
-                      {item.rating ? " · " + item.rating + "/5" : ""}
-                    </small>
-                  </span>
-                  <ChevronRight />
-                </button>
-              ))}
+          {reading.map(({ media, progress, reader }) => (
+            <button
+              key={media.id}
+              data-title-id={media.id}
+              onClick={() => app.resume(media)}
+            >
+              <Cover media={media} />
+              <span>
+                <strong>{media.title}</strong>
+                <small>
+                  {media.unit === "%"
+                    ? Math.round(progress) + "%"
+                    : progress + " / " + media.total + " " + media.unit}
+                  {reader
+                    ? " · " +
+                      t("Chapter {number}", {
+                        number: reader.chapterNumber || reader.chapterId,
+                      }) +
+                      " · " +
+                      t("Page {page}", { page: (reader.page || 0) + 1 })
+                    : ""}
+                </small>
+                <span className="progress-track">
+                  <span
+                    style={{
+                      width:
+                        Math.min(
+                          100,
+                          (100 * progress) / Math.max(1, media.total),
+                        ) + "%",
+                    }}
+                  />
+                </span>
+              </span>
+              <ChevronRight />
+            </button>
+          ))}
+          {recent.map((item) => (
+            <button
+              key={item.mediaId}
+              data-title-id={item.mediaId}
+              onClick={() => app.resume(mediaFromHistory(item))}
+            >
+              <Cover media={mediaFromHistory(item)} />
+              <span>
+                <strong>{item.media.title}</strong>
+                <small>
+                  {t("Recently opened")}
+                  {item.reader
+                    ? " · " +
+                      t("Chapter {number}", {
+                        number: item.reader.chapterNumber || item.reader.chapterId,
+                      }) +
+                      " · " +
+                      t("Page {page}", { page: (item.reader.page || 0) + 1 })
+                    : typeof item.progress === "number" && item.progress > 0
+                      ? " · " + Math.round(item.progress) + "%"
+                      : ""}
+                  {item.rating ? " · " + item.rating + "/5" : ""}
+                </small>
+              </span>
+              <ChevronRight />
+            </button>
+          ))}
         </div>
       </section>
     ),
