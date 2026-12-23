@@ -4,6 +4,8 @@ Date created: 2026-12-22
 Source baseline: `main` at `a1b6c1b` / version `4.0.4`  
 Companion audit: [`mochi-5.0-readiness-audit.md`](./mochi-5.0-readiness-audit.md)
 
+> **Execution status (2026-12-23): RELEASED & DEPLOYED.** Mochi 5.0.0 shipped from commit `9c1e192`: Verify run #70 passed, release run #7 published `android-v5.0.0` (signed APK/AAB) and `desktop-v5.0.0` (unsigned Windows/Linux), and production deploy run #14 succeeded with live `/api/health` at `5.0.0`. See [`mochi-5.0-verification.md`](./mochi-5.0-verification.md) for evidence and documented deferred items (Windows/macOS signing, iOS device validation, hosted SMTP/2FA flows, manual screen-reader audit, advanced 5.5 reader work). The checklist below remains the reusable release template/record.
+
 How to use this list:
 - Every **P0 / Release Gate** item must be checked before publishing 5.0.
 - P1 items are required 5.0 scope unless explicitly moved to `5.0.x` with a written decision and user-facing note.

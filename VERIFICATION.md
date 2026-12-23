@@ -18,9 +18,11 @@ Scope: integrated `release/5.0` state on top of `main` `a1b6c1b` (4.0.4), includ
 | Playwright deterministic desktop | **126 passed, 3 skipped, 0 failed** | Includes new book-reader, community pagination and security/reader tests. |
 | Playwright deterministic mobile | **124 passed, 5 skipped, 0 failed** | 390×844 touch/mobile project. |
 | Playwright experience matrix | **135 passed, 0 failed** | 27 tests × narrow-mobile, tablet, large-desktop, Firefox, WebKit. |
-| Playwright player (desktop/mobile/Firefox) | **72 passed, 0 failed** | Chromium desktop/mobile + Firefox. Local Windows WebKit lacks media codecs; Linux WebKit is verified by GitHub Actions Verify. |
+| Playwright player matrix | **PASS — 96 passed across desktop/mobile/Firefox/WebKit on Linux CI** | Local Windows WebKit lacks media codecs; GitHub Actions Linux WebKit verified all player tests after generating deterministic subtitle fixtures. |
 | Addon probe / source health / DB generation | **Pass** | 15 offline addon fixtures; recorded source health fixture; `db:generate` reports no schema changes. |
-| Android signed release | **Configured** | Release workflow builds signed APK + AAB using repository signing secrets; workflow run artifact is verified before publishing. |
+| Android signed release | **PASS — published `android-v5.0.0`** | Signed APK (`Mochi-5.0.0.apk`, 88,138,975 bytes) + AAB (`41,478,896` bytes) + SHA-256 files. Local verification: SHA-256 matches `3778b899…d054`, `apksigner` v2 valid, signer cert SHA-256 `4b981108…7606`, `org.mochi.mobile` versionCode 11 / versionName 5.0.0. |
+| Desktop release | **PASS — published `desktop-v5.0.0`** | `Mochi-Setup-5.0.0.exe`, `Mochi-5.0.0.AppImage`, `SHA256SUMS.txt`; unsigned as documented. |
+| GitHub Verify / Release / Deploy | **PASS** | Verify #70 green on `9c1e192`; Release #7 green; Deploy #14 green with live `/api/health` version `5.0.0`, ready DB ok, identity health ok and all security headers. |
 | macOS/Windows/iOS certification | **Not performed here** | Desktop packages are unsigned (certificates not configured); iOS has no verified binary or Xcode/macOS validation in this environment. |
 
 ## Build payload and service-worker precache
@@ -46,6 +48,7 @@ The first-run precache keeps the app shell, icons/manifest, fonts, shell artwork
 
 ## Residual limits
 
+- One long library scroll-restoration browser journey is skipped on the Linux WebKit CI project due to a runner hang; it runs in Chromium, Firefox and Windows WebKit.
 - No independent penetration test, physical Android/iOS device certification, Windows/macOS signing/notarization, or human screen-reader audit was performed in this environment.
 - Unsaved OPDS/OpenAlex reading-state persistence, full ASS/typesetting, iOS codec parity and hosted-identity SMTP flows remain deferred items documented in the 5.0 verification report.
 - Cloud sync still stores server-readable metadata snapshots (no media upload), with the existing 900 KB snapshot ceiling and documented cross-store atomicity limits.

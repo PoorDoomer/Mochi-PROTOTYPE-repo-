@@ -1,6 +1,6 @@
 # Mochi on Android
 
-Open the [GitHub releases page](https://github.com/PoorDoomer/Mochi-PROTOTYPE-repo-/releases) in your Android browser and choose the latest `Mochi-*-test.apk` asset. Published test builds support Android 7 or later on ARM64 and x86-64; they are **debug-signed** for evaluation, expose WebView debugging and do not represent signed store-ready artifacts. A 5.0 production release is expected to use the `android-v5.0.0` tag only after the release workflow builds, signs and verifies it; confirm the actual published tag before sharing a link. Physical-device validation and signing remain release gates.
+Open the [Android 5.0.0 release](https://github.com/PoorDoomer/Mochi-PROTOTYPE-repo-/releases/tag/android-v5.0.0) in your Android browser and choose **Mochi-5.0.0.apk** for direct sideloading (a signed **Mochi-5.0.0.aab** is attached for Play Store/distribution pipelines). Mochi 5.0.0 supports Android 7 or later on ARM64 and x86-64 and is **production-signed** (APK Signature Scheme v2; signer certificate SHA-256 `4B:98:11:08:5B:88:D1:87:A0:E1:C2:DC:05:8E:5C:DF:B7:49:5F:61:69:97:A4:0C:0D:F1:8D:AE:3E:34:76:06`). Older `*-test.apk` prereleases remain **debug-signed** evaluation builds. Physical-device checks are still recommended before a store rollout; keep the signing keystore backed up for future update continuity.
 
 1. Compare the downloaded file's SHA-256 with the release checksum.
 2. Open the APK in Downloads. If prompted, allow installation from that browser or file manager for this install, then turn that permission back off.
