@@ -36,6 +36,25 @@ jobs:
       - run: npm run build
       - run: npm run verify:release
       - run: node scripts/verify-studio.mjs
+  reader-gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run reader:transition && npm run reader:quality && npm run reader:discovery
+        env:
+          MOCHI_QA_OFFLINE: '1'
   journeys:
     runs-on: ubuntu-latest
     timeout-minutes: 25
