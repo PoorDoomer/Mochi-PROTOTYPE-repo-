@@ -50,7 +50,14 @@ export function Downloads() {
     return () => window.removeEventListener("mochi:chapter-downloads", refresh);
   }, []);
   const complete = tasks.filter((t) => t.status === "complete");
-  const signature = complete.map((t) => t.id + ":" + t.done).join("|");
+  const signature =
+    complete.map((t) => t.id + ":" + t.done).join("|") +
+    "|chapters|" +
+    chapters.map((c) => c.key + ":" + c.pages.length + ":" + c.savedAt).join("|");
+  const checkedCount = new Set([
+    ...complete.map((t) => t.id),
+    ...chapters.map((c) => c.source + ":" + c.chapter),
+  ]).size;
   const check = async () => {
     setChecking(true);
     try {
@@ -58,6 +65,24 @@ export function Downloads() {
       for (const t of complete) {
         const issue = await offlineIssue(t, getFile);
         if (issue) issues.set(t.id, issue);
+      }
+      for (const item of chapters) {
+        const id = item.source + ":" + item.chapter;
+        let issue = "";
+        for (let i = 0; i < item.pages.length; i++) {
+          let blob;
+          try {
+            blob = await getFile(item.key + ":" + i);
+          } catch {
+            issue = "Saved chapter could not be checked";
+            break;
+          }
+          if (!blob?.size || !blob.type.startsWith("image/")) {
+            issue = "Saved chapter is missing page " + (i + 1);
+            break;
+          }
+        }
+        if (issue && !issues.has(id)) issues.set(id, issue);
       }
       setReport({ signature, issues });
     } catch {
@@ -112,7 +137,7 @@ export function Downloads() {
             {t("Protect offline storage")}
           </button>
         )}
-        {complete.length > 0 && (
+        {(complete.length > 0 || chapters.length > 0) && (
           <>
             <button
               className="button primary"
@@ -126,7 +151,7 @@ export function Downloads() {
                 (results.size
                   ? results.size + " downloads need repair"
                   : "All " +
-                    complete.length +
+                    checkedCount +
                     " downloads passed the file check.")}
             </p>
           </>
@@ -202,6 +227,11 @@ export function Downloads() {
           return (
             <div className="setting-row" key={item.key}>
               <span>{item.title} · {item.pages.length} pages</span>
+              {results?.get(item.source + ":" + item.chapter) && (
+                <small role="status">
+                  {results.get(item.source + ":" + item.chapter)}
+                </small>
+              )}
               {mangaId && <button className="button primary" onClick={() =>
                 app.navigate(chapterPath(item.source, mangaId, item.chapter))
               }>{t("Open {title}", { title: item.title })}</button>}

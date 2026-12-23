@@ -7,6 +7,7 @@ import {
   mangaSources,
   mangaPath,
   mangaSourcePriority,
+  supportedMangaLanguage,
 } from "../providers/manga";
 import { exactEdition, discussionWork } from "../../shared/media-identity";
 import { translator } from "../core/i18n";
@@ -30,6 +31,12 @@ export function MangaEditionFinder({ title }: { title: string }) {
   const original = app.entries.find(
     (e) => exactEdition(e.media, { title }) && e.media.kind === "manga",
   )?.media || { title };
+  const originalFormat =
+    "format" in original &&
+    typeof original.format === "string" &&
+    ["manhwa", "manhua", "webtoon"].includes(original.format)
+      ? original.format
+      : "";
   async function search() {
     request.current?.abort();
     const c = new AbortController();
@@ -61,7 +68,10 @@ export function MangaEditionFinder({ title }: { title: string }) {
               {
                 q: title,
                 ...(source.id === "mangadex"
-                  ? { lang: uiLanguage }
+                  ? {
+                      lang: supportedMangaLanguage(uiLanguage) || uiLanguage,
+                      ...(originalFormat ? { format: originalFormat } : {}),
+                    }
                   : {}),
               },
               c.signal,

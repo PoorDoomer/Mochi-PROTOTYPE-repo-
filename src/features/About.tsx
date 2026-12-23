@@ -3,6 +3,7 @@ import { BookOpen, ShieldCheck } from "lucide-react";
 import { api } from "../providers";
 import { useApp } from "../core/Store";
 import { translator } from "../core/i18n";
+import { canWatchVideo } from "../core/nativeStreaming";
 interface SiteInfo {
   name: string;
   operator: string;
@@ -47,9 +48,13 @@ export function About() {
               : t("Mochi is an open-source media home.")}
           </h2>
           <p>
-            {t(
-              "A cozy reader for manga, books, research and films, built in the open and self-hostable by anyone.",
-            )}
+            {canWatchVideo()
+              ? t(
+                  "A cozy reader for manga, books, research and films, built in the open and self-hostable by anyone.",
+                )
+              : t(
+                  "A cozy reader for manga, books and papers. Films and anime live in the Mochi apps — built in the open and self-hostable by anyone.",
+                )}
           </p>
         </div>
         <BookOpen size={54} strokeWidth={1} />

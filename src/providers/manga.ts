@@ -10,6 +10,7 @@ import {
   removeFilesWithPrefix,
 } from "../core/storage";
 import type { Media } from "../core/types";
+export type MangaQuality = "auto" | "high" | "original" | "saver";
 export interface MangaSourceInfo {
   id: string;
   name: string;
@@ -379,14 +380,17 @@ export function clearMangaPagesCache() {
   workspaceSnapshot = undefined;
   addonEndpoints = new Map();
 }
-export function readerImageQuality(): "saver" | "original" {
+export function readerImageQuality(): MangaQuality {
   try {
-    return JSON.parse(localStorage.getItem("mochi.manga.reader") || "{}")
-      .quality === "original"
-      ? "original"
-      : "saver";
+    const prefs = JSON.parse(localStorage.getItem("mochi.manga.reader") || "{}");
+    const q = prefs?.quality;
+    if (q === "original") return "original";
+    if (q === "high") return "high";
+    // Old v1 saves defaulted to "saver"; only v2 marks an explicit Data saver.
+    if (q === "saver" && prefs?.qualityVersion === 2) return "saver";
+    return "auto";
   } catch {
-    return "saver";
+    return "auto";
   }
 }
 /**
@@ -396,7 +400,7 @@ export function readerImageQuality(): "saver" | "original" {
 function pagesCacheKey(
   source: string,
   chapter: string,
-  quality: "saver" | "original",
+  quality: MangaQuality,
 ) {
   return (
     JSON.stringify([source, chapter, quality]) +
@@ -407,7 +411,7 @@ function pagesCacheKey(
 function loadMangaPages(
   source: string,
   chapter: string,
-  quality: "saver" | "original",
+  quality: MangaQuality,
   signal?: AbortSignal,
 ) {
   const key = pagesCacheKey(source, chapter, quality);
@@ -439,7 +443,7 @@ function loadMangaPages(
 export function mangaPages(
   source: string,
   chapter: string,
-  quality: "saver" | "original" = "saver",
+  quality: MangaQuality = "auto",
   signal?: AbortSignal,
 ): Promise<{ pages: MangaPage[] }> {
   if (source === "mochi")
@@ -447,7 +451,10 @@ export function mangaPages(
       signal?.throwIfAborted();
       return { pages: deliveryPages(chapter) };
     });
-  const normalized = quality === "original" ? "original" : "saver";
+  const normalized: MangaQuality =
+    quality === "saver" || quality === "high" || quality === "original"
+      ? quality
+      : "auto";
   return loadMangaPages(source, chapter, normalized, signal).then(
     ({ key, value }) => {
       pagesCache.delete(key);
@@ -486,7 +493,8 @@ export const pageProxy = (
   source?: string,
   options?: {
     width?: number;
-    format?: "webp" | "avif" | "auto";
+    format?: "webp" | "avif" | "auto" | "original";
+    quality?: MangaQuality;
     priority?: "low";
     bypassCache?: boolean;
   },
@@ -494,9 +502,14 @@ export const pageProxy = (
   if (source === "mochi" && /^\/assets\/delivery-[1-6]\.svg$/.test(url))
     return url;
   const params = new URLSearchParams({ url });
-  if (options?.width && Number.isFinite(options.width) && options.width > 0)
-    params.set("w", String(Math.round(options.width)));
-  if (options?.format) params.set("format", options.format);
+  if (options?.quality === "original" || options?.format === "original") {
+    params.set("format", "original");
+  } else {
+    if (options?.width && Number.isFinite(options.width) && options.width > 0)
+      params.set("w", String(Math.round(options.width)));
+    if (options?.format) params.set("format", options.format);
+    if (options?.quality) params.set("quality", options.quality);
+  }
   if (options?.priority === "low") params.set("priority", "low");
   if (options?.bypassCache) params.set("sw", "bypass");
   const endpoint = mangaAddonEndpoint(source);
@@ -812,6 +825,7 @@ export async function downloadChapter(
   signal: AbortSignal,
   mediaId: string,
   mangaId?: string,
+  quality: MangaQuality = readerImageQuality(),
 ) {
   if (!pages.length) throw Error("This chapter has no downloadable pages.");
   if (pages.length > 300)
@@ -844,7 +858,7 @@ export async function downloadChapter(
         const cached = !!blob?.size && blob.type.startsWith("image/");
         if (!blob || !cached) {
           const r = await fetch(
-            pageProxy(p.url, source, { bypassCache: true }),
+            pageProxy(p.url, source, { bypassCache: true, quality }),
             { signal },
           );
           if (!r.ok)

@@ -408,7 +408,7 @@ body:has(.station .mobile-open) {
   .station-bar {
     min-height: 74px;
   }
-  .station .global-search button:last-child {
+  .station .global-search .global-search-shortcut {
     display: none;
   }
 }
@@ -1666,6 +1666,14 @@ body:has(.station .mobile-open) {
   .station :is(.manga-title, .title-page .detail-content) {
     padding: 16px;
     gap: 16px;
+  }
+  .station .manga-title h2 {
+    font-size: clamp(1.5rem, 7vw, 1.95rem);
+  }
+  .station .manga-title .description {
+    max-height: none;
+    overflow: visible;
+    max-width: none;
   }
   .station .discover-search {
     padding: 12px;

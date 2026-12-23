@@ -2,31 +2,54 @@ import { useApp } from "../core/Store";
 import { Clock, BookOpen, Heart, Flame } from "lucide-react";
 import { Empty } from "../components/ui";
 import { translator } from "../core/i18n";
+import { mediaFromHistory } from "../core/history";
+import { catalog } from "../core/catalog";
+function dayKey(value: Date | string) {
+  const date = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(date.getTime())) return "";
+  return (
+    date.getFullYear() +
+    "-" +
+    String(date.getMonth() + 1).padStart(2, "0") +
+    "-" +
+    String(date.getDate()).padStart(2, "0")
+  );
+}
 export function Statistics() {
   const app = useApp(),
     t = translator(app.prefs.language),
     sessions = app.workspace.history,
-    today = new Date().toISOString().slice(0, 10),
+    today = dayKey(new Date()),
     seconds = sessions.reduce((s, h) => s + h.seconds, 0),
     todayMinutes = Math.floor(
       sessions
-        .filter((h) => h.startedAt.startsWith(today))
+        .filter((h) => dayKey(h.startedAt) === today)
         .reduce((s, h) => s + h.seconds, 0) / 60,
     );
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date();
-    d.setUTCDate(d.getUTCDate() - 6 + i);
-    const key = d.toISOString().slice(0, 10);
+    d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() - 6 + i);
+    const key = dayKey(d);
     return {
       key,
-      label: d.toLocaleDateString(undefined, { weekday: "short" }),
+      label: d.toLocaleDateString(app.prefs.language || undefined, {
+        weekday: "short",
+      }),
       minutes: Math.round(
         sessions
-          .filter((h) => h.startedAt.startsWith(key))
+          .filter((h) => dayKey(h.startedAt) === key)
           .reduce((s, h) => s + h.seconds, 0) / 60,
       ),
     };
   });
+  function sessionMedia(mediaId: string) {
+    const entry = app.entries.find((e) => e.media.id === mediaId)?.media;
+    if (entry) return entry;
+    const visit = app.history.find((h) => h.mediaId === mediaId);
+    if (visit) return mediaFromHistory(visit);
+    return catalog.find((m) => m.id === mediaId);
+  }
   return (
     <>
       <div className="intro-banner">
@@ -51,7 +74,11 @@ export function Statistics() {
         </article>
         <article>
           <Clock />
-          <strong>{Math.floor(seconds / 60)} min</strong>
+          <strong>
+            {t("{minutes} min", {
+              minutes: Math.floor(seconds / 60),
+            })}
+          </strong>
           <span>{t("Reading time")}</span>
         </article>
         <article>
@@ -62,7 +89,13 @@ export function Statistics() {
         <article>
           <Flame />
           <strong>
-            {new Set(sessions.map((s) => s.startedAt.slice(0, 10))).size}
+            {
+              new Set(
+                sessions
+                  .map((s) => dayKey(s.startedAt))
+                  .filter(Boolean),
+              ).size
+            }
           </strong>
           <span>{t("Days with a story")}</span>
         </article>
@@ -104,9 +137,12 @@ export function Statistics() {
         </label>
         {app.workspace.goal.enabled && (
           <p>
-            {todayMinutes} / {app.workspace.goal.minutes} minutes today{" "}
+            {t("{done} / {goal} minutes today", {
+              done: todayMinutes,
+              goal: app.workspace.goal.minutes,
+            })}{" "}
             <progress
-              aria-label="Today’s reading goal"
+              aria-label={t("Today’s reading goal")}
               value={todayMinutes}
               max={app.workspace.goal.minutes}
             />
@@ -120,39 +156,47 @@ export function Statistics() {
                 className="bar"
                 style={{ height: Math.max(4, Math.min(120, d.minutes * 3)) }}
               />
-              <small>{d.minutes}m</small>
+              <small>
+                {t("{minutes} min", { minutes: d.minutes })}
+              </small>
             </div>
           ))}
         </div>
       </section>
       <section className="settings-section">
-        <h2>{t("Reading history")}</h2>
+        <h2>{t("Reading sessions")}</h2>
         {sessions.length ? (
           [...sessions]
             .reverse()
             .slice(0, 100)
-            .map((s) => (
-              <div className="setting-row" key={s.id}>
-                <div>
-                  <strong>{s.title}</strong>
-                  <p>
-                    {new Date(s.startedAt).toLocaleString()} ·{" "}
-                    {Math.max(1, Math.round(s.seconds / 60))} min
-                  </p>
+            .map((s) => {
+              const media = sessionMedia(s.mediaId);
+              return (
+                <div className="setting-row" key={s.id}>
+                  <div>
+                    <strong>{s.title}</strong>
+                    <p>
+                      {new Date(s.startedAt).toLocaleString()} ·{" "}
+                      {t("{minutes} min", {
+                        minutes: Math.max(1, Math.round(s.seconds / 60)),
+                      })}
+                    </p>
+                  </div>
+                  {media ? (
+                    <button
+                      className="button"
+                      onClick={() => app.resume(media)}
+                    >
+                      {t("Continue")}
+                    </button>
+                  ) : (
+                    <span className="muted">
+                      {t("Not available on this device")}
+                    </span>
+                  )}
                 </div>
-                <button
-                  className="button"
-                  disabled={!app.entries.some((e) => e.media.id === s.mediaId)}
-                  onClick={() =>
-                    app.resume(
-                      app.entries.find((e) => e.media.id === s.mediaId)!.media,
-                    )
-                  }
-                >
-                  {t("Continue")}
-                </button>
-              </div>
-            ))
+              );
+            })
         ) : (
           <Empty
             icon={Clock}

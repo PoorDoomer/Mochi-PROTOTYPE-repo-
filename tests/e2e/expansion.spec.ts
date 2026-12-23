@@ -119,7 +119,7 @@ test("EPUB scripts and remote images cannot execute or leak to the host", async 
   await page
     .getByRole("button", { name: "Open untrusted", exact: true })
     .click();
-  await page.getByRole("button", { name: "Read / open edition" }).click();
+  await page.getByRole("button", { name: "Read now", exact: true }).click();
   await expect(
     page
       .frameLocator(".epub-reader iframe")

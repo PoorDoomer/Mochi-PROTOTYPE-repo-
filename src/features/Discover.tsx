@@ -25,6 +25,28 @@ import type { Media, MediaKind } from "../core/types";
 import { translator } from "../core/i18n";
 import { normalizeInterfaceLanguage } from "../../shared/languages";
 
+const MANGA_FORMATS = ["manhwa", "manhua", "webtoon"] as const;
+const isMangaFormat = (value: string) =>
+  value === "all" || (MANGA_FORMATS as readonly string[]).includes(value);
+function matchesFormat(m: Media, format: string) {
+  if (format === "all") return true;
+  const tags = (m.tags || []).map((tag) => String(tag).toLowerCase());
+  if (format === "manhwa")
+    return (
+      m.format === "manhwa" ||
+      tags.some((tag) => /manhwa|webtoon/.test(tag))
+    );
+  if (format === "manhua")
+    return m.format === "manhua" || tags.some((tag) => /manhua/.test(tag));
+  if (format === "webtoon")
+    return (
+      String(m.format || "") === "webtoon" ||
+      m.format === "manhwa" ||
+      tags.some((tag) => /webtoon|manhwa/.test(tag))
+    );
+  return true;
+}
+
 export function Discover() {
   const app = useApp();
   const t = translator(app.prefs.language);
@@ -50,16 +72,29 @@ export function Discover() {
     source: "builtin",
     format: "all",
   });
-  const { q, source, format } = filters;
+  const { q, source } = filters;
+  const legacyFormat = (MANGA_FORMATS as readonly string[]).includes(
+    filters.kind,
+  );
+  const kindParam = legacyFormat ? "manga" : filters.kind;
+  const format = legacyFormat
+    ? filters.kind
+    : isMangaFormat(filters.format)
+      ? filters.format
+      : "all";
   const videoAllowed = canWatchVideo();
   const allowedKind = (value: string) => videoAllowed || !isVideoKind(value);
   const visibleKinds = Object.entries(kindLabels).filter(([k]) =>
     allowedKind(k),
   );
-  const blockedKind = !allowedKind(filters.kind);
+  const blockedKind = !allowedKind(kindParam);
+  const validKindParam =
+    kindParam === "mix" ||
+    (Object.hasOwn(kindLabels, kindParam) && allowedKind(kindParam));
   const mix =
     blockedKind ||
-    (filters.kind === "mix" && !q && source === "builtin" && format === "all");
+    !validKindParam ||
+    (kindParam === "mix" && !q && source === "builtin" && format === "all");
   const [signals] = useViewState("discover-signals", () => app.entries.slice());
   const [day] = useViewState("discover-day", () =>
     new Date().toISOString().slice(0, 10),
@@ -67,21 +102,44 @@ export function Discover() {
   const [sort, setSort] = useViewState("discover-sort", "source");
   const [draft, setDraft] = useState(q);
   const kind: MediaKind =
-    Object.hasOwn(kindLabels, filters.kind) && allowedKind(filters.kind)
-      ? (filters.kind as MediaKind)
+    kindParam !== "mix" &&
+    Object.hasOwn(kindLabels, kindParam) &&
+    allowedKind(kindParam)
+      ? (kindParam as MediaKind)
       : videoAllowed
         ? "anime"
         : "book";
   useEffect(() => {
-    if (!blockedKind) return;
-    request.current?.abort();
-    setFilters({
-      kind: "mix",
-      q: "",
-      source: "builtin",
-      format: "all",
-    });
-  }, [blockedKind]);
+    if (blockedKind) {
+      request.current?.abort();
+      setFilters({
+        kind: "mix",
+        q: "",
+        source: "builtin",
+        format: "all",
+      });
+      return;
+    }
+    if (legacyFormat) {
+      setFilters((current) => ({
+        ...current,
+        kind: "manga",
+        format: current.kind,
+      }));
+      return;
+    }
+    if (!validKindParam) {
+      setFilters((current) => ({
+        ...current,
+        kind: "mix",
+        source: "builtin",
+        format: "all",
+      }));
+      return;
+    }
+    if (!isMangaFormat(filters.format))
+      setFilters((current) => ({ ...current, format: "all" }));
+  }, [blockedKind, legacyFormat, validKindParam, filters.kind, filters.format]);
   const [items, setItems] = useViewState<Media[]>("discover-items", []);
   const [complete, setComplete] = useViewState("discover-complete", false);
   const [resultKey, setResultKey] = useViewState("discover-key", "");
@@ -116,8 +174,16 @@ export function Discover() {
     (a) =>
       a.enabled && a.catalogs.some((c) => c.type === type || c.type === kind),
   );
+  // English readers get Asura's dedicated manhwa catalogue; everyone else
+  // reads manhwa through MangaDex in their interface language when supported.
   const builtinMangaSource =
-    format === "manhwa" ? "asura" : preferredMangaSource;
+    format === "manhwa"
+      ? uiLanguage === "en"
+        ? "asura"
+        : uiMangaLanguage
+          ? "mangadex"
+          : preferredMangaSource
+      : preferredMangaSource;
   const builtinMangaName =
     mangaSources.find((s) => s.id === builtinMangaSource)?.name || "manga";
   const choices =
@@ -127,7 +193,7 @@ export function Discover() {
             id: "builtin",
             name:
               format === "manhwa"
-                ? t("Manhwa · Asura")
+                ? t("Manhwa") + " · " + builtinMangaName
                 : t("Readable manga · {name}", { name: builtinMangaName }),
           },
           ...orderedMangaSources.map((s) => ({ id: s.id, name: s.name })),
@@ -186,7 +252,9 @@ export function Discover() {
           ).values(),
         ].filter(
           (m) =>
-            m.kind === kind && m.title.toLowerCase().includes(q.toLowerCase()),
+            m.kind === kind &&
+            m.title.toLowerCase().includes(q.toLowerCase()) &&
+            matchesFormat(m, format),
         );
       } else if (
         kind === "manga" &&
@@ -268,16 +336,11 @@ export function Discover() {
       const visibleResults = videoAllowed
         ? results
         : results.filter((m) => m.localFile || !isVideoKind(m.kind));
-      setItems(
-        format === "manhwa"
-          ? visibleResults.filter(
-              (m) =>
-                m.format === "manhwa" ||
-                m.tags.some((t) => /manhwa|webtoon/i.test(t)),
-            )
-          : visibleResults,
+      const formattedResults = visibleResults.filter((m) =>
+        matchesFormat(m, format),
       );
-      setHasMore(pagedSearch && visibleResults.length >= 20);
+      setItems(formattedResults);
+      setHasMore(pagedSearch && formattedResults.length >= 20);
     } catch (e) {
       if (!signal.aborted) {
         setError((e as Error).message);
@@ -305,9 +368,10 @@ export function Discover() {
         nextPage,
       );
       if (controller.signal.aborted) return;
-      const visible = videoAllowed
+      const visible = (videoAllowed
         ? more
-        : more.filter((m) => m.localFile || !isVideoKind(m.kind));
+        : more.filter((m) => m.localFile || !isVideoKind(m.kind))
+      ).filter((m) => matchesFormat(m, format));
       setItems((previous) => {
         const map = new Map(
           previous.map((m) => [m.id + "@" + m.source, m]),
@@ -348,7 +412,6 @@ export function Discover() {
     )
       return;
     request.current?.abort();
-    setItems([]);
     setComplete(false);
     setError("");
     setFilters((f) => ({
@@ -449,7 +512,6 @@ export function Discover() {
               aria-label={t("Search source")}
               onChange={(e) => {
                 request.current?.abort();
-                setItems([]);
                 setComplete(false);
                 setFilters((f) => ({
                   ...f,
@@ -477,11 +539,14 @@ export function Discover() {
           <div className="shelf-options">
             <button
               className="text-link"
-              onClick={() =>
-                app.navigate(
-                  "/search?" + new URLSearchParams({ kind, q: draft.trim() }),
-                )
-              }
+              onClick={() => {
+                const params = new URLSearchParams({
+                  kind,
+                  q: draft.trim(),
+                });
+                if (format !== "all") params.set("format", format);
+                app.navigate("/search?" + params);
+              }}
             >
               {t("Search all {kind} sources", {
                 kind: t(kindLabels[kind]).toLowerCase(),
@@ -509,7 +574,7 @@ export function Discover() {
               )}
           </div>
           <div className="results-caption">
-            <strong>
+            <strong role="status" aria-busy={loading}>
               {loading
                 ? t("Refreshing this shelf…")
                 : t("{count} titles", { count: ordered.length })}
@@ -541,11 +606,14 @@ export function Discover() {
               </button>
               <p>{t("Your library and other sources are still available.")}</p>
             </div>
-          ) : loading ? (
+          ) : loading && !items.length ? (
             <Loading label={t("Mochi is gathering a fresh shelf…")} />
           ) : items.length ? (
             <>
-              <div className="media-grid library-grid">
+              <div
+                className="media-grid library-grid"
+                aria-busy={loading}
+              >
                 {ordered.map((m, index) => (
                   <MediaCard
                     key={m.id + "@" + m.source}

@@ -235,15 +235,18 @@ function App() {
             </button>
           </div>
         );
-      } else if (readerRoute)
+      } else if (readerRoute) {
+        const readerSource = readerRoute[1];
+        const readerId = decodeURIComponent(readerRoute[2]);
         page = (
           <MangaReader
-            key={app.path}
-            source={readerRoute[1]}
-            id={decodeURIComponent(readerRoute[2])}
+            key={readerSource + "/" + readerId}
+            source={readerSource}
+            id={readerId}
             chapter={decodeURIComponent(readerRoute[3])}
           />
         );
+      }
       else if (titleRoute)
         page = (
           <MangaTitle

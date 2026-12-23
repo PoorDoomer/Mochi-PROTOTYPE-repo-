@@ -59,6 +59,17 @@ export interface AnchorRef {
   v: number;
   format: "epub" | "pdf" | "comic";
 }
+/**
+ * Per-chapter reading state, keyed by chapter id. `page` is the 0-based index
+ * of the current page (same as `Entry.reader.page`); `pages` is the chapter's
+ * page count.
+ */
+export interface ChapterProgressEntry {
+  page: number;
+  pages: number;
+  completed: boolean;
+  updatedAt?: string;
+}
 export interface Entry {
   media: Media;
   progress: number;
@@ -71,9 +82,15 @@ export interface Entry {
     mangaId: string;
     chapterId: string;
     page: number;
+    /** 1-based chapter number within the work, when the source exposes it. */
+    chapterNumber?: number;
+    /** Total chapters in the work, when the source exposes it. */
+    chapterTotal?: number;
     /** Durable anchor reference for the saved page (see core/anchors). */
     anchor?: AnchorRef;
   };
+  /** Bounded map of chapter id -> per-chapter reading state. */
+  chapterProgress?: Record<string, ChapterProgressEntry>;
   position?: {
     kind: "file" | "video";
     page?: number;

@@ -24,6 +24,7 @@ import { Modal, SignIn, Empty, Cover } from "../components/ui";
 import { api } from "../providers";
 import type { Media, Thread } from "../core/types";
 import { normalizedTitle } from "../../shared/media-identity";
+import { canWatchVideo } from "../core/nativeStreaming";
 
 const REPLY_PAGE_SIZE = 50;
 interface ForumReply {
@@ -115,9 +116,11 @@ function scopeNumber(scope: string) {
   return null;
 }
 
+const videoCategories = new Set(["Anime", "Movies"]);
 export function Community() {
   const app = useApp();
   const tr = translator(app.prefs.language);
+  const video = canWatchVideo();
   const [filters, setFilters] = useUrlState(app, {
     category: "All discussions",
     sort: "new",
@@ -466,9 +469,13 @@ export function Community() {
         <div>
           <h2>{mediaTitle || tr("What are you into lately?")}</h2>
           <p>
-            {tr(
-              "Discuss a title, chapter or episode with people from every source.",
-            )}
+            {video
+              ? tr(
+                  "Discuss a title, chapter or episode with people from every source.",
+                )
+              : tr(
+                  "Discuss a title or chapter with readers from every source.",
+                )}
           </p>
         </div>
         <button
@@ -526,23 +533,44 @@ export function Community() {
           </div>
           <div className="library-tabs community-category-tabs">
             {[
-              "All discussions",
-              "Anime",
-              "Manga",
-              "Books",
-              "Movies",
-              "Research",
-              "General",
-            ].map((c) => (
-              <button
-                key={c}
-                className={category === c ? "active" : ""}
-                aria-pressed={category === c}
-                onClick={() => setCategory(c)}
-              >
-                {tr(c)}
-              </button>
-            ))}
+              ["All discussions", "All discussions"],
+              ["Anime", "Anime"],
+              ["Manga", "Manga"],
+              ["Books", "Books"],
+              ["Movies", "Movies"],
+              ["Research", "Papers"],
+              ["General", "General"],
+            ].map(([value, label]) => {
+              const nativeOnly = !video && videoCategories.has(value);
+              return (
+                <button
+                  key={value}
+                  className={
+                    (category === value ? "active " : "") +
+                    (nativeOnly ? "native-only" : "")
+                  }
+                  aria-pressed={category === value}
+                  aria-label={tr(label)}
+                  aria-description={
+                    nativeOnly ? tr("Native apps only") : undefined
+                  }
+                  title={
+                    nativeOnly ? tr("Watch in the Mochi apps") : undefined
+                  }
+                  onClick={() => setCategory(value)}
+                >
+                  {tr(label)}
+                  {nativeOnly && (
+                    <span
+                      className="native-only-tag"
+                      aria-hidden="true"
+                    >
+                      {tr("In apps")}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
           <div className="filter-bar community-filter-bar">
             <div className="inline-search">
@@ -769,14 +797,20 @@ export function Community() {
                     onChange={(e) => setTopic(e.target.value)}
                   >
                     {[
-                      "General",
-                      "Anime",
-                      "Manga",
-                      "Books",
-                      "Movies",
-                      "Research",
-                    ].map((t) => (
-                      <option key={t}>{t}</option>
+                      ["General", "General"],
+                      ...(video
+                        ? [
+                            ["Anime", "Anime"],
+                            ["Movies", "Movies"],
+                          ]
+                        : []),
+                      ["Manga", "Manga"],
+                      ["Books", "Books"],
+                      ["Research", "Papers"],
+                    ].map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {tr(label)}
+                      </option>
                     ))}
                   </select>
                 </label>

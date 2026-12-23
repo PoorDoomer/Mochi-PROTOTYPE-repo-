@@ -21,6 +21,7 @@ import { preloadIntent, titleIntentProps } from "../core/preload";
 import { canWatchVideo, isVideoKind } from "../core/nativeStreaming";
 import { Mascot } from "./Mascot";
 import { translator } from "../core/i18n";
+import { progressCaption } from "../core/progress";
 export function Modal({
   title,
   children,
@@ -52,7 +53,7 @@ export function Modal({
         aria-modal="true"
         aria-label={title}
       >
-        <header className="modal-head">
+        <div className="modal-head">
           <h2>{title}</h2>
           <button
             className="icon-button"
@@ -61,7 +62,7 @@ export function Modal({
           >
             <X size={20} />
           </button>
-        </header>
+        </div>
         {children}
       </div>
     </div>
@@ -124,7 +125,7 @@ export const kindLabels = {
   manga: "Manga",
   book: "Books",
   movie: "Movies",
-  paper: "Research",
+  paper: "Papers",
   series: "Series",
 };
 export function FormatStamp({ kind }: { kind: string }) {
@@ -162,10 +163,30 @@ export function MediaCard({
   const app = useApp();
   const t = translator(app.prefs.language);
   const action = t(actionLabel(media, entry));
-  const percent =
-    entry && media.total > 0
-      ? Math.max(0, Math.min(100, (entry.progress / media.total) * 100))
-      : 0;
+  // Manga entries with chapter metadata store progress as a whole-work
+  // percentage (0..100), not a count out of `media.total` chapters.
+  const chapterAware = Boolean(
+    entry &&
+      media.kind === "manga" &&
+      entry.reader &&
+      typeof entry.reader.chapterNumber === "number" &&
+      Number.isFinite(entry.reader.chapterNumber),
+  );
+  const percent = entry
+    ? chapterAware
+      ? Math.max(0, Math.min(100, entry.progress))
+      : media.total > 0
+        ? Math.max(0, Math.min(100, (entry.progress / media.total) * 100))
+        : 0
+    : 0;
+  const caption = entry ? progressCaption(media, entry) : "";
+  const creator = (media.creator ?? "").trim();
+  const shownCreator =
+    creator === ""
+      ? (media.source ?? "").trim()
+      : creator.toLowerCase() === "manga source"
+        ? ""
+        : creator;
   const intent = titleIntentProps(media);
   return (
     <article className="media-card">
@@ -219,7 +240,8 @@ export function MediaCard({
         />
       )}
       <p className="card-creator">
-        {t(kindLabels[media.kind])} · {media.creator}
+        {t(kindLabels[media.kind])}
+        {shownCreator ? " · " + shownCreator : ""}
       </p>
       <button
         className="button card-resume"
@@ -244,12 +266,18 @@ export function MediaCard({
             />
           </div>
           <div className="progress-caption">
-            <span>
-              {media.unit === "%"
-                ? t("Read")
-                : entry.progress + " / " + media.total + " " + media.unit}
-            </span>
-            <span>{Math.round(percent)}%</span>
+            {chapterAware ? (
+              <span>{caption}</span>
+            ) : (
+              <>
+                <span>
+                  {media.unit === "%"
+                    ? t("Read")
+                    : entry.progress + " / " + media.total + " " + media.unit}
+                </span>
+                <span>{Math.round(percent)}%</span>
+              </>
+            )}
           </div>
         </>
       ) : null}

@@ -277,17 +277,58 @@ export function worldImageReferer(url) {
 
 const txt = (node) => node?.textContent?.trim().replace(/\s+/g, " ") || "";
 const attr = (node, name) => node?.getAttribute(name) || "";
-const stripHtml = (value) =>
-  String(value || "")
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&#0?39;|&#x27;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/\s+/g, " ")
-    .trim();
+const ENTITIES = {
+  nbsp: " ",
+  amp: "&",
+  quot: '"',
+  apos: "'",
+  lt: "<",
+  gt: ">",
+  hellip: "…",
+  mdash: "—",
+  ndash: "–",
+  lsquo: "‘",
+  rsquo: "’",
+  ldquo: "“",
+  rdquo: "”",
+  middot: "·",
+  bull: "•",
+  copy: "©",
+  reg: "®",
+  trade: "™",
+};
+function decodeEntities(value) {
+  return String(value ?? "")
+    .replace(/&#x([0-9a-f]+);?/gi, (_, code) => {
+      try {
+        return String.fromCodePoint(parseInt(code, 16));
+      } catch {
+        return "";
+      }
+    })
+    .replace(/&#(\d+);?/g, (_, code) => {
+      try {
+        return String.fromCodePoint(Number(code));
+      } catch {
+        return "";
+      }
+    })
+    .replace(/&([a-z][a-z0-9]+);/gi, (match, name) => {
+      return ENTITIES[name.toLowerCase()] ?? match;
+    });
+}
+const stripHtml = (value) => {
+  const raw = String(value ?? "");
+  const strip = (input) =>
+    input
+      .replace(/<(script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+      .replace(/<!--[\s\S]*?-->/g, " ")
+      .replace(/<[^>]*>/g, " ");
+  let plain = decodeEntities(strip(raw));
+  // Some WordPress/Arabic feeds return double-encoded HTML; normalize twice.
+  plain = decodeEntities(strip(plain));
+  return plain.replace(/\s+/g, " ").trim();
+};
 const cleanNumber = (value) => {
   const match = String(value || "").match(
     /(?:chapter|chapitre|chap|ch\.?|cap[ií]tulo|capitolo|bölüm|tom|vol(?:ume)?|فصل|第)?\s*([0-9]+(?:\.[0-9]+)?)/i,

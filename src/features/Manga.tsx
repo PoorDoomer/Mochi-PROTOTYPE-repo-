@@ -21,6 +21,7 @@ import { fileKeys } from "../core/storage";
 import { delivery } from "../core/originals";
 import { enqueueMany } from "../core/downloads";
 import { useViewState, withParams } from "../core/navigation";
+import { visitEntry } from "../core/history";
 import { useApp } from "../core/Store";
 import {
   chapterIntentProps,
@@ -56,6 +57,57 @@ import type { Media } from "../core/types";
 import { translator } from "../core/i18n";
 import { normalizeInterfaceLanguage } from "../../shared/languages";
 
+const HTML_ENTITIES: Record<string, string> = {
+  nbsp: " ",
+  amp: "&",
+  quot: '"',
+  apos: "'",
+  lt: "<",
+  gt: ">",
+  hellip: "…",
+  mdash: "—",
+  ndash: "–",
+  lsquo: "‘",
+  rsquo: "’",
+  ldquo: "“",
+  rdquo: "”",
+  middot: "·",
+  bull: "•",
+};
+/** Defensive plain-text fallback for descriptions cached before server cleanup. */
+function plainText(value: unknown) {
+  const strip = (input: string) =>
+    input
+      .replace(/<(script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+      .replace(/<!--[\s\S]*?-->/g, " ")
+      .replace(/<[^>]*>/g, " ");
+  const decode = (input: string) =>
+    input
+      .replace(/&#x([0-9a-f]+);?/gi, (_, code: string) => {
+        try {
+          return String.fromCodePoint(parseInt(code, 16));
+        } catch {
+          return "";
+        }
+      })
+      .replace(/&#(\d+);?/g, (_, code: string) => {
+        try {
+          return String.fromCodePoint(Number(code));
+        } catch {
+          return "";
+        }
+      })
+      .replace(/&([a-z][a-z0-9]+);/gi, (match, name: string) =>
+        HTML_ENTITIES[name.toLowerCase()] ?? match,
+      );
+  let text = decode(strip(String(value ?? "")));
+  text = decode(strip(text));
+  return text.replace(/\s+/g, " ").trim();
+}
+const isMangaLanguageValue = (value: string) =>
+  value === "all" ||
+  mangaReadingLanguages.some((language) => language.code === value);
+
 export function MangaBrowser({
   initial = "",
   initialSource = "mangafreak",
@@ -78,9 +130,11 @@ export function MangaBrowser({
     }
   }
   const initialLanguageFilter = (() => {
+    const fromUrl = params.get("lang");
+    if (fromUrl && isMangaLanguageValue(fromUrl)) return fromUrl;
     try {
       const stored = localStorage.getItem("mochi.manga.browseLanguage");
-      if (stored) return stored;
+      if (stored && isMangaLanguageValue(stored)) return stored;
     } catch {}
     return supportedMangaLanguage(uiLanguage) || "all";
   })();
@@ -151,13 +205,11 @@ export function MangaBrowser({
     setComplete(false);
     setFailedOffset(offset);
     const activeLanguage = languageOverride ?? languageFilter;
-    if (!offset) {
-      setItems([]);
-      setNext(null);
-    }
-    app.navigate(withParams(app.path, { source: s, q: q.trim() }), {
-      replace: true,
-    });
+    if (!offset) setNext(null);
+    app.navigate(
+      withParams(app.path, { source: s, q: q.trim(), lang: activeLanguage }),
+      { replace: true },
+    );
     setSearched(true);
     try {
       const r = await mangaApi<{ items: Media[]; next: number | null }>(
@@ -205,20 +257,19 @@ export function MangaBrowser({
     try {
       if (localStorage.getItem("mochi.manga.browseLanguage")) return;
     } catch {}
+    if (new URLSearchParams(app.search).get("lang")) return;
     const next = supportedMangaLanguage(uiLanguage) || "all";
     setLanguageFilter(next);
-    if (next !== "all") savePreferredMangaLanguage(next);
     const current = mangaSources.find((item) => item.id === source);
     const mustSwitch =
       next !== "all" &&
       current &&
       current.id !== "mangadex" &&
       !mangaSourceLanguageMatches(current, next);
+    clearMangaSearchCache();
     if (mustSwitch) {
       clearAuto();
       setSource("mangadex");
-      setItems([]);
-      setNext(null);
       void run("mangadex", search, 0, next);
     } else {
       clearAuto();
@@ -287,6 +338,11 @@ export function MangaBrowser({
       </form>
       <div className="browse-heading">
         <h2>{t("Browse by source")}</h2>
+        {loading && items.length > 0 && (
+          <span className="chapter-count" role="status">
+            {t("Loading…")}
+          </span>
+        )}
         <div className="view-switch" role="group" aria-label={t("Manga view")}>
           <button
             aria-pressed={layout === "grid"}
@@ -311,25 +367,28 @@ export function MangaBrowser({
             aria-label={t("Reading language")}
             value={languageFilter}
             onChange={(e) => {
-              const value = e.target.value;
+              const value = isMangaLanguageValue(e.target.value)
+                ? e.target.value
+                : "all";
+              clearAuto();
               setLanguageFilter(value);
               try {
                 localStorage.setItem("mochi.manga.browseLanguage", value);
               } catch {}
+              // The browse filter is saved as the chapter preference only when
+              // the reader explicitly chooses a language in this control.
               if (value !== "all") savePreferredMangaLanguage(value);
               const current = mangaSources.find((s) => s.id === source);
-              if (
+              const nextSource =
                 value !== "all" &&
                 current &&
                 current.id !== "mangadex" &&
                 !mangaSourceLanguageMatches(current, value)
-              ) {
-                clearAuto();
-                setSource("mangadex");
-                setItems([]);
-                setNext(null);
-                void run("mangadex", search, 0, value);
-              }
+                  ? "mangadex"
+                  : source;
+              if (nextSource !== source) setSource(nextSource);
+              clearMangaSearchCache();
+              void run(nextSource, search, 0, value);
             }}
           >
             <option value="all">{t("All languages")}</option>
@@ -360,7 +419,6 @@ export function MangaBrowser({
             onClick={() => {
               clearAuto();
               setSource(s.id);
-              setItems([]);
               setNext(null);
               void run(s.id);
             }}
@@ -407,6 +465,7 @@ export function MangaBrowser({
         className="manga-results browse-results"
         data-view={layout}
         aria-label={t("Manga results")}
+        aria-busy={loading}
       >
         {items.map((m, index) => (
           <button
@@ -423,9 +482,12 @@ export function MangaBrowser({
             <span>
               <strong>{m.title}</strong>
               <small>
-                {m.creator && m.creator !== "Manga source"
-                  ? m.creator
-                  : m.source}
+                {(() => {
+                  const creator = plainText(m.creator);
+                  return creator && creator !== "Manga source"
+                    ? creator
+                    : m.source;
+                })()}
               </small>
             </span>
             <ChevronRight size={18} />
@@ -477,6 +539,10 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
     [saved, setSaved] = useState<Set<string>>(new Set()),
     [filter, setFilter] = useViewState("chapter-filter", ""),
     [selected, setSelected] = useState<Set<string>>(new Set()),
+    [fallback, setFallback] = useState<{
+      requested: string;
+      shown: string;
+    } | null>(null),
     [order, setOrder] = useState<ChapterOrder>(() => readChapterOrder());
   function changeOrder(next: ChapterOrder) {
     setOrder(next);
@@ -516,20 +582,59 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
     const c = new AbortController();
     setLoading(true);
     setError("");
-    setChapters([]);
     setLoadedLanguage("");
-    setNext(null);
     saveLanguage(source, id, language);
-    (async () =>
-      !navigator.onLine
+    (async () => {
+      const requested = language;
+      let result = !navigator.onLine
         ? await chapterWindow(source, id, "", c.signal)
-        : await chapterList(source, id, language, 0, c.signal))()
-      .then((d) => {
+        : await chapterList(source, id, requested, 0, c.signal);
+      if (c.signal.aborted) return;
+      if (!result.chapters.length && navigator.onLine && requested !== "all") {
+        const known = media?.languages?.length
+          ? media.languages
+          : (await mangaDetails(source, id, c.signal).catch(() => undefined))
+              ?.languages || [];
         if (c.signal.aborted) return;
-        setChapters(d.chapters);
-        setNext(d.next);
-        setLoadedLanguage(language);
-      })
+        const available = [...new Set(known.filter(Boolean))].filter(
+          (candidate) => candidate !== requested,
+        );
+        const preferred = preferredMangaLanguage();
+        available.sort(
+          (a, b) =>
+            Number(b === preferred) - Number(a === preferred) ||
+            Number(b === "en") - Number(a === "en"),
+        );
+        for (const candidate of available) {
+          try {
+            const alt = await chapterList(
+              source,
+              id,
+              candidate,
+              0,
+              c.signal,
+            );
+            if (c.signal.aborted) return;
+            if (alt.chapters.length) {
+              result = alt;
+              saveLanguage(source, id, candidate);
+              setFallback({ requested, shown: candidate });
+              setChapters(alt.chapters);
+              setNext(alt.next);
+              setLoadedLanguage(candidate);
+              setLanguage(candidate);
+              return;
+            }
+          } catch {
+            if (c.signal.aborted) return;
+          }
+        }
+      }
+      setFallback(null);
+      setChapters(result.chapters);
+      setNext(result.next);
+      setLoadedLanguage(requested);
+    })()
       .catch((e) => {
         if (!c.signal.aborted) setError(e.message);
       })
@@ -637,13 +742,30 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
       return next.size === previous.size ? previous : next;
     });
   }, [chapters]);
-  const last = app.entries.find((e) => e.media.id === media?.id)?.reader;
+  const libraryEntry = media
+    ? app.entries.find((e) => e.media.id === media.id)
+    : undefined;
+  const historyVisit = app.history.find(
+    (item) => item.mediaId === (media?.id || source + ":" + id),
+  );
+  const visit = historyVisit ? visitEntry(historyVisit) : undefined;
+  const last = libraryEntry?.reader ?? visit?.reader;
   const resume =
     last?.source === source &&
     last.mangaId === id &&
     visible.find((c) => c.id === last.chapterId);
   const start = resume || readingOrder[0];
   const resumeIndex = resume ? readingOrder.indexOf(resume) : 0;
+  const resumedPage =
+    resume && typeof last?.page === "number" ? Math.max(0, last.page) + 1 : 0;
+  const inLibrary = Boolean(libraryEntry);
+  const languageName = (code: string) =>
+    new Intl.DisplayNames([app.prefs.language || "en"], {
+      type: "language",
+    }).of(code) ||
+    mangaReadingLanguages.find((language) => language.code === code)?.label ||
+    code;
+  const description = plainText(media?.description);
   const nextDownloads = readingOrder
     .slice(resumeIndex)
     .filter((c) => !saved.has(c.id))
@@ -691,13 +813,15 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
               {media.source} · {t("YOUR READING CORNER")}
             </span>
             <h2 dir={rtl ? "rtl" : undefined}>{media.title}</h2>
-            <p
-              className="description"
-              dir={rtl ? "rtl" : undefined}
-              lang={language || undefined}
-            >
-              {media.description}
-            </p>
+            {description && (
+              <p
+                className="description"
+                dir={rtl ? "rtl" : undefined}
+                lang={language || undefined}
+              >
+                {description}
+              </p>
+            )}
             <div className="row">
               {start && (
                 <button
@@ -707,18 +831,27 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
                 >
                   <BookOpen size={17} />
                   {resume
-                    ? t("Resume chapter {number}", {
-                        number: start.number || start.title || "special",
-                      })
+                    ? resumedPage > 1
+                      ? t("Resume chapter {number} · page {page}", {
+                          number: start.number || start.title || "special",
+                          page: resumedPage,
+                        })
+                      : t("Resume chapter {number}", {
+                          number: start.number || start.title || "special",
+                        })
                     : t("Read chapter {number}", {
                         number: start.number || start.title || "special",
                       })}
                 </button>
               )}
-              <button className="button" onClick={() => app.add(media)}>
-                {app.entries.some((e) => e.media.id === media.id)
-                  ? t("In your library ♡")
-                  : t("Add to library")}
+              <button
+                className="button"
+                disabled={inLibrary}
+                onClick={() => {
+                  if (!inLibrary) app.add(media);
+                }}
+              >
+                {inLibrary ? t("In your library ♡") : t("Add to library")}
               </button>
               <button
                 className="button"
@@ -749,6 +882,7 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
             {selectedVisible.length > 0
               ? ` · ${selectedVisible.length} selected`
               : ""}
+            {loading && chapters.length > 0 ? ` · ${t("Loading…")}` : ""}
           </span>
         </div>
         <div className="chapter-toolbar">
@@ -762,6 +896,7 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
                   setFilter("");
                   setLimit(80);
                   setSelected(new Set());
+                  setFallback(null);
                   setLanguage(e.target.value);
                 }}
               >
@@ -869,8 +1004,21 @@ export function MangaTitle({ source, id }: { source: string; id: string }) {
           </button>
         </div>
       )}
+      {fallback && (
+        <div className="reader-notice" role="status">
+          <p>
+            {t(
+              "No {requested} chapters for this edition — showing {shown} instead.",
+              {
+                requested: languageName(fallback.requested),
+                shown: languageName(fallback.shown),
+              },
+            )}
+          </p>
+        </div>
+      )}
       {loading && !chapters.length && <Loading />}
-      <div className="chapter-list">
+      <div className="chapter-list" aria-busy={loading}>
         {!visible.length && filter && (
           <button className="button" onClick={() => setFilter("")}>
             {t("No matches · Clear filter")}

@@ -31,6 +31,9 @@ import {
   Clock,
   Check,
   Globe,
+  Wrench,
+  ArrowRight,
+  type LucideIcon,
 } from "lucide-react";
 import { useViewState } from "../core/navigation";
 import { useApp } from "../core/Store";
@@ -38,26 +41,132 @@ import { useDesktopUpdate } from "../core/desktopUpdate";
 import { sharedForum } from "../core/community";
 
 import { useFocusScope } from "../core/focus";
-import { routeInfo } from "../core/routes";
+import { navSection, routeInfo } from "../core/routes";
 import { canWatchVideo } from "../core/nativeStreaming";
 import { Modal } from "./ui";
 import { interfaceLanguages, translator } from "../core/i18n";
 import { normalizeInterfaceLanguage } from "../../shared/languages";
+
+function platformShortcut() {
+  const platform =
+    typeof navigator === "undefined"
+      ? ""
+      : navigator.platform ||
+        (navigator as Navigator & { userAgentData?: { platform?: string } })
+          .userAgentData?.platform ||
+        navigator.userAgent ||
+        "";
+  return /mac|iphone|ipad|ipod/i.test(platform) ? "⌘ K" : "Ctrl K";
+}
+const searchIntents = [
+  {
+    id: "manhwa",
+    keys: ["manhwa", "webtoon", "manhua"],
+    label: "Browse Manhwa",
+    path: "/explore?kind=manga&format=manhwa",
+    videoOnly: false,
+  },
+  {
+    id: "manga",
+    keys: ["manga", "comic", "comics"],
+    label: "Browse Manga",
+    path: "/explore?kind=manga",
+    videoOnly: false,
+  },
+  {
+    id: "books",
+    keys: ["books", "book", "novel", "novels"],
+    label: "Browse Books",
+    path: "/explore?kind=book",
+    videoOnly: false,
+  },
+  {
+    id: "papers",
+    keys: ["papers", "paper", "research", "doi"],
+    label: "Browse Papers",
+    path: "/explore?kind=paper",
+    videoOnly: false,
+  },
+  {
+    id: "anime",
+    keys: ["anime"],
+    label: "Browse Anime",
+    path: "/explore?kind=anime",
+    videoOnly: true,
+  },
+  {
+    id: "movies",
+    keys: ["movies", "movie", "films", "film"],
+    label: "Browse Movies",
+    path: "/explore?kind=movie",
+    videoOnly: true,
+  },
+] as const;
+
 function GlobalSearch({ open }: { open: () => void }) {
   const app = useApp();
   const t = translator(app.prefs.language);
   const [query, setQuery] = useViewState("quick-query", "");
-  const timer = useRef<number | null>(null);
-  function clearAuto() {
-    if (timer.current !== null) {
-      window.clearTimeout(timer.current);
-      timer.current = null;
-    }
+  const [focused, setFocused] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const video = canWatchVideo();
+  const hint = platformShortcut();
+  const value = query.trim();
+  const lowered = value.toLowerCase();
+  function searchUrl(term: string) {
+    return "/search" + (term ? "?q=" + encodeURIComponent(term) : "");
   }
-  useEffect(() => clearAuto, []);
-  function searchUrl(value: string) {
-    return (
-      "/search" + (value.trim() ? "?q=" + encodeURIComponent(value.trim()) : "")
+  const matched = value
+    ? searchIntents
+        .filter(
+          (intent) =>
+            (!intent.videoOnly || video) &&
+            intent.keys.some(
+              (key) => key.startsWith(lowered) || lowered.startsWith(key),
+            ),
+        )
+        .slice(0, 3)
+    : [];
+  const videoIntent =
+    value && !video && /anime|movie|film|series|watch/.test(lowered)
+      ? lowered.includes("movie") ||
+        lowered.includes("film") ||
+        lowered.includes("series")
+        ? t("Watch movies in the Mochi apps")
+        : t("Watch anime in the Mochi apps")
+      : null;
+  const options = [
+    ...matched.map((intent) => ({
+      id: intent.id,
+      label: t(intent.label),
+      path: intent.path,
+    })),
+    ...(videoIntent
+      ? [{ id: "apps", label: videoIntent, path: "/guide?q=watch" }]
+      : []),
+    ...(value
+      ? [
+          {
+            id: "everywhere",
+            label: t("Search everywhere for “{query}”", { query: value }),
+            path: searchUrl(value),
+          },
+        ]
+      : []),
+  ];
+  const listOpen = focused && options.length > 0;
+  function go(path: string) {
+    const searching = path === "/search" || path.startsWith("/search?");
+    if (searching) {
+      try {
+        sessionStorage.setItem("mochi.autofocus-search", "1");
+      } catch {}
+    }
+    setFocused(false);
+    setActiveIndex(-1);
+    app.navigate(
+      path,
+      searching ? { replace: location.pathname === "/search" } : {},
     );
   }
   return (
@@ -66,50 +175,109 @@ function GlobalSearch({ open }: { open: () => void }) {
       role="search"
       onSubmit={(e) => {
         e.preventDefault();
-        clearAuto();
-        app.navigate(searchUrl(query));
+        if (listOpen && activeIndex >= 0 && options[activeIndex])
+          go(options[activeIndex].path);
+        else go(searchUrl(value));
       }}
     >
-      <button aria-label={t("Submit search")}>
+      <button type="submit" aria-label={t("Submit search")}>
         <Search size={19} />
       </button>
       <input
         type="search"
+        role="combobox"
         aria-label={t("Search all media")}
+        aria-expanded={listOpen}
+        aria-controls="global-search-suggestions"
+        aria-autocomplete="list"
+        aria-activedescendant={
+          listOpen && activeIndex >= 0
+            ? "global-search-option-" + options[activeIndex]?.id
+            : undefined
+        }
+        autoComplete="off"
         maxLength={150}
         placeholder={
-          canWatchVideo()
+          video
             ? t("Search manga, books, movies…")
             : t("Search manga, books, papers…")
         }
         value={query}
+        onFocus={() => setFocused(true)}
+        onBlur={(e) => {
+          if (
+            !(e.relatedTarget instanceof Node) ||
+            !e.currentTarget.form?.contains(e.relatedTarget)
+          ) {
+            setFocused(false);
+            setActiveIndex(-1);
+          }
+        }}
         onChange={(e) => {
-          const value = e.target.value;
-          setQuery(value);
-          clearAuto();
-          timer.current = window.setTimeout(() => {
-            timer.current = null;
-            // Clearing the field outside the search page should not navigate.
-            if (!value.trim() && location.pathname !== "/search") return;
-            if (location.pathname !== "/search")
-              try {
-                // Hand keyboard focus to the big search bar on the search page.
-                sessionStorage.setItem("mochi.autofocus-search", "1");
-              } catch {}
-            app.navigate(searchUrl(value), {
-              replace: location.pathname === "/search",
-            });
-          }, 350);
+          setQuery(e.target.value);
+          setActiveIndex(-1);
+          setFocused(true);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            if (options.length)
+              setActiveIndex((index) => (index + 1) % options.length);
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            if (options.length)
+              setActiveIndex(
+                (index) => (index <= 0 ? options.length : index) - 1,
+              );
+          } else if (e.key === "Escape") {
+            setFocused(false);
+            setActiveIndex(-1);
+          }
         }}
       />
       <button
         type="button"
+        className="global-search-shortcut"
         aria-label={t("Open command palette")}
         title={t("Jump to… (Ctrl + K)")}
         onClick={open}
       >
-        <kbd>⌘ K</kbd>
+        <kbd>{hint}</kbd>
       </button>
+      {listOpen && (
+        <div
+          className="search-intents"
+          id="global-search-suggestions"
+          role="listbox"
+          aria-label={t("Search suggestions")}
+        >
+          {options.map((option, index) => (
+            <button
+              key={option.id}
+              id={"global-search-option-" + option.id}
+              type="button"
+              role="option"
+              aria-selected={activeIndex === index}
+              tabIndex={-1}
+              className={
+                "search-intent" +
+                (activeIndex === index ? " active" : "") +
+                (option.id === "everywhere" ? " everywhere" : "")
+              }
+              onMouseEnter={() => setActiveIndex(index)}
+              onClick={() => go(option.path)}
+            >
+              {option.id === "everywhere" ? (
+                <Search size={16} aria-hidden="true" />
+              ) : (
+                <Compass size={16} aria-hidden="true" />
+              )}
+              <span>{option.label}</span>
+              <ArrowRight size={14} aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+      )}
     </form>
   );
 }
@@ -117,6 +285,20 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const app = useApp();
   const t = translator(app.prefs.language);
   const update = useDesktopUpdate();
+  const appVersion = import.meta.env?.VITE_MOCHI_VERSION || "5.0.0";
+  useEffect(() => {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta)
+      meta.setAttribute(
+        "content",
+        {
+          sakura: "#fffaf7",
+          matcha: "#fafbf7",
+          lavender: "#faf9fd",
+          midnight: "#181523",
+        }[app.prefs.theme] || "#fffaf6",
+      );
+  }, [app.prefs.theme]);
   const [compact, setCompact] = useState(
     () => localStorage.getItem("mochi.sidebar") === "compact",
   );
@@ -253,33 +435,133 @@ export function Shell({ children }: { children: React.ReactNode }) {
       document.removeEventListener("keydown", escape);
     };
   }, [profile]);
-  const nav = [
-    ["/", t("Home"), House],
-    ["/explore", t("Discover"), Compass],
-    ["/manga", t("Read manga"), BookOpen],
-    ["/library", t("My library"), Library],
-    ["/history", t("History"), Clock],
-    ["/community", t("Community"), MessageCircle],
-    ["/workbench", t("Library tools"), Blocks],
-    ["/sources", t("Sources & addons"), Blocks],
-    ["/downloads", t("Offline downloads"), Download],
-    ["/statistics", t("Reading history"), BarChart3],
-  ] as const;
+  // One destination registry feeds the drawer, top bar, mobile dock, profile
+  // menu, command palette and the "What's new" release actions.
+  type PlacementSlot = "drawer" | "top" | "dock" | "profile";
+  type Placement = Partial<Record<PlacementSlot, number>>;
+  const destinations: {
+    id: string;
+    path: string;
+    label: string;
+    icon: LucideIcon;
+    placements: Placement;
+  }[] = [
+    {
+      id: "home",
+      path: "/",
+      label: "Home",
+      icon: House,
+      placements: { drawer: 0, top: 0, dock: 0 },
+    },
+    {
+      id: "discover",
+      path: "/explore",
+      label: "Discover",
+      icon: Compass,
+      placements: { drawer: 1, top: 1, dock: 1 },
+    },
+    {
+      id: "manga",
+      path: "/manga",
+      label: "Read manga",
+      icon: BookOpen,
+      placements: { drawer: 2 },
+    },
+    {
+      id: "search",
+      path: "/search",
+      label: "Search",
+      icon: Search,
+      placements: { dock: 2 },
+    },
+    {
+      id: "library",
+      path: "/library",
+      label: "My library",
+      icon: Library,
+      placements: { drawer: 3, top: 2, dock: 3 },
+    },
+    {
+      id: "history",
+      path: "/history",
+      label: "History",
+      icon: Clock,
+      placements: { drawer: 4, profile: 1 },
+    },
+    {
+      id: "community",
+      path: "/community",
+      label: "Community",
+      icon: MessageCircle,
+      placements: { drawer: 5, top: 3, dock: 4 },
+    },
+    {
+      id: "workbench",
+      path: "/workbench",
+      label: "Library tools",
+      icon: Wrench,
+      placements: { drawer: 6 },
+    },
+    {
+      id: "sources",
+      path: "/sources",
+      label: "Sources & addons",
+      icon: Blocks,
+      placements: { drawer: 7, profile: 3 },
+    },
+    {
+      id: "downloads",
+      path: "/downloads",
+      label: "Offline downloads",
+      icon: Download,
+      placements: { drawer: 8, profile: 5 },
+    },
+    {
+      id: "statistics",
+      path: "/statistics",
+      label: "Reading stats",
+      icon: BarChart3,
+      placements: { drawer: 9, profile: 2 },
+    },
+    {
+      id: "accounts",
+      path: "/accounts",
+      label: "Account & sync",
+      icon: Globe,
+      placements: { profile: 0 },
+    },
+    {
+      id: "appearance",
+      path: "/appearance",
+      label: "Make it yours",
+      icon: Palette,
+      placements: { profile: 4 },
+    },
+  ];
+  const placed = (slot: PlacementSlot) =>
+    destinations
+      .filter((d) => d.placements[slot] !== undefined)
+      .sort(
+        (a, b) =>
+          (a.placements[slot] ?? 0) - (b.placements[slot] ?? 0),
+      );
+  const nav = placed("drawer");
+  const topNav = placed("top");
+  const links = placed("dock");
+  const profileLinks = placed("profile");
   const rawRoute = routeInfo(app.path);
   const route = {
     ...rawRoute,
     label: t(rawRoute.label),
     title: t(rawRoute.title),
   };
-  const links = [
-    ["/", t("Home"), House],
-    ["/explore", t("Discover"), Compass],
-    ["/search", t("Search"), Search],
-    ["/library", t("Library"), Library],
-    ["/community", t("Forum"), MessageCircle],
-  ] as const;
-  const section = route.group === "/manga" ? "/explore" : route.group;
-  const activeIndex = links.findIndex(([url]) => url === section);
+  const section = navSection(app.path);
+  const dockActive = (id: string, path: string) => {
+    if (route.group === "/search") return id === "search";
+    if (id === "search") return false;
+    return section === path;
+  };
+  const activeIndex = links.findIndex((d) => dockActive(d.id, d.path));
   const night = app.prefs.theme === "midnight";
   const day = useRef(night ? "sakura" : app.prefs.theme);
   const home = app.path === "/";
@@ -350,30 +632,35 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
         <span className="nav-label">{t("Your space")}</span>
-        <nav>
-          {nav.map(([path, label, Icon]) => (
-            <button
-              key={path}
-              aria-label={label}
-              title={label}
-              onClick={() => {
-                app.navigate(path);
-                setMobile(false);
-              }}
-              className={"nav-item " + (route.group === path ? "active" : "")}
-              aria-current={route.group === path ? "page" : undefined}
-            >
-              <Icon size={19} />
-              <span>{label}</span>
-              {path === "/library" && app.entries.length > 0 && (
-                <span className="nav-count">{app.entries.length}</span>
-              )}
-              {path === "/history" && app.history.length > 0 && (
-                <span className="nav-count">{app.history.length}</span>
-              )}
-              {route.group === path && <span className="active-dot" />}
-            </button>
-          ))}
+        <nav aria-label={t("Sections")}>
+          {nav.map((dest) => {
+            const label = t(dest.label);
+            const Icon = dest.icon;
+            const active = section === dest.path;
+            return (
+              <button
+                key={dest.path}
+                aria-label={label}
+                title={label}
+                onClick={() => {
+                  app.navigate(dest.path);
+                  setMobile(false);
+                }}
+                className={"nav-item " + (active ? "active" : "")}
+                aria-current={active ? "page" : undefined}
+              >
+                <Icon size={19} />
+                <span>{label}</span>
+                {dest.path === "/library" && app.entries.length > 0 && (
+                  <span className="nav-count">{app.entries.length}</span>
+                )}
+                {dest.path === "/history" && app.history.length > 0 && (
+                  <span className="nav-count">{app.history.length}</span>
+                )}
+                {active && <span className="active-dot" />}
+              </button>
+            );
+          })}
         </nav>
         <div className="sidebar-bottom">
           {!narrow && (
@@ -396,8 +683,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
             aria-label={t("Make it yours")}
             title={t("Make it yours")}
             className={
-              "nav-item " + (app.path === "/appearance" ? "active" : "")
+              "nav-item " + (section === "/appearance" ? "active" : "")
             }
+            aria-current={section === "/appearance" ? "page" : undefined}
             onClick={() => {
               app.navigate("/appearance");
               setMobile(false);
@@ -405,11 +693,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
           >
             <Palette size={19} />
             <span>{t("Make it yours")}</span>
+            {section === "/appearance" && <span className="active-dot" />}
           </button>
           <button
             aria-label={t("Admin dashboard")}
             title={t("Admin dashboard")}
-            className={"nav-item " + (app.path === "/admin" ? "active" : "")}
+            className={"nav-item " + (section === "/admin" ? "active" : "")}
+            aria-current={section === "/admin" ? "page" : undefined}
             onClick={() => {
               app.navigate("/admin");
               setMobile(false);
@@ -417,11 +707,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
           >
             <ShieldCheck size={19} />
             <span>{t("Admin dashboard")}</span>
+            {section === "/admin" && <span className="active-dot" />}
           </button>
           <button
-            className="sidebar-help"
+            className={"sidebar-help" + (section === "/guide" ? " active" : "")}
             aria-label={t("A little help")}
             title={t("A little help")}
+            aria-current={section === "/guide" ? "page" : undefined}
             onClick={() => {
               app.navigate("/guide");
               setMobile(false);
@@ -433,7 +725,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <div className="sidebar-version">
             <span>{t("Made for your kind of magic")}</span>
             <span>
-              {`v${(import.meta.env?.VITE_MOCHI_VERSION || "5.0.0").split(".").slice(0, 2).join(".")} ♡`}
+              {`v${appVersion.split(".").slice(0, 2).join(".")} ♡`}
             </span>
           </div>
         </div>
@@ -462,29 +754,24 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </button>
             {brand}
             <nav className="station-nav" aria-label={t("Main")}>
-              {nav
-                .filter(([path]) =>
-                  ["/", "/explore", "/library", "/community"].includes(path),
-                )
-                .map(([path, label, Icon]) => {
-                  const active =
-                    route.group === path ||
-                    (path === "/explore" &&
-                      ["/search", "/manga"].includes(route.group));
-                  return (
-                    <button
-                      key={path}
-                      className={"nav-item" + (active ? " active" : "")}
-                      title={label}
-                      aria-label={label}
-                      aria-current={active ? "page" : undefined}
-                      onClick={() => app.navigate(path)}
-                    >
-                      <Icon size={18} />
-                      <span>{label}</span>
-                    </button>
-                  );
-                })}
+              {topNav.map((dest) => {
+                const label = t(dest.label);
+                const Icon = dest.icon;
+                const active = section === dest.path;
+                return (
+                  <button
+                    key={dest.path}
+                    className={"nav-item" + (active ? " active" : "")}
+                    title={label}
+                    aria-label={label}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => app.navigate(dest.path)}
+                  >
+                    <Icon size={18} />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
             </nav>
             {route.group === "/search" ? (
               <button
@@ -665,22 +952,21 @@ export function Shell({ children }: { children: React.ReactNode }) {
                           {t("Sign in or create account")}
                         </a>
                       ))}
-                    {[
-                      ["/accounts", t("Account & sync")],
-                      ["/history", t("Recently opened")],
-                      ["/statistics", t("Reading stats")],
-                      ["/sources", t("Sources & addons")],
-                      ["/appearance", t("Make it yours")],
-                      ["/downloads", t("Offline downloads")],
-                    ].map(([url, name]) => (
+                    {profileLinks.map((dest) => (
                       <button
-                        key={url}
+                        key={dest.path}
+                        aria-current={
+                          section === dest.path ? "page" : undefined
+                        }
+                        className={
+                          section === dest.path ? "active" : undefined
+                        }
                         onClick={() => {
                           setProfile(false);
-                          app.navigate(url);
+                          app.navigate(dest.path);
                         }}
                       >
-                        {name}
+                        {t(dest.label)}
                       </button>
                     ))}
                     {signedIn &&
@@ -794,21 +1080,26 @@ export function Shell({ children }: { children: React.ReactNode }) {
             aria-hidden="true"
             hidden={activeIndex < 0}
           />
-          {links.map(([url, label, Icon]) => (
-            <a
-              key={url}
-              href={url}
-              aria-current={section === url ? "page" : undefined}
-              onClick={(e) => {
-                if (e.ctrlKey || e.metaKey || e.shiftKey) return;
-                e.preventDefault();
-                app.navigate(url);
-              }}
-            >
-              <Icon size={21} />
-              <span>{label}</span>
-            </a>
-          ))}
+          {links.map((dest) => {
+            const label = t(dest.label);
+            const Icon = dest.icon;
+            const active = dockActive(dest.id, dest.path);
+            return (
+              <a
+                key={dest.path}
+                href={dest.path}
+                aria-current={active ? "page" : undefined}
+                onClick={(e) => {
+                  if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+                  e.preventDefault();
+                  app.navigate(dest.path);
+                }}
+              >
+                <Icon size={21} />
+                <span>{label}</span>
+              </a>
+            );
+          })}
         </nav>
       )}
       {palette && (
@@ -854,19 +1145,22 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 </button>
               ))}
             {nav
-              .filter(([, label]) => label.toLowerCase().includes(jump))
-              .map(([url, label, Icon]) => (
-                <button
-                  key={url}
-                  onClick={() => {
-                    setPalette(false);
-                    app.navigate(url);
-                  }}
-                >
-                  <Icon size={17} />
-                  {label}
-                </button>
-              ))}
+              .filter((dest) => t(dest.label).toLowerCase().includes(jump))
+              .map((dest) => {
+                const Icon = dest.icon;
+                return (
+                  <button
+                    key={dest.path}
+                    onClick={() => {
+                      setPalette(false);
+                      app.navigate(dest.path);
+                    }}
+                  >
+                    <Icon size={17} />
+                    {t(dest.label)}
+                  </button>
+                );
+              })}
           </div>
         </Modal>
       )}
@@ -925,13 +1219,32 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 )}
               </section>
             )}
-            <span className="pill">{t("VERSION 4.0")}</span>
-            <h3>{t("Your media has a new home ✿")}</h3>
+            <span className="pill">
+              {t("VERSION {version}", { version: appVersion })}
+            </span>
+            <h3>{t("A cozier, clearer reading home")}</h3>
             <p>
               {t(
-                "Read The Last Delivery from the home page, explore books and manga or pick up a chapter on your library shelf.",
+                "Reader-first on the web: browse manga, books and papers, then pick up right where you left off.",
               )}
             </p>
+            <ul className="release-highlights">
+              <li>
+                {t(
+                  "Cinematic films and anime stay in the Mochi apps for Android, iOS and desktop.",
+                )}
+              </li>
+              <li>
+                {t(
+                  "A calmer title page, one clear reading action and full synopses.",
+                )}
+              </li>
+              <li>
+                {t(
+                  "Manga, manhwa and books share one search bar with quick browsing intents.",
+                )}
+              </li>
+            </ul>
             <p>
               {t(
                 "Press / to search or Ctrl + K to jump to a title, shelf or page.",

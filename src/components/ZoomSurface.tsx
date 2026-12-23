@@ -5,11 +5,14 @@ export function ZoomSurface({
   children,
   pageKey,
   onZoom,
+  onStep,
   controls = true,
 }: {
   children: ReactNode;
   pageKey: string;
   onZoom?: (n: number) => void;
+  /** Called with +1/-1 for touch edge taps and horizontal swipes at zoom 1. */
+  onStep?: (direction: number) => void;
   controls?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -22,7 +25,13 @@ export function ZoomSurface({
     moved = useRef(false),
     velocity = useRef({ x: 0, y: 0, t: 0 }),
     momentum = useRef<number | undefined>(undefined),
-    lastTap = useRef({ t: 0, x: 0, y: 0 });
+    lastTap = useRef({ t: 0, x: 0, y: 0 }),
+    gesture = useRef<{
+      id: number;
+      x: number;
+      y: number;
+      time: number;
+    } | null>(null);
 
   function stopMomentum() {
     if (momentum.current !== undefined) {
@@ -162,10 +171,24 @@ export function ZoomSurface({
         }
       }}
       onPointerDown={(e) => {
-        if ((e.target as HTMLElement | null)?.closest?.(".zoom-controls")) return;
+        if (
+          (e.target as HTMLElement | null)?.closest?.(
+            ".zoom-controls,button,a,input,select,textarea,label",
+          )
+        )
+          return;
         stopMomentum();
         points.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
         moved.current = false;
+        gesture.current =
+          points.current.size === 1
+            ? {
+                id: e.pointerId,
+                x: e.clientX,
+                y: e.clientY,
+                time: performance.now(),
+              }
+            : null;
         if (zoomRef.current > 1)
           e.currentTarget.setPointerCapture(e.pointerId);
         if (points.current.size === 2) {
@@ -182,6 +205,12 @@ export function ZoomSurface({
         const old = points.current.get(e.pointerId);
         if (!old) return;
         points.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (
+          gesture.current?.id === e.pointerId &&
+          Math.hypot(e.clientX - gesture.current.x, e.clientY - gesture.current.y) >
+            12
+        )
+          moved.current = true;
         if (points.current.size === 2 && previous.current) {
           const [a, b] = [...points.current.values()];
           const distance = Math.hypot(a.x - b.x, a.y - b.y);
@@ -214,31 +243,62 @@ export function ZoomSurface({
         }
       }}
       onPointerUp={(e) => {
+        const start = gesture.current?.id === e.pointerId ? gesture.current : null;
+        gesture.current = null;
         points.current.delete(e.pointerId);
         previous.current = null;
         if (points.current.size > 0) return;
-        if (zoomRef.current <= 1 && e.pointerType === "touch" && !moved.current) {
-          const now = performance.now();
-          const previousTap = lastTap.current;
+        if (zoomRef.current <= 1 && e.pointerType === "touch" && start) {
+          const dx = e.clientX - start.x;
+          const dy = e.clientY - start.y;
+          const elapsed = performance.now() - start.time;
           if (
-            now - previousTap.t < 300 &&
-            Math.hypot(e.clientX - previousTap.x, e.clientY - previousTap.y) <
-              32
+            onStep &&
+            !window.getSelection()?.toString().trim() &&
+            Math.abs(dx) > 56 &&
+            Math.abs(dx) > Math.abs(dy) * 1.4
           ) {
-            lastTap.current = { t: 0, x: 0, y: 0 };
-            stopMomentum();
-            applyZoom(2, e.clientX, e.clientY, {
-              x: e.clientX,
-              y: e.clientY,
-            });
-            moved.current = true;
+            onStep(dx < 0 ? 1 : -1);
             return;
           }
-          lastTap.current = { t: now, x: e.clientX, y: e.clientY };
+          if (!moved.current) {
+            const now = performance.now();
+            const previousTap = lastTap.current;
+            if (
+              now - previousTap.t < 300 &&
+              Math.hypot(e.clientX - previousTap.x, e.clientY - previousTap.y) <
+                32
+            ) {
+              lastTap.current = { t: 0, x: 0, y: 0 };
+              stopMomentum();
+              applyZoom(2, e.clientX, e.clientY, {
+                x: e.clientX,
+                y: e.clientY,
+              });
+              moved.current = true;
+              return;
+            }
+            lastTap.current = { t: now, x: e.clientX, y: e.clientY };
+            if (onStep && elapsed < 450) {
+              const rect = containerRef.current?.getBoundingClientRect();
+              if (rect && rect.width > 0) {
+                const ratio = (e.clientX - rect.left) / rect.width;
+                if (ratio < 0.22) {
+                  onStep(-1);
+                  return;
+                }
+                if (ratio > 0.78) {
+                  onStep(1);
+                  return;
+                }
+              }
+            }
+          }
         }
         if (zoomRef.current > 1) startMomentum();
       }}
       onPointerCancel={(e) => {
+        gesture.current = null;
         points.current.delete(e.pointerId);
         previous.current = null;
       }}

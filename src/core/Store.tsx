@@ -194,6 +194,23 @@ export function Store({ children }: { children: React.ReactNode }) {
       "--custom-accent",
       /^#[a-f0-9]{6}$/i.test(prefs.accent) ? prefs.accent : "",
     );
+    const themeColors: Record<string, string> = {
+      sakura: "#fcfafb",
+      matcha: "#fafbf7",
+      lavender: "#faf9fd",
+      midnight: "#24222c",
+    };
+    let meta = document.head?.querySelector?.(
+      'meta[name="theme-color"]',
+    ) as HTMLMetaElement | null;
+    if (!meta && document.head) {
+      meta = document.createElement("meta");
+      meta.setAttribute("name", "theme-color");
+      document.head.appendChild(meta);
+    }
+    meta?.setAttribute("content", themeColors[prefs.theme] || "#fcfafb");
+    document.documentElement.style.colorScheme =
+      prefs.theme === "midnight" ? "dark" : "light";
   }, [prefs]);
   useEffect(() => {
     try {
@@ -283,6 +300,9 @@ export function Store({ children }: { children: React.ReactNode }) {
               lastOpenedAt: visit?.lastOpenedAt,
               ...(visit?.rating ? { rating: visit.rating } : {}),
               ...(visit?.reader ? { reader: visit.reader } : {}),
+              ...(visit?.chapterProgress
+                ? { chapterProgress: visit.chapterProgress }
+                : {}),
               ...(visit?.position ? { position: visit.position } : {}),
               ...(visit?.videoPositions ? { videoPositions: visit.videoPositions } : {}),
             },

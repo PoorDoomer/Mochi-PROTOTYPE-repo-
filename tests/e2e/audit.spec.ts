@@ -399,7 +399,7 @@ test("offline navigation shares one cached shell and resumes a local reader", as
   });
   await page.getByRole("button", { name: "Open journey", exact: true }).click();
   await page
-    .getByRole("button", { name: "Read / open edition", exact: true })
+    .getByRole("button", { name: "Read now", exact: true })
     .click();
   const route = new URL(page.url()).pathname;
   await page.evaluate(() => navigator.serviceWorker.ready);

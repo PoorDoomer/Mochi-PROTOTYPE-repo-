@@ -6,6 +6,8 @@ import {
   safeArtworkUrl,
   type ArtworkMedia,
 } from "../core/artwork";
+import { useApp } from "../core/Store";
+import { translator } from "../core/i18n";
 
 /**
  * Stremio-style loading artwork: full-bleed blurred backdrop with the title's
@@ -27,6 +29,8 @@ export function MediaLoadingScreen({
   className?: string;
   onCancel?: () => void;
 }) {
+  const app = useApp();
+  const t = translator(app.prefs.language);
   const artwork = mediaArtwork(media);
   const backdrop = mediaBackdrop(media);
   const coverUrl = safeArtworkUrl(media?.cover);
@@ -37,7 +41,7 @@ export function MediaLoadingScreen({
   const background = backdrop && backdrop !== failedBackdrop ? backdrop : "";
   const poster =
     !logo && cover && cover !== failedBackdrop ? cover : undefined;
-  const title = media?.title || "Mochi";
+  const title = media?.title || t("Mochi");
 
   useEffect(() => {
     setFailedLogo("");
@@ -114,7 +118,7 @@ export function MediaLoadingScreen({
             className="button media-loading-cancel"
             onClick={onCancel}
           >
-            Cancel
+            {t("Cancel")}
           </button>
         )}
       </div>

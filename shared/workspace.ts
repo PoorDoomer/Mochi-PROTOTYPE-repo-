@@ -310,9 +310,46 @@ export function validateSnapshot(raw: unknown): Snapshot {
         !string(e.reader.mangaId, 500) ||
         !string(e.reader.chapterId, 500) ||
         !Number.isInteger(e.reader.page) ||
-        e.reader.page < 0)
+        e.reader.page < 0 ||
+        (e.reader.chapterNumber !== undefined &&
+          (!Number.isInteger(e.reader.chapterNumber) ||
+            e.reader.chapterNumber < 1 ||
+            e.reader.chapterNumber > 100000)) ||
+        (e.reader.chapterTotal !== undefined &&
+          (!Number.isInteger(e.reader.chapterTotal) ||
+            e.reader.chapterTotal < 1 ||
+            e.reader.chapterTotal > 100000)))
     )
       throw Error("Invalid manga position.");
+    if (e.chapterProgress !== undefined) {
+      const progress = e.chapterProgress;
+      if (
+        !progress ||
+        typeof progress !== "object" ||
+        Array.isArray(progress) ||
+        Object.keys(progress).length > 2000
+      )
+        throw Error("Invalid chapter progress.");
+      for (const [key, value] of Object.entries(progress)) {
+        if (!key || key.length > 300)
+          throw Error("Invalid chapter progress.");
+        if (!value || typeof value !== "object" || Array.isArray(value))
+          throw Error("Invalid chapter progress.");
+        const entry = value as unknown as Record<string, unknown>;
+        if (
+          !Number.isInteger(entry.page) ||
+          (entry.page as number) < 0 ||
+          (entry.page as number) > 100000 ||
+          !Number.isInteger(entry.pages) ||
+          (entry.pages as number) < 0 ||
+          (entry.pages as number) > 100000 ||
+          typeof entry.completed !== "boolean" ||
+          (entry.updatedAt !== undefined &&
+            (typeof entry.updatedAt !== "string" || entry.updatedAt.length > 60))
+        )
+          throw Error("Invalid chapter progress.");
+      }
+    }
   }
   for (const k of ["reducedMotion", "hero", "mascot"] as const)
     if (typeof p[k] !== "boolean") throw Error("Invalid appearance switch.");

@@ -209,7 +209,9 @@ test("manga reader handles image failures, modes, direction, resume and offline 
   await expect(page.getByAltText("Manga page 1")).toBeVisible();
   await page.goto("/downloads");
   await page.getByRole("button", { name: "Delete chapter", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Saved chapter removed.");
+  await expect(
+    page.getByRole("status").filter({ hasText: "Saved chapter removed." }),
+  ).toBeVisible();
   const downloads = await page.evaluate(
     () =>
       new Promise<number>((resolve, reject) => {

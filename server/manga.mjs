@@ -73,15 +73,29 @@ const txt = (n) => n?.textContent?.trim() || "";
 const chapterTitle = (text) =>
   /^(?:chapter|#)\s*[\d.]+$/i.test(text) ? "" : text;
 const attrs = (n, a) => n?.getAttribute(a) || "";
+const plainText = (value = "") =>
+  String(value)
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/\s+/g, " ")
+    .trim();
 function media(source, id, title, cover, description = "", mal = "") {
+  const sourceName =
+    mangaSources.find((item) => item.id === source)?.name || source;
   return {
     id: mal ? "mal:manga:" + mal : source + ":" + id,
-    title,
+    title: plainText(title),
     kind: "manga",
-    creator: source === "mangadex" ? "MangaDex community" : "Manga source",
+    creator: source === "mangadex" ? "MangaDex community" : sourceName,
     languages: ["en"],
     cover: secureHttpsUrl(cover),
-    description,
+    description: plainText(description),
     tags: ["Read in Mochi"],
     year: 0,
     source: mangaSources.find((s) => s.id === source).name,
@@ -370,9 +384,9 @@ export async function mangaResource(source, action, p = {}) {
       const d = await dex("/at-home/server/" + id + "?forcePort443=true");
       const base = secureHttpsUrl(d.baseUrl);
       if (!base) throw new Error("The source returned a non-HTTPS image server.");
-      const files =
-        p.quality === "original" ? d.chapter.data : d.chapter.dataSaver;
-      const folder = p.quality === "original" ? "data" : "data-saver";
+      const saved = p.quality === "saver";
+      const files = saved ? d.chapter.dataSaver : d.chapter.data;
+      const folder = saved ? "data-saver" : "data";
       return {
         pages: files.map((f, i) => ({
           index: i,
@@ -596,7 +610,7 @@ const IMAGE_META_TTL = 30 * 60 * 1000;
 const IMAGE_META_PREFIX_BYTES = 192 * 1024;
 const TRANSFORM_CACHE_MAX_BYTES = 24 * 1024 * 1024;
 const TRANSFORM_CACHE_MAX_ENTRIES = 96;
-const TRANSFORM_MAX_WIDTH = 1600;
+const TRANSFORM_MAX_WIDTH = 2560;
 function transformLimit(name, fallback, min, max) {
   if (typeof process === "undefined") return fallback;
   const value = Number(process.env?.[name]);
@@ -770,7 +784,7 @@ export function imageDimensions(bytes) {
 export function normalizeImageWidth(value) {
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) return 0;
-  return Math.max(160, Math.min(TRANSFORM_MAX_WIDTH, Math.round(n / 80) * 80));
+  return Math.max(160, Math.min(TRANSFORM_MAX_WIDTH, Math.round(n / 16) * 16));
 }
 
 export function negotiateImageFormat(explicit, accept) {
@@ -1351,10 +1365,10 @@ async function rawImageResponse(key, raw, extra, ifNoneMatch) {
 }
 
 /** Grayscale/line-art pages get higher fidelity; noisy color pages stay lean. */
-export function transformQualityForContent(format, grayscale) {
+export function transformQualityForContent(format, grayscale, _quality = "auto") {
   if (format === "avif")
-    return { quality: grayscale ? 62 : 50, effort: 1 };
-  return { quality: grayscale ? 90 : 80, effort: 2 };
+    return { quality: grayscale ? 68 : 60, effort: 3 };
+  return { quality: grayscale ? 90 : 86, effort: 4 };
 }
 
 function transformPriority(value) {
@@ -1373,7 +1387,7 @@ export function imageTransformFormatForHeight(
   return outputHeight > maxAvifHeight ? "webp" : "avif";
 }
 
-async function transformImage(key, value, width, format, signal, priority = 0) {
+async function transformImage(key, value, width, format, signal, priority = 0, requestedQuality = "auto") {
   const raw = await waitForSignal(ensureSharedDone(key, value), signal);
   throwIfAborted(signal);
   const dims = imageDimensions(raw.bytes);
@@ -1409,9 +1423,8 @@ async function transformImage(key, value, width, format, signal, priority = 0) {
             .raw()
             .toBuffer({ resolveWithObject: true });
           const channels = probe.info.channels || 3;
-          if (channels < 3) grayscale = true;
-          else {
-            let difference = 0;
+          if (channels >= 3) {
+            let chroma = 0;
             let count = 0;
             for (
               let i = 0;
@@ -1421,15 +1434,19 @@ async function transformImage(key, value, width, format, signal, priority = 0) {
               const r = probe.data[i];
               const g = probe.data[i + 1];
               const b = probe.data[i + 2];
-              difference += Math.max(r, g, b) - Math.min(r, g, b);
+              chroma += Math.max(r, g, b) - Math.min(r, g, b);
               count++;
             }
-            grayscale = count > 0 && difference / count < 12;
+            grayscale = count > 0 && chroma / count < 6;
           }
         } catch {}
       }
     } catch {}
-    const quality = transformQualityForContent(encodeFormat, grayscale);
+    const encoding = transformQualityForContent(
+      encodeFormat,
+      grayscale,
+      requestedQuality,
+    );
     const encoded = await transformLimiter.run(
       async () => {
         throwIfAborted(signal);
@@ -1445,13 +1462,18 @@ async function transformImage(key, value, width, format, signal, priority = 0) {
             withoutEnlargement: true,
             fit: "inside",
           });
-        return encodeFormat === "avif"
-          ? pipeline
-              .avif(quality)
-              .toBuffer({ resolveWithObject: true })
-          : pipeline
-              .webp(quality)
-              .toBuffer({ resolveWithObject: true });
+        const encode = (options) =>
+          encodeFormat === "avif"
+            ? pipeline.clone().avif(options).toBuffer({ resolveWithObject: true })
+            : pipeline.clone().webp(options).toBuffer({ resolveWithObject: true });
+        try {
+          return await encode({
+            quality: encoding.quality,
+            effort: encoding.effort,
+          });
+        } catch {
+          return await encode({ quality: encoding.quality });
+        }
       },
       signal,
       { priority },
@@ -1520,18 +1542,25 @@ async function transformImage(key, value, width, format, signal, priority = 0) {
  */
 export async function cachedMangaImage(value, options = {}) {
   const key = mangaImageUrl(value);
-  const width = normalizeImageWidth(options.width);
+  const original = options.format === "original";
+  const width = original ? 0 : normalizeImageWidth(options.width);
   const signal = options.signal;
   const ifNoneMatch = options.ifNoneMatch || "";
   const priority = transformPriority(options.priority);
-  const explicitFormat =
-    options.format === "webp" || options.format === "avif"
+  const requestedQuality = ["auto", "high", "saver"].includes(options.quality)
+    ? options.quality
+    : "auto";
+  const explicitFormat = original
+    ? ""
+    : options.format === "webp" || options.format === "avif"
       ? options.format
       : "";
-  const format =
-    explicitFormat || negotiateImageFormat(options.format || "auto", options.accept);
+  const format = original
+    ? ""
+    : explicitFormat ||
+      negotiateImageFormat(options.format || "auto", options.accept);
   throwIfAborted(signal);
-  if (!width && !format) {
+  if (original || (!width && !format)) {
     const hit = imageCache.get(key);
     if (hit) {
       imageCache.delete(key);
@@ -1550,7 +1579,8 @@ export async function cachedMangaImage(value, options = {}) {
     return streamShared(shared);
   }
   const autoFormat = !explicitFormat;
-  const variantKey = key + "|" + (format || "raw") + "|" + width;
+  const variantKey =
+    key + "|" + (format || "raw") + "|" + width + "|" + requestedQuality;
   const cached = transformCache.get(variantKey);
   if (cached) {
     transformCache.delete(variantKey);
@@ -1588,6 +1618,7 @@ export async function cachedMangaImage(value, options = {}) {
         format,
         controller.signal,
         priority,
+        requestedQuality,
       );
       if (outcome.variant) rememberVariant(variantKey, outcome.variant);
       else if (outcome.cachePassthrough)

@@ -14,6 +14,7 @@ import {
   Check,
 } from "lucide-react";
 import { useApp } from "../core/Store";
+import { localizedKindLabel, translator } from "../core/i18n";
 const topics = [
   [
     "Read your first story",
@@ -124,13 +125,15 @@ const topics = [
 export function Guide() {
   const app = useApp(),
     [query, setQuery] = useState(() => new URLSearchParams(app.search).get("q") || "");
+  const t = translator(app.prefs.language);
+  const localizedTopics = topics.map(([title, body]) => [t(title), t(body)]);
   return (
     <>
-      <div className="intro-banner">
+      <div className="intro-banner" dir="auto">
         <div>
-          <span className="eyebrow">A LITTLE HELP, A LOT OF WORLDS</span>
-          <h2>Settle in. We’ll show you around.</h2>
-          <p>Your guide to a cozy, personal and open media home.</p>
+          <span className="eyebrow">{t("A LITTLE HELP, A LOT OF WORLDS")}</span>
+          <h2>{t("Settle in. We’ll show you around.")}</h2>
+          <p>{t("Your guide to a cozy, personal and open media home.")}</p>
           <p className="muted">Mochi {buildInfo.version} · {buildInfo.revision}</p>
         </div>
         <BookOpen size={54} strokeWidth={1} />
@@ -138,29 +141,29 @@ export function Guide() {
       <div className="guide-actions">
         <button className="button" onClick={() => app.navigate("/developers")}>
           <Code2 size={17} />
-          Developer garden
+          {t("Developer garden")}
         </button>
         <a className="button" href="/api-docs" target="_blank" rel="noreferrer">
-          Explore the API <ArrowRight size={16} />
+          {t("Explore the API")} <ArrowRight size={16} />
         </a>
         <a className="button" href="/mochi-source.zip" download>
           <Download size={16} />
-          Source code · MIT
+          {t("Source code · MIT")}
         </a>
       </div>
       <label className="inline-search guide-search">
         <Search size={18} />
         <input
-          aria-label="Search user guide"
-          placeholder="Addons, offline, accounts…"
+          aria-label={t("Search user guide")}
+          placeholder={t("Addons, offline, accounts…")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
       </label>
       <div className="guide-topics">
-        {topics
-          .filter((t) =>
-            t.join(" ").toLowerCase().includes(query.toLowerCase()),
+        {localizedTopics
+          .filter(([title, body]) =>
+            (title + " " + body).toLowerCase().includes(query.toLowerCase()),
           )
           .map(([title, body], i) => (
             <details
@@ -168,14 +171,14 @@ export function Guide() {
               key={title}
               open={query ? true : undefined}
             >
-              <summary>
+              <summary dir="auto">
                 <span className="guide-number">
                   {String(i + 1).padStart(2, "0")}
                 </span>
                 {title}
                 <span className="guide-plus">+</span>
               </summary>
-              <p>{body}</p>
+              <p dir="auto">{body}</p>
             </details>
           ))}
       </div>
@@ -183,36 +186,82 @@ export function Guide() {
   );
 }
 export function Developers() {
-  const app = useApp(),
-    [id, setId] = useState("org.example.my-world"),
-    [name, setName] = useState("My little world"),
-    [type, setType] = useState("movie"),
-    [copied, setCopied] = useState(false);
+  const app = useApp();
+  const t = translator(app.prefs.language);
+  const [id, setId] = useState("org.example.my-world");
+  const [name, setName] = useState(() => t("My little world"));
+  const [type, setType] = useState("movie");
+  const [copied, setCopied] = useState(false);
   const manifest = {
     id,
     version: "1.0.0",
     name,
-    description: "An independent Mochi / Stremio addon",
+    description: t("An independent Mochi / Stremio addon"),
     types: [type],
     resources: ["catalog", "meta", "stream"],
     catalogs: [
       {
         id: "favorites",
         type,
-        name: "My favorites",
+        name: t("My favorites"),
         extra: [{ name: "search" }],
       },
     ],
   };
   const value = JSON.stringify(manifest, null, 2);
+  const opdsExample = JSON.stringify(
+    {
+      metadata: { title: t("My book source") },
+      publications: [
+        {
+          metadata: { title: t("My book"), author: [{ name: t("Author") }] },
+          links: [
+            {
+              rel: "http://opds-spec.org/acquisition/open-access",
+              type: "application/epub+zip",
+              href: "https://library.example/book.epub",
+            },
+          ],
+        },
+      ],
+    },
+    null,
+    2,
+  );
+  const bookAddons = (
+    <section className="settings-section" dir="auto">
+      <h2>{t("Book addons: one file, a whole shelf")}</h2>
+      <p>
+        {t(
+          "Host an OPDS 1 Atom or OPDS 2 JSON catalog over HTTPS. Direct EPUB, PDF, TXT and CBZ acquisitions open in Mochi; credentials for private catalogs stay in the encrypted account vault.",
+        )}
+      </p>
+      <a className="button" href="/opds-example.json" download>
+        {t("Download working OPDS 2 example")}
+      </a>
+      <pre className="code-block">{opdsExample}</pre>
+      <p>
+        {t(
+          "Sources → OPDS library → Connect a catalog → paste your URL. Add navigation and next links for larger libraries. Use stable work IDs; do not put a borrow, purchase or DRM fulfillment URL in a direct acquisition link. Public catalogs work for guests.",
+        )}
+      </p>
+      <p>
+        {t(
+          "Gutenberg, Standard Ebooks public acquisitions, Internet Archive unrestricted EPUBs, arXiv, Europe PMC and OpenAlex are integrated catalogs. Anna’s Archive / Z-Library remain external search; Kindle supports official reading and DRM-free file imports. There is no universal provider API that makes these services interchangeable.",
+        )}
+      </p>
+    </section>
+  );
   return (
     <>
-      <div className="intro-banner">
+      <div className="intro-banner" dir="auto">
         <div>
-          <span className="eyebrow">THE DEVELOPER GARDEN</span>
-          <h2>Small modules. Endless little worlds.</h2>
+          <span className="eyebrow">{t("THE DEVELOPER GARDEN")}</span>
+          <h2>{t("Small modules. Endless little worlds.")}</h2>
           <p>
-            Fork Mochi, build an addon, or bring a new platform to the party.
+            {t(
+              "Fork Mochi, build an addon, or bring a new platform to the party.",
+            )}
           </p>
         </div>
         <Code2 size={54} strokeWidth={1} />
@@ -220,98 +269,57 @@ export function Developers() {
       <div className="guide-actions">
         <a className="button primary" href="/addon-starter.zip" download>
           <Download size={16} />
-          Download working addon starter
+          {t("Download working addon starter")}
         </a>
         <a className="button" href="/api-docs" target="_blank" rel="noreferrer">
-          Swagger API
+          {t("Swagger API")}
         </a>
         <a className="button" href="/mochi-source.zip" download>
-          Full MIT source
+          {t("Full MIT source")}
         </a>
         <button className="button" onClick={() => app.navigate("/guide")}>
-          User guide
+          {t("User guide")}
         </button>
       </div>
-      <section className="settings-section">
-        <h2>Book addons: one file, a whole shelf</h2>
-        <p>
-          Host an OPDS 1 Atom or OPDS 2 JSON catalog over HTTPS. Direct EPUB,
-          PDF, TXT and CBZ acquisitions open in Mochi; credentials for private
-          catalogs stay in the encrypted account vault.
-        </p>
-        <a className="button" href="/opds-example.json" download>
-          Download working OPDS 2 example
-        </a>
-        <pre className="code-block">
-          {JSON.stringify(
-            {
-              metadata: { title: "My book source" },
-              publications: [
-                {
-                  metadata: { title: "My book", author: [{ name: "Author" }] },
-                  links: [
-                    {
-                      rel: "http://opds-spec.org/acquisition/open-access",
-                      type: "application/epub+zip",
-                      href: "https://library.example/book.epub",
-                    },
-                  ],
-                },
-              ],
-            },
-            null,
-            2,
-          )}
-        </pre>
-        <p>
-          Sources → OPDS library → Connect a catalog → paste your URL. Add
-          navigation and next links for larger libraries. Use stable work IDs;
-          do not put a borrow, purchase or DRM fulfillment URL in a direct
-          acquisition link. Public catalogs work for guests.
-        </p>
-        <p>
-          Gutenberg, Standard Ebooks public acquisitions, Internet Archive
-          unrestricted EPUBs, arXiv, Europe PMC and OpenAlex are integrated catalogs.
-          Anna’s Archive / Z-Library remain external search; Kindle supports
-          official reading and DRM-free file imports. There is no universal
-          provider API that makes these services interchangeable.
-        </p>
-      </section>
+      {bookAddons}
       <div className="developer-grid">
-        <section className="settings-section">
-          <h2>Your manifest, made easy ✧</h2>
+        <section className="settings-section" dir="auto">
+          <h2>{t("Your manifest, made easy ✧")}</h2>
           <p>
-            Host a JSON manifest and resource endpoints over HTTPS. Mochi runs
-            data adapters without executing addon JavaScript.
+            {t(
+              "Host a JSON manifest and resource endpoints over HTTPS. Mochi runs data adapters without executing addon JavaScript.",
+            )}
           </p>
           <label className="field-label">
-            Addon ID
+            {t("Addon ID")}
             <input
-              aria-label="Addon ID"
+              aria-label={t("Addon ID")}
               value={id}
               onChange={(e) => setId(e.target.value)}
               maxLength={200}
             />
           </label>
           <label className="field-label">
-            Addon name
+            {t("Addon name")}
             <input
-              aria-label="Addon name"
+              aria-label={t("Addon name")}
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={160}
             />
           </label>
           <label className="field-label">
-            Media type
+            {t("Media type")}
             <select
-              aria-label="Addon media type"
+              aria-label={t("Addon media type")}
               value={type}
               onChange={(e) => setType(e.target.value)}
             >
               {["movie", "series", "anime", "manga", "book", "paper"].map(
-                (t) => (
-                  <option key={t}>{t}</option>
+                (kind) => (
+                  <option key={kind} value={kind}>
+                    {localizedKindLabel(app.prefs.language, kind)}
+                  </option>
                 ),
               )}
             </select>
@@ -323,80 +331,43 @@ export function Developers() {
                 .writeText(value)
                 .then(() => {
                   setCopied(true);
-                  app.toast("Manifest copied ♡");
+                  app.toast(t("Manifest copied ♡"));
                 })
-                .catch(() => app.toast("Select the manifest text to copy it."))
+                .catch(() =>
+                  app.toast(t("Select the manifest text to copy it.")),
+                )
             }
           >
-            {copied ? <Check size={16} /> : <Copy size={16} />}Copy manifest
+            {copied ? <Check size={16} /> : <Copy size={16} />}
+            {t("Copy manifest")}
           </button>
         </section>
-        <section className="code-panel" aria-label="Generated addon manifest">
+        <section
+          className="code-panel"
+          dir="ltr"
+          aria-label={t("Generated addon manifest")}
+        >
           <pre>{value}</pre>
         </section>
       </div>
-      <section className="settings-section">
-        <h2>Build & run</h2>
-        <pre className="inline-code">{`unzip mochi-source.zip -d mochi\ncd mochi\nnpm ci\nnpm run build\nnpm start\n# http://127.0.0.1:8788 · /api-docs`}</pre>
+      <section className="settings-section" dir="auto">
+        <h2>{t("Build & run")}</h2>
+        <pre className="inline-code" dir="ltr">{`unzip mochi-source.zip -d mochi\ncd mochi\nnpm ci\nnpm run build\nnpm start\n# http://127.0.0.1:8788 · /api-docs`}</pre>
         <p>
-          Node 24+. Your database and first-owner setup code live in .mochi,
-          outside source control. See README, CONTRIBUTING, SECURITY and docs/
-          for architecture, platforms and audited limitations.
-        </p>
-      </section>
-      <section className="settings-section">
-        <h2>Book addons: one file, a whole shelf</h2>
-        <p>
-          Host an OPDS 1 Atom or OPDS 2 JSON catalog over HTTPS. Direct EPUB,
-          PDF, TXT and CBZ acquisitions open in Mochi; credentials for private
-          catalogs stay in the encrypted account vault.
-        </p>
-        <a className="button" href="/opds-example.json" download>
-          Download working OPDS 2 example
-        </a>
-        <pre className="code-block">
-          {JSON.stringify(
-            {
-              metadata: { title: "My book source" },
-              publications: [
-                {
-                  metadata: { title: "My book", author: [{ name: "Author" }] },
-                  links: [
-                    {
-                      rel: "http://opds-spec.org/acquisition/open-access",
-                      type: "application/epub+zip",
-                      href: "https://library.example/book.epub",
-                    },
-                  ],
-                },
-              ],
-            },
-            null,
-            2,
+          {t(
+            "Node 24+. Your database and first-owner setup code live in .mochi, outside source control. See README, CONTRIBUTING, SECURITY and docs/ for architecture, platforms and audited limitations.",
           )}
-        </pre>
-        <p>
-          Sources → OPDS library → Connect a catalog → paste your URL. Add
-          navigation and next links for larger libraries. Use stable work IDs;
-          do not put a borrow, purchase or DRM fulfillment URL in a direct
-          acquisition link. Public catalogs work for guests.
-        </p>
-        <p>
-          Gutenberg, Standard Ebooks public acquisitions, Internet Archive
-          unrestricted EPUBs, arXiv, Europe PMC and OpenAlex are integrated catalogs.
-          Anna’s Archive / Z-Library remain external search; Kindle supports
-          official reading and DRM-free file imports. There is no universal
-          provider API that makes these services interchangeable.
         </p>
       </section>
+      {bookAddons}
       <div className="developer-grid">
-        <section className="settings-section">
-          <h2>The addon contract</h2>
+        <section className="settings-section" dir="auto">
+          <h2>{t("The addon contract")}</h2>
           <table className="guide-table">
             <thead>
               <tr>
-                <th>Resource</th>
-                <th>Response</th>
+                <th>{t("Resource")}</th>
+                <th>{t("Response")}</th>
               </tr>
             </thead>
             <tbody>
@@ -434,11 +405,9 @@ export function Developers() {
             </tbody>
           </table>
           <p>
-            Declare resources narrowly. Use IMDb IDs for videos, MAL IDs for
-            anime and manga, DOI for papers and ISBN for books. HTTPS URL
-            configuration paths and query parameters are preserved. Stremio
-            clients understand movie/series; Mochi also understands
-            book/manga/paper catalog types.
+            {t(
+              "Declare resources narrowly. Use IMDb IDs for videos, MAL IDs for anime and manga, DOI for papers and ISBN for books. HTTPS URL configuration paths and query parameters are preserved. Stremio clients understand movie/series; Mochi also understands book/manga/paper catalog types.",
+            )}
           </p>
           <a
             className="text-link"
@@ -446,43 +415,32 @@ export function Developers() {
             target="_blank"
             rel="noreferrer"
           >
-            Read the upstream Stremio specification →
+            {t("Read the upstream Stremio specification →")}
           </a>
         </section>
-        <section className="settings-section">
-          <h2>Ports, not tangled platforms</h2>
+        <section className="settings-section" dir="auto">
+          <h2>{t("Ports, not tangled platforms")}</h2>
           <p>
-            <strong>src/core</strong> owns media identity and local state.{" "}
-            <strong>src/providers</strong> adapts source responses.{" "}
-            <strong>src/features</strong> contains independent screens and
-            readers. <strong>server</strong> owns the shared API and moderation
-            rules.
+            {t(
+              "src/core owns media identity and local state. src/providers adapts source responses. src/features contains independent screens and readers. server owns the shared API and moderation rules.",
+            )}
           </p>
           <p>
-            <strong>server/local</strong> adapts SQLite to the D1 query
-            interface. <strong>desktop</strong> owns the narrow Electron bridge.{" "}
-            <strong>android / ios</strong> wrap the same built web client. Add a
-            source adapter without changing the forum or platform shell.
+            {t(
+              "server/local adapts SQLite to the D1 query interface. desktop owns the narrow Electron bridge. android / ios wrap the same built web client. Add a source adapter without changing the forum or platform shell.",
+            )}
           </p>
-          <h3>Compatibility at a glance</h3>
+          <h3>{t("Compatibility at a glance")}</h3>
           <p>
-            Stremio HTTPS catalog/meta/stream/subtitles: supported. Direct
-            MP4/WebM/HLS: supported where the browser codec permits. Torrent
-            infoHash: desktop streaming bridge or system torrent handler.
-            MangaDex, MangaPill Weeb Central and MangaFreak: ported
-            search/details/chapters/pages adapters for the Tachiyomi/Mihon
-            Source contract. Android APK binaries require a JVM/Android runtime;
-            these web ports run in Mochi on all platforms. DRM/legacy/IPFS need
-            separate runtimes.
+            {t(
+              "Stremio HTTPS catalog/meta/stream/subtitles: supported. Direct MP4/WebM/HLS: supported where the browser codec permits. Torrent infoHash: desktop streaming bridge or system torrent handler. MangaDex, MangaPill Weeb Central and MangaFreak: ported search/details/chapters/pages adapters for the Tachiyomi/Mihon Source contract. Android APK binaries require a JVM/Android runtime; these web ports run in Mochi on all platforms. DRM/legacy/IPFS need separate runtimes.",
+            )}
           </p>
-          <h3>Port a Tachiyomi / Mihon source</h3>
+          <h3>{t("Port a Tachiyomi / Mihon source")}</h3>
           <p>
-            Add a source descriptor to server/manga.mjs and implement search,
-            details, chapters and pages. Return canonical MAL identity when
-            provided upstream. Validate source IDs, bound responses and
-            allowlist image hosts. The client consumes those resources through
-            src/providers/manga.ts; the same reader runs on web, Electron and
-            Capacitor.
+            {t(
+              "Add a source descriptor to server/manga.mjs and implement search, details, chapters and pages. Return canonical MAL identity when provided upstream. Validate source IDs, bound responses and allowlist image hosts. The client consumes those resources through src/providers/manga.ts; the same reader runs on web, Electron and Capacitor.",
+            )}
           </p>
           <a
             className="text-link"
@@ -490,27 +448,22 @@ export function Developers() {
             target="_blank"
             rel="noreferrer"
           >
-            Maintained source implementations →
+            {t("Maintained source implementations →")}
           </a>
-          <h3>Measure what you claim</h3>
+          <h3>{t("Measure what you claim")}</h3>
           <p>
-            Run npm run benchmark:compare for reproducible merge/queue
-            baselines, or npm run benchmark for player measurements, and inspect
-            docs/audits. Software Chromium results are not a comparison against
-            hardware-decoded mpv. We use native decoding and hls.js, bounded
-            buffering, lazy engines and throttled progress writes.
+            {t(
+              "Run npm run benchmark:compare for reproducible merge/queue baselines, or npm run benchmark for player measurements, and inspect docs/audits. Software Chromium results are not a comparison against hardware-decoded mpv. We use native decoding and hls.js, bounded buffering, lazy engines and throttled progress writes.",
+            )}
           </p>
         </section>
       </div>
-      <section className="settings-section">
-        <h2>A source collection that respects its boundaries</h2>
+      <section className="settings-section" dir="auto">
+        <h2>{t("A source collection that respects its boundaries")}</h2>
         <p>
-          Cinemeta, OpenSubtitles v3, WatchHub and Mochi Open Cinema are
-          preinstalled. MangaDex, MangaPill, Weeb Central and MangaFreak are
-          included manga readers. Built-in discovery also covers MAL/Kitsu, Open
-          Library and Crossref. Book, manga and research service cards include
-          both direct adapters and external links; each card says which it is.
-          No addon APK or arbitrary provider script gets execution privileges.
+          {t(
+            "Cinemeta, OpenSubtitles v3, WatchHub and Mochi Open Cinema are preinstalled. MangaDex, MangaPill, Weeb Central and MangaFreak are included manga readers. Built-in discovery also covers MAL/Kitsu, Open Library and Crossref. Book, manga and research service cards include both direct adapters and external links; each card says which it is. No addon APK or arbitrary provider script gets execution privileges.",
+          )}
         </p>
       </section>
     </>

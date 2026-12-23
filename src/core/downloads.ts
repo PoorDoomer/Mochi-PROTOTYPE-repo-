@@ -1,6 +1,11 @@
 import { useSyncExternalStore } from "react";
 import { database, saveFile, storedBlob } from "./storage";
-import { mangaApi, downloadChapter, type MangaPage } from "../providers/manga";
+import {
+  mangaApi,
+  downloadChapter,
+  readerImageQuality,
+  type MangaPage,
+} from "../providers/manga";
 import type { Media } from "./types";
 export interface DownloadTask {
   id: string;
@@ -80,6 +85,31 @@ export function enqueueMany(
     emit();
   }
   void pump();
+}
+/** Record a directly saved chapter so Downloads checks and offline repair cover it. */
+export function recordChapterDownload(
+  media: Media,
+  source: string,
+  chapter: string,
+  pages: MangaPage[] | number,
+) {
+  const count = typeof pages === "number" ? pages : pages.length;
+  const id = source + ":" + chapter;
+  const previous = tasks.find((t) => t.id === id);
+  const task: DownloadTask = {
+    id,
+    media,
+    source,
+    chapter,
+    status: "complete",
+    done: count,
+    total: count,
+    createdAt: previous?.createdAt || new Date().toISOString(),
+  };
+  tasks = previous
+    ? tasks.map((t) => (t.id === id ? task : t))
+    : [...tasks, task].slice(-1000);
+  emit();
 }
 export function cancelMediaDownloads(mediaId: string) {
   if (tasks.some((t) => t.id === current && t.media.id === mediaId))
@@ -168,10 +198,11 @@ async function pump() {
   patch(task.id, { status: "running" });
   try {
     if (task.source && task.chapter) {
+      const quality = readerImageQuality();
       const d = await mangaApi<{ pages: MangaPage[] }>(
         task.source,
         "pages",
-        { id: task.chapter, quality: "saver" },
+        { id: task.chapter, quality },
         signal,
       );
       patch(task.id, { total: d.pages.length });
@@ -184,6 +215,7 @@ async function pump() {
         signal,
         task.media.id,
         task.media.sourceId,
+        quality,
       );
     } else {
       if (!task.media.textUrl)

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Wrench } from "lucide-react";
 import { useApp } from "../core/Store";
 import { api } from "../providers";
 import { apiOrigin } from "../core/platform";
@@ -6,6 +7,7 @@ import { classifySourceHealth } from "../core/streamSearch";
 import { downloadBlob } from "../core/workspace";
 import { mangaSources } from "../providers/manga";
 import type { Media } from "../core/types";
+import { translator } from "../core/i18n";
 interface Catalog {
   items: Media[];
   links: { title: string; url: string }[];
@@ -168,6 +170,7 @@ export function parseOpds(content: string, endpoint: string): Catalog {
 }
 export function ProviderHub() {
   const app = useApp(),
+    t = translator(app.prefs.language),
     [endpoint, setEndpoint] = useState(
       new URLSearchParams(app.search).get("opds") || "",
     ),
@@ -297,6 +300,23 @@ export function ProviderHub() {
   ];
   return (
     <>
+      <div className="source-note library-tools-intro">
+        <Wrench size={22} aria-hidden="true" />
+        <div>
+          <strong>{t("Library tools & source health")}</strong>
+          <p>
+            {t(
+              "Tools for your collection: manga addons, OPDS catalogs, papers and source health. Looking for built-in manga, book and research sources?",
+            )}{" "}
+            <button
+              className="text-link"
+              onClick={() => app.navigate("/sources")}
+            >
+              {t("Open Sources & addons")}
+            </button>
+          </p>
+        </div>
+      </div>
       <section className="settings-section">
         <h2>Installable manga addons</h2>
         <p>

@@ -9,17 +9,19 @@ import {
   MessageCircle,
   Trash2,
   Star,
+  Search as SearchIcon,
 } from "lucide-react";
 import { useApp } from "../core/Store";
 import type { Media, Entry } from "../core/types";
 import { discussionWork } from "../../shared/media-identity";
-import { workId } from "../core/workspace";
+import { resumePath, workId } from "../core/workspace";
+import { visitEntry } from "../core/history";
 import { enqueue } from "../core/downloads";
 import { MediaComments } from "../components/MediaComments";
 import { catalog } from "../core/catalog";
 import { Cover, kindLabels } from "../components/ui";
 import { EntryActions } from "../components/EntryActions";
-import { canWatchVideo, requiresNativePlayback } from "../core/nativeStreaming";
+import { requiresNativePlayback } from "../core/nativeStreaming";
 import { preloadIntent } from "../core/preload";
 import {
   mediaArtwork,
@@ -96,6 +98,39 @@ export function Details({
     .sort((a, b) => b.shared.length - a.shared.length)
     .slice(0, 3);
   const entry = app.entries.find((e) => e.media.id === media.id);
+  const visit = app.history.find((item) => item.mediaId === media.id);
+  const resumeEntry = entry ?? (visit ? visitEntry(visit) : undefined);
+  const destination = resumePath(displayMedia, resumeEntry);
+  const isVideo = ["anime", "movie", "series"].includes(media.kind);
+  const nativePlaybackRequired = requiresNativePlayback(displayMedia);
+  const metadataOnly =
+    destination.startsWith("/search") ||
+    destination.startsWith("/manga/search");
+  const isManga = media.kind === "manga";
+  const chapterNumber =
+    resumeEntry?.reader?.chapterNumber != null
+      ? String(resumeEntry.reader.chapterNumber)
+      : resumeEntry?.reader?.chapterId;
+  const hasChapterProgress =
+    isManga &&
+    destination.startsWith("/read/manga/") &&
+    !!resumeEntry?.reader;
+  const primaryLabel = nativePlaybackRequired
+    ? t("Watch in Mochi apps")
+    : metadataOnly
+      ? t("Find readable editions")
+      : isVideo
+        ? t("Watch / find streams")
+        : hasChapterProgress
+          ? chapterNumber && /^[\d.]+$/.test(chapterNumber)
+            ? t("Resume chapter {number}", { number: chapterNumber })
+            : t("Resume reading")
+          : isManga
+            ? t("Read now")
+            : resumeEntry?.position ||
+                (resumeEntry?.progress ?? 0) > 0
+              ? t("Continue")
+              : t("Read now");
   const [downloading, setDownloading] = useState(false),
     [progress, setProgress] = useState(String(entry?.progress || 0)),
     [confirm, setConfirm] = useState(false);
@@ -116,7 +151,7 @@ export function Details({
     try {
       if (!entry) app.add(displayMedia);
       enqueue(displayMedia);
-      app.toast("Added to your download queue ♡");
+      app.toast(t("Added to your download queue ♡"));
     } catch (err) {
       app.toast((err as Error).message);
     } finally {
@@ -124,9 +159,9 @@ export function Details({
     }
   }
   return (
-    <section className="title-page" aria-label="Edition details">
+    <section className="title-page" aria-label={t("Edition details")}>
       <button className="text-link title-return" onClick={onClose}>
-        ← {app.backLabel || "Back to discover"}
+        ← {app.backLabel || t("Back to discover")}
       </button>
       <div className="detail-content">
         <div className="detail-cover">
@@ -138,13 +173,15 @@ export function Details({
             <span className={"pill " + media.kind}>
               {t(kindLabels[media.kind])}
             </span>
-            <span className="muted">{media.year || "Unknown year"}</span>
+            {!!media.year && <span className="muted">{media.year}</span>}
             {media.score && Number.isFinite(parseFloat(media.score)) && (
               <span
                 className="rating"
                 title={
                   media.ratingSource
-                    ? "Rating source: " + media.ratingSource
+                    ? t("Rating source: {source}", {
+                        source: media.ratingSource,
+                      })
                     : undefined
                 }
               >
@@ -154,46 +191,40 @@ export function Details({
             )}
           </div>
           <h1>{media.title}</h1>
-          <p className="detail-creator">{media.creator}</p>
+          {media.creator &&
+            media.creator.trim() &&
+            media.creator.trim().toLowerCase() !== "manga source" && (
+              <p className="detail-creator">{media.creator}</p>
+            )}
           <div className="tags">
-            {media.tags.map((t) => (
-              <span key={t}>{t}</span>
+            {media.tags.map((tag) => (
+              <span key={tag}>{tag}</span>
             ))}
           </div>
           <p className="description">{media.description}</p>
           <div className="detail-actions">
             <button
               className="button primary"
-              {...preloadIntent(displayMedia)}
+              {...(nativePlaybackRequired ? {} : preloadIntent(displayMedia))}
               onClick={() => {
-                if (requiresNativePlayback(displayMedia))
+                if (nativePlaybackRequired)
                   app.navigate("/guide?q=watch");
                 else app.resume(displayMedia);
               }}
             >
-              {["anime", "movie", "series"].includes(media.kind) ? (
+              {metadataOnly ? (
+                <SearchIcon size={16} />
+              ) : isVideo ? (
                 <Play size={16} />
               ) : (
                 <BookOpen size={16} />
               )}{" "}
-              {["anime", "movie", "series"].includes(media.kind)
-                ? media.localFile || canWatchVideo()
-                    ? "Watch / find streams"
-                  : "Watch in Mochi app"
-                : !media.textUrl &&
-                    !media.localFile &&
-                    !entry?.offline &&
-                    media.kind !== "manga"
-                  ? "Find reading editions"
-                  : "Read / open edition"}
+              {primaryLabel}
             </button>
             <EntryActions
               media={displayMedia}
               onSave={app.add}
               onRate={app.rate}
-              onContinue={
-                requiresNativePlayback(displayMedia) ? undefined : app.resume
-              }
             />
             {entry && (
               <button
@@ -232,7 +263,7 @@ export function Details({
                 </select>
               </label>
               <label>
-                Progress · {media.unit}
+                {t("Progress · {unit}", { unit: media.unit })}
                 <div className="row">
                   <input
                     aria-label={t("Progress")}
@@ -260,7 +291,7 @@ export function Details({
                               ? "In progress"
                               : entry.shelf,
                       });
-                      app.toast("Progress saved ♡");
+                      app.toast(t("Progress saved ♡"));
                     }}
                   >
                     {t("Save")}
@@ -283,7 +314,7 @@ export function Details({
             {entry?.offline && (
               <span className="offline-ready">
                 <Check size={15} />
-                Available offline
+                {t("Available offline")}
               </span>
             )}
             {media.url && /^https:\/\//i.test(media.url) && (
@@ -293,7 +324,7 @@ export function Details({
                 target="_blank"
                 rel="noreferrer"
               >
-                Open source
+                {t("Open source")}
                 <ExternalLink size={14} />
               </a>
             )}
@@ -311,12 +342,13 @@ export function Details({
               }}
             >
               <MessageCircle size={16} />
-              Discuss this media
+              {t("Discuss this media")}
             </button>
           </div>
           <p className="quiet-note small-note">
-            Discussions follow this title across sources. Downloads depend on
-            the source and file availability.
+            {t(
+              "Discussions follow this title across sources. Downloads depend on the source and file availability.",
+            )}
           </p>
           {entry && (
             <button

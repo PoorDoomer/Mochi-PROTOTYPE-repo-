@@ -122,10 +122,36 @@ function shortNumber(value: number) {
   if (value >= 1_000) return (value / 1_000).toFixed(1) + "k";
   return String(value);
 }
-function filterParams(q: string, kind: string, filters: SearchFilters) {
+const MANGA_FORMATS = ["manhwa", "manhua", "webtoon"] as const;
+const normalizeMangaFormat = (value: string | null) =>
+  (MANGA_FORMATS as readonly string[]).includes(value || "") ? (value as string) : "";
+function matchesMangaFormat(m: Media, format: string) {
+  if (!format || m.kind !== "manga") return true;
+  const tags = (m.tags || []).map((tag) => String(tag).toLowerCase());
+  if (format === "manhwa")
+    return (
+      m.format === "manhwa" || tags.some((tag) => /manhwa|webtoon/.test(tag))
+    );
+  if (format === "manhua")
+    return m.format === "manhua" || tags.some((tag) => /manhua/.test(tag));
+  if (format === "webtoon")
+    return (
+      String(m.format || "") === "webtoon" ||
+      m.format === "manhwa" ||
+      tags.some((tag) => /webtoon|manhwa/.test(tag))
+    );
+  return true;
+}
+function filterParams(
+  q: string,
+  kind: string,
+  filters: SearchFilters,
+  format = "",
+) {
   return withParams("/search", {
     q,
     kind,
+    format: kind === "manga" ? format : "",
     author: filters.author.trim(),
     genre: filters.genre,
     decade: filters.decade,
@@ -147,10 +173,16 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
   const visibleKinds = Object.entries(kindLabels).filter(([k]) =>
     allowedKind(k),
   );
+  const requestedFormat = normalizeMangaFormat(params.get("format"));
+  const formatMode =
+    Boolean(requestedFormat) && (!requested || requested === "manga");
   const kind =
-    Object.hasOwn(kindLabels, requested) && allowedKind(requested)
-      ? requested
-      : "";
+    formatMode && allowedKind("manga")
+      ? "manga"
+      : Object.hasOwn(kindLabels, requested) && allowedKind(requested)
+        ? requested
+        : "";
+  const [format, setFormat] = useState(formatMode ? requestedFormat : "");
   const [filters, setFilters] = useState<SearchFilters>(() => ({
     author: params.get("author") || "",
     genre: params.get("genre") || "",
@@ -172,7 +204,7 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
   const controller = useRef<AbortController | null>(null);
   useEffect(() => {
     if (requested && isVideoKind(requested) && !videoAllowed)
-      app.navigate(filterParams(committed, "", filters), { replace: true });
+      app.navigate(filterParams(committed, "", filters, ""), { replace: true });
   }, [requested, videoAllowed]);
   const autoTimer = useRef<number | null>(null);
   const filterTimer = useRef<number | null>(null);
@@ -221,14 +253,14 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
     const next = { ...filters, ...patch };
     setFilters(next);
     setLimit(24);
-    app.navigate(filterParams(committed, kind, next), { replace: true });
+    app.navigate(filterParams(committed, kind, next, format), { replace: true });
     launchFilterSearch(next, "author" in patch ? 300 : 0);
   }
   function clearFilters() {
     const next = emptyFilters();
     setFilters(next);
     setLimit(24);
-    app.navigate(filterParams(committed, kind, next), { replace: true });
+    app.navigate(filterParams(committed, kind, next, format), { replace: true });
     launchFilterSearch(next);
   }
   async function search(
@@ -237,9 +269,14 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
     restoring = false,
     active: SearchFilters = filters,
     keepItems = false,
+    formatFilter = format,
   ) {
     q = q.trim();
-    app.navigate(filterParams(q, filter, active), { replace: true });
+    formatFilter = filter === "manga" ? formatFilter : "";
+    setFormat(formatFilter);
+    app.navigate(filterParams(q, filter, active, formatFilter), {
+      replace: true,
+    });
     if (!restoring) setLimit(24);
     if (!hasSearchCriteria(q, filter, active)) {
       cancel();
@@ -265,6 +302,7 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
     const local = [...app.entries.map((e) => e.media), ...catalog].filter(
       (m) =>
         (accepts(m.kind) || (!videoAllowed && !!m.localFile)) &&
+        matchesMangaFormat(m, formatFilter) &&
         matchesMediaFilters(m, active, entryMap) &&
         (!q ||
           [m.title, m.creator, ...(m.alternateTitles || [])].some((t) =>
@@ -314,6 +352,7 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
         ...app.workspace.mangaAddons.filter((a) => a.enabled),
       ];
       const mangaParams: Record<string, string> = { q };
+      if (formatFilter) mangaParams.format = formatFilter;
       if (options.genre) mangaParams.genre = options.genre;
       if (options.lang) mangaParams.lang = options.lang;
       if (options.decade) mangaParams.decade = options.decade;
@@ -427,7 +466,8 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
               m &&
               typeof m.title === "string" &&
               typeof m.id === "string" &&
-              accepts(m.kind),
+              accepts(m.kind) &&
+              matchesMangaFormat(m, formatFilter),
           );
           if (g !== generation.current) return;
           setItems((v) => {
@@ -510,6 +550,8 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
   const entries = new Map(app.entries.map((e) => [e.media.id, e]));
   const activeFilters = activeFilterCount(filters);
   const hasCriteria = hasSearchCriteria(committed, kind, filters);
+  const manhwaIntent =
+    /^manhwa$/i.test(committed.trim()) || /browse\s+manhwa/i.test(committed);
   const genreGroups = genreGroupsForKind(kind);
   const hasSelectedGenre = genreGroups.some((group) =>
     group.genres.includes(filters.genre),
@@ -580,6 +622,7 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
     );
   };
   for (const m of items) {
+    if (!matchesMangaFormat(m, format)) continue;
     if (!matchesMediaFilters(m, filters, entries)) continue;
     const key = titleKey(m);
     const list = groups.get(key);
@@ -641,10 +684,16 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
       (m) =>
         allowedKind(m.kind) &&
         (!kind || kind === m.kind) &&
+        matchesMangaFormat(m, format) &&
         matchesMediaFilters(m, filters, entries),
     )
     .sort((a, b) => rank(b) - rank(a))
     .slice(0, 4);
+  const tabEntries: [string, string][] = [["", "All"]];
+  for (const [k, label] of visibleKinds) {
+    tabEntries.push([k, label]);
+    if (k === "manga") tabEntries.push(["manhwa", "Manhwa"]);
+  }
   return (
     <>
       <div
@@ -652,22 +701,31 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
         role="group"
         aria-label={t("Search format")}
       >
-        {[["", "All"], ...visibleKinds].map(([k, label]) => (
-          <button
-            key={k}
-            className={kind === k ? "active" : ""}
-            aria-pressed={kind === k}
-            onClick={() => {
-              if (k !== kind) {
+        {tabEntries.map(([k, label]) => {
+          const active =
+            k === "manhwa"
+              ? kind === "manga" && format === "manhwa"
+              : k === "manga"
+                ? kind === "manga" && format !== "manhwa"
+                : kind === k;
+          return (
+            <button
+              key={k}
+              className={active ? "active" : ""}
+              aria-pressed={active}
+              onClick={() => {
+                if (active) return;
                 clearAuto();
-                void search(query, k);
-              }
-            }}
-          >
-            <FormatStamp kind={k} />
-            {k === "" ? "All" : t(label)}
-          </button>
-        ))}
+                if (k === "manhwa")
+                  void search(query, "manga", false, filters, false, "manhwa");
+                else void search(query, k, false, filters, false, "");
+              }}
+            >
+              <FormatStamp kind={k === "manhwa" ? "manga" : k} />
+              {k === "" ? "All" : t(label)}
+            </button>
+          );
+        })}
       </div>
       <form
         className="discover-search"
@@ -710,6 +768,24 @@ export function FederatedSearch({ initial = "" }: { initial?: string }) {
           </button>
         )}
       </form>
+      {manhwaIntent && (
+        <div className="reader-notice manhwa-intent">
+          <p>
+            {t(
+              "Looking for manhwa? Open the Manhwa shelf to browse manhwa sources in one place.",
+            )}
+          </p>
+          <button
+            className="button primary"
+            onClick={() => app.navigate("/explore?kind=manga&format=manhwa")}
+          >
+            {t("Browse Manhwa")}
+          </button>
+          <button className="button" onClick={() => app.navigate("/manga")}>
+            {t("Browse by manga source")}
+          </button>
+        </div>
+      )}
       <section
         className="search-filter-shell"
         aria-label={t("Search filters")}

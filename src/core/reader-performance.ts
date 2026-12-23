@@ -1,4 +1,5 @@
 export type ReaderMode = "paged" | "vertical" | "webtoon";
+export type ReaderQuality = "auto" | "high" | "original" | "saver";
 
 export interface ReaderSignals {
   saveData: boolean;
@@ -12,7 +13,7 @@ export interface ReaderSignals {
 export interface ReaderPreferences {
   mode: ReaderMode;
   width: number;
-  quality: "saver" | "original";
+  quality: ReaderQuality;
 }
 
 export interface ReaderAdaptiveProfile {
@@ -74,8 +75,8 @@ export function detectReaderSignals(
 }
 
 export const READER_WIDTH_MIN = 160;
-export const READER_WIDTH_MAX = 1600;
-export const READER_WIDTH_STEP = 80;
+export const READER_WIDTH_MAX = 2560;
+export const READER_WIDTH_STEP = 16;
 
 export function snapReaderWidth(value: number) {
   if (!Number.isFinite(value) || value <= 0) return 0;
@@ -113,11 +114,20 @@ export function readerAdaptiveProfile(
   const prefetchDistance = saveData ? 0 : constrained ? 1 : 2;
   let imageWidth = 0;
   if (prefs.quality !== "original") {
-    const viewport = Math.max(320, Math.min(1600, signals.viewportWidth || 1280));
+    const viewport = Math.max(320, Math.min(2560, signals.viewportWidth || 1280));
     const dpr = Math.max(1, Math.min(3, signals.devicePixelRatio || 1));
     const cssWidth = Math.min(viewport, Math.max(320, prefs.width || 900));
-    const deviceWidth = cssWidth * Math.min(dpr, 2);
-    const cap = saveData ? 560 : constrained ? 800 : 1400;
+    const deviceWidth = cssWidth * dpr;
+    const cap =
+      prefs.quality === "saver"
+        ? 560
+        : prefs.quality === "high"
+          ? 2560
+          : saveData
+            ? 560
+            : constrained
+              ? 800
+              : 2560;
     imageWidth = snapReaderWidth(Math.min(deviceWidth, cap));
   }
   return {

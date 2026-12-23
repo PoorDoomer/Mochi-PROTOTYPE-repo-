@@ -98,10 +98,10 @@
   white-space: nowrap;
 }
 .immersive-reader .immersive-header .icon-button {
-  width: 42px;
-  height: 42px;
-  min-width: 42px;
-  min-height: 42px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0;
   border-radius: 12px;
   color: var(--text);
@@ -151,9 +151,11 @@
 .manga-reader .layout-quick button {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  min-height: 32px;
-  padding: 0 11px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -172,11 +174,11 @@
   color: var(--reader-active-fg);
 }
 .manga-reader .immersive-header > select.chapter-select {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 190px;
-  height: 38px;
-  padding: 0 10px;
+  flex: 0 0 auto;
+  min-width: 160px;
+  max-width: 240px;
+  height: 44px;
+  padding: 0 12px;
   border: 1px solid var(--reader-border);
   border-radius: 999px;
   background: var(--reader-chip);
@@ -413,10 +415,10 @@
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 }
 .immersive-reader .zoom-controls .icon-button {
-  width: 38px;
-  height: 38px;
-  min-width: 38px;
-  min-height: 38px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0;
   border-radius: 50%;
   color: var(--text);
@@ -425,8 +427,9 @@
   background: var(--reader-chip, var(--tint));
 }
 .immersive-reader .zoom-controls .text-button {
-  min-width: 50px;
-  padding: 0 4px;
+  min-width: 56px;
+  min-height: 44px;
+  padding: 0 8px;
   border: 0;
   background: transparent;
   color: var(--text);
@@ -492,10 +495,10 @@
   min-width: 0;
 }
 .manga-reader .immersive-footer .icon-button {
-  width: 42px;
-  height: 42px;
-  min-width: 42px;
-  min-height: 42px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0;
   border-radius: 50%;
   color: var(--text);
@@ -537,13 +540,14 @@
   appearance: none;
   display: block;
   width: 100%;
-  height: 22px;
+  height: 44px;
   margin: 0;
   padding: 0;
   border: 0;
   border-radius: 999px;
   background: transparent;
   cursor: pointer;
+  touch-action: pan-y;
 }
 .manga-reader .reader-page-slider input[type="range"]::-webkit-slider-runnable-track {
   height: 4px;
@@ -557,9 +561,9 @@
 .manga-reader .reader-page-slider input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 16px;
-  height: 16px;
-  margin-top: -6px;
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
   border-radius: 50%;
   border: 2px solid var(--surface);
   background: var(--pink);
@@ -587,8 +591,8 @@
 }
 .manga-reader .immersive-footer .next-chapter {
   flex: 0 0 auto;
-  height: 42px;
-  min-height: 42px;
+  height: 44px;
+  min-height: 44px;
   padding: 0 14px;
   gap: 4px;
   border: 1px solid var(--reader-border);
@@ -698,10 +702,10 @@
 }
 .manga-settings .sheet-head .icon-button,
 .reader-settings-sheet .sheet-head .icon-button {
-  width: 38px;
-  height: 38px;
-  min-width: 38px;
-  min-height: 38px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   margin: -5px -5px 0 0;
   padding: 0;
   border-radius: 50%;
@@ -765,7 +769,7 @@
 .reader-settings-sheet select {
   width: 100%;
   min-width: 0;
-  height: 42px;
+  height: 44px;
   padding: 0 10px;
   border: 1px solid var(--sheet-border);
   border-radius: 12px;
@@ -873,9 +877,14 @@
 }
 .settings-actions .button {
   flex: 1 1 auto;
-  min-height: 42px;
+  min-height: 44px;
   border-radius: 12px;
   font-size: 12.5px;
+}
+.settings-links .text-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 .manga-reader .reader-download {
   border-color: transparent;
@@ -1600,7 +1609,7 @@
 @media (max-width: 720px) {
   .manga-reader .immersive-header {
     display: grid;
-    grid-template-columns: 42px minmax(0, 1fr) 42px 42px;
+    grid-template-columns: 44px minmax(0, 1fr) 44px 44px;
     row-gap: 2px;
     column-gap: 2px;
     padding: calc(6px + env(safe-area-inset-top, 0px)) 10px 6px;
@@ -1631,9 +1640,10 @@
     grid-row: 2;
     justify-self: start;
     width: auto;
+    min-width: 160px;
     max-width: min(240px, 100%);
-    height: 30px;
-    padding: 0 10px;
+    height: 44px;
+    padding: 0 12px;
     font-size: 11.5px;
     background: var(--reader-chip);
   }
@@ -2729,7 +2739,7 @@
     font-size: 11.5px;
   }
   .manga-reader .immersive-header {
-    grid-template-columns: 42px minmax(0, 1fr) 42px 42px 42px;
+    grid-template-columns: 44px minmax(0, 1fr) 44px 44px 44px;
   }
   .manga-reader .immersive-header > .manga-comments-button {
     grid-column: 3;
@@ -3055,4 +3065,85 @@
 }
 .manga-language-filter .cozy-field {
   min-width: min(260px, 100%);
+}
+
+/* ---------- Reader coherency polish: pending chapter, hit areas ---------- */
+.manga-chapter-pending {
+  position: fixed;
+  left: 50%;
+  top: calc(78px + env(safe-area-inset-top, 0px));
+  z-index: 34;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--reader-border);
+  background: var(--reader-glass);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+  transform: translateX(-50%);
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  animation: reader-fade 160ms ease both;
+}
+@media (max-width: 720px) {
+  .manga-chapter-pending {
+    top: calc(104px + env(safe-area-inset-top, 0px));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .manga-chapter-pending {
+    animation: none;
+  }
+}
+[data-motion="reduced"] .manga-chapter-pending {
+  animation: none;
+}
+.reader-drawer-head .icon-button {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+.chapters-drawer .chapter-search {
+  min-height: 44px;
+}
+.chapter-drawer-order select {
+  min-height: 44px;
+}
+.chapter-drawer-row {
+  min-height: 44px;
+}
+.reader-shortcuts-card .icon-button {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+.manga-settings .page-map summary,
+.page-map summary {
+  min-height: 44px;
+}
+.page-map button {
+  min-height: 44px;
+}
+.reading-size-control .row {
+  height: 48px;
+}
+.reading-size-control .icon-button {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+}
+.manga-reader .reader-page-count-label {
+  direction: ltr;
+  unicode-bidi: isolate;
 }

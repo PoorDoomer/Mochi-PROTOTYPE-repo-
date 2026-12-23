@@ -1,14 +1,6 @@
-import {
-  Bookmark,
-  BookmarkCheck,
-  BookOpen,
-  Check,
-  Play,
-  Star,
-} from "lucide-react";
+import { Bookmark, BookmarkCheck, Check, Star } from "lucide-react";
 import { useApp } from "../core/Store";
 import { RATINGS, isRating } from "../core/history";
-import { actionLabel } from "../core/journeys";
 import { translator } from "../core/i18n";
 import type { Media, Rating } from "../core/types";
 
@@ -35,7 +27,10 @@ export function RatingStars({
       <span
         className="rating row"
         role="img"
-        aria-label={"You rated " + title + " " + current + " of 5"}
+        aria-label={t("You rated {title} {rating} of 5", {
+          title,
+          rating: current,
+        })}
         style={{ flexWrap: "wrap", gap: 3 }}
       >
         {RATINGS.map((n) => (
@@ -53,7 +48,7 @@ export function RatingStars({
     <div
       className="rating row"
       role="group"
-      aria-label={"Your rating for " + title}
+      aria-label={t("Your rating for {title}", { title })}
       style={{ flexWrap: "wrap", gap: 2 }}
     >
       {RATINGS.map((n) => (
@@ -61,7 +56,10 @@ export function RatingStars({
           key={n}
           type="button"
           className="text-button"
-          aria-label={"Rate " + title + " " + n + " of 5"}
+          aria-label={t("Rate {title} {rating} of 5", {
+            title,
+            rating: n,
+          })}
           aria-pressed={current === n}
           onClick={() => onRate(current === n ? null : n)}
         >
@@ -76,10 +74,10 @@ export function RatingStars({
         <button
           type="button"
           className="text-link"
-          aria-label={"Clear rating for " + title}
+          aria-label={t("Clear rating for {title}", { title })}
           onClick={() => onRate(null)}
         >
-          {current}/5 · Clear
+          {current}/5 · {t("Clear")}
         </button>
       ) : showLabel ? (
         <span className="muted">{t("Not rated")}</span>
@@ -96,11 +94,11 @@ export function EntryActions({
   media,
   onSave,
   onRate,
-  onContinue,
 }: {
   media: Media;
   onSave?: (media: Media) => void;
   onRate?: (mediaId: string, rating: Rating | null) => void;
+  /** Kept for callers; the primary reading action lives on the page itself. */
   onContinue?: (media: Media) => void;
 }) {
   const app = useApp();
@@ -110,12 +108,11 @@ export function EntryActions({
   const rating = entry?.rating ?? visit?.rating;
   const save = onSave ?? app.add;
   const rate = onRate ?? app.rate;
-  const metadataOnly = actionLabel(media, entry) === "Find editions";
   return (
     <div
       className="detail-actions entry-actions"
       role="group"
-      aria-label={"Library and rating for " + media.title}
+      aria-label={t("Library and rating for {title}", { title: media.title })}
       style={{ flexWrap: "wrap" }}
     >
       <button
@@ -130,16 +127,6 @@ export function EntryActions({
         {entry ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
         {entry ? t("In your library") : t("Save to library")}
       </button>
-      {onContinue && (
-        <button
-          type="button"
-          className="button primary"
-          onClick={() => onContinue(media)}
-        >
-          {metadataOnly ? <BookOpen size={16} /> : <Play size={16} />}
-          {metadataOnly ? t("Find editions") : t("Continue")}
-        </button>
-      )}
       <RatingStars
         value={rating}
         title={media.title}

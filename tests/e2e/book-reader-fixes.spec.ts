@@ -79,7 +79,7 @@ test("TXT reader is a bounded scroll container, resets on page turn and restores
     .getByRole("button", { name: "Open Long scroll book", exact: true })
     .click();
   await page
-    .getByRole("button", { name: "Read / open edition", exact: true })
+    .getByRole("button", { name: "Continue", exact: true })
     .click();
   await expect(page.locator(".text-reader")).toContainText("quiet paragraph");
   await expect

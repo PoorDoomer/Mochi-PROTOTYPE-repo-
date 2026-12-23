@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useFocusScope } from "../core/focus";
 import { Minus, Plus, Search, X } from "lucide-react";
 import { useApp } from "../core/Store";
 import { analyzePageLuma, rgbaToLuma, type PageAnalysis } from "../core/reader/panel-detection";
@@ -315,8 +316,19 @@ function PdfCanvasPage({
       data-cropped={croppedPage ? "1" : "0"}
       data-night={night ? "1" : "0"}
     >
-      <canvas ref={canvasRef} aria-label={"PDF page " + (pageIndex + 1)} />
-      <div className="pdf-text-layer" ref={textRef} aria-hidden="true" />
+      <canvas
+        ref={canvasRef}
+        role="img"
+        aria-label={"PDF page " + (pageIndex + 1)}
+      />
+      {/* The text layer stays in the accessibility tree so PDF text is
+          reachable by assistive tech and remains selectable. */}
+      <div
+        className="pdf-text-layer"
+        ref={textRef}
+        role="group"
+        aria-label={"PDF page " + (pageIndex + 1) + " text"}
+      />
       {links.map((link) =>
         link.url && /^https?:\/\//i.test(link.url) ? (
           <a
@@ -378,7 +390,9 @@ function PdfPortalPreview({
   onClose: () => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  useFocusScope(dialogRef, true, onClose);
   useEffect(() => {
     let active = true;
     const handle = render(doc, pageIndex, 0.5, 1);
@@ -406,9 +420,12 @@ function PdfPortalPreview({
     };
   }, [doc, pageIndex, render]);
   return (
-    <aside
+    <div
+      ref={dialogRef}
+      tabIndex={-1}
       className="pdf-reference-portal"
       role="dialog"
+      aria-modal="true"
       aria-label={"Reference portal " + reference.label}
     >
       <header>
@@ -427,20 +444,25 @@ function PdfPortalPreview({
       {state === "error" && <p role="alert">Preview unavailable.</p>}
       <canvas
         ref={canvasRef}
+        role="img"
         aria-label={"Preview for " + reference.label}
       />
-    </aside>
+    </div>
   );
 }
 
 export function PdfBook({
   url,
+  data,
   page,
   mediaId,
   onPage,
   onTotal,
 }: {
-  url: string;
+  /** Remote PDF URL (streamed by pdf.js with range requests). */
+  url?: string;
+  /** Locally fetched/imported PDF bytes; avoids a second blob copy. */
+  data?: ArrayBuffer | Uint8Array | null;
   page: number;
   mediaId?: string;
   onPage: (n: number) => void;
@@ -489,6 +511,13 @@ export function PdfBook({
   const contentInflightRef = useRef(new Map<number, Promise<PdfTextContent>>());
   const searchRun = useRef(0);
   const reportLock = useRef(0);
+  const pointerStart = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    time: number;
+    target: EventTarget | null;
+  } | null>(null);
   const entry = app.entries.find((e) => e.media.id === mediaId);
 
   useEffect(() => {
@@ -517,9 +546,23 @@ export function PdfBook({
     void import("pdfjs-dist")
       .then(async (pdf) => {
         pdf.GlobalWorkerOptions.workerSrc = workerUrl;
-        const input = url.startsWith("blob:")
-          ? { data: new Uint8Array(await (await fetch(url)).arrayBuffer()) }
-          : { url };
+        let input: { data: Uint8Array } | { url: string };
+        if (data) {
+          // Pass bytes straight to pdf.js (they transfer to the worker)
+          // instead of fetching an object URL back into a second copy.
+          input = {
+            data:
+              data instanceof Uint8Array ? data : new Uint8Array(data),
+          };
+        } else if (url?.startsWith("blob:")) {
+          input = {
+            data: new Uint8Array(await (await fetch(url)).arrayBuffer()),
+          };
+        } else if (url) {
+          input = { url };
+        } else {
+          throw new Error("No PDF source was provided.");
+        }
         if (!active) return;
         task = pdf.getDocument({
           ...input,
@@ -550,7 +593,7 @@ export function PdfBook({
       inflightRef.current.clear();
       void task?.destroy();
     };
-  }, [url]);
+  }, [url, data]);
 
   useEffect(() => {
     const node = scrollRef.current;
@@ -836,7 +879,9 @@ export function PdfBook({
 
   useEffect(() => {
     if (!doc) return;
-    setLoading(true);
+    // Page/scale/layout changes render their own per-page placeholder. Keeping
+    // the document-level loading line in normal flow here resized the canvas
+    // region, which re-triggered the resize observer and made fit zoom oscillate.
     setError("");
   }, [doc, safePage, effectiveScale, layout, fit]);
 
@@ -1097,6 +1142,54 @@ export function PdfBook({
       viewportHeight: Math.max(160, viewport.height - 36),
       zoom,
     });
+
+  const stepPage = (direction: number) => {
+    if (!doc || doc.numPages <= 1) return;
+    const next = clampPage(safePage + direction, doc.numPages);
+    if (next !== safePage) onPage(next);
+  };
+
+  // Touch/pen page turns in single-page layout only. Continuous scroll keeps
+  // native vertical scrolling untouched, and selections/controls are ignored.
+  const onPagePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (layout !== "single" || event.pointerType === "mouse") return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest(
+        "a,button,input,select,textarea,label,.pdf-link-annotation",
+      )
+    ) {
+      pointerStart.current = null;
+      return;
+    }
+    pointerStart.current = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      time: performance.now(),
+      target: event.target,
+    };
+  };
+  const onPagePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    const start = pointerStart.current;
+    if (!start || start.id !== event.pointerId) return;
+    pointerStart.current = null;
+    if (layout !== "single" || event.pointerType === "mouse") return;
+    if (window.getSelection()?.toString().trim()) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    const elapsed = performance.now() - start.time;
+    if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      stepPage(dx < 0 ? 1 : -1);
+      return;
+    }
+    if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && elapsed < 450) {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const ratio = (event.clientX - rect.left) / Math.max(1, rect.width);
+      if (ratio < 0.22) stepPage(-1);
+      else if (ratio > 0.78) stepPage(1);
+    }
+  };
 
   return (
     <div className="pdf-book">
@@ -1372,6 +1465,11 @@ export function PdfBook({
         ref={scrollRef}
         tabIndex={0}
         role="region"
+        onPointerDown={onPagePointerDown}
+        onPointerUp={onPagePointerUp}
+        onPointerCancel={() => {
+          pointerStart.current = null;
+        }}
         aria-label={
           layout === "continuous" ? "PDF continuous pages" : "PDF page view"
         }

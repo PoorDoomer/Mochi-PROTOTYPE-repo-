@@ -144,7 +144,7 @@ test("discovery browses every category without a query; books open inside Mochi 
     "Manga",
     "Manhwa",
     "Books",
-    "Research",
+    "Papers",
     "Movies",
     "Series",
   ]) {
@@ -157,7 +157,9 @@ test("discovery browses every category without a query; books open inside Mochi 
   await page
     .getByRole("button", { name: "Open A readable book", exact: true })
     .click();
-  await page.getByRole("button", { name: "Read / open edition" }).click();
+  await page
+    .getByRole("button", { name: "Read now", exact: true })
+    .click();
   await expect(page.locator(".text-reader")).toContainText(
     "An actual reading edition",
   );

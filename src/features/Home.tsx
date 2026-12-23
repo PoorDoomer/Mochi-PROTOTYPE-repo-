@@ -250,7 +250,13 @@ export function Home() {
       4,
       t("Sources & addons"),
       t("{count} active addons · Browse catalogs or connect your own", {
-        count: app.addons.filter((a) => a.enabled).length,
+        count: app.addons.filter(
+          (a) =>
+            a.enabled &&
+            (canWatchVideo() ||
+              (!a.types.some(isVideoKind) &&
+                !a.catalogs.some((catalog) => isVideoKind(catalog.type)))),
+        ).length,
       }),
     ),
   };
@@ -284,7 +290,7 @@ export function Home() {
         className="tune-home text-link"
         onClick={() => app.navigate("/appearance")}
       >
-        <Palette size={17} /> Customize home
+        <Palette size={17} /> {t("Customize home")}
       </button>
     </>
   );

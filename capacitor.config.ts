@@ -13,6 +13,13 @@ const config: CapacitorConfig = {
       showSpinner: false,
     },
     StatusBar: { style: "LIGHT", backgroundColor: "#fff6f9" },
+    // Edge-to-edge insets for the reader: inject --safe-area-inset-* alongside
+    // env(safe-area-inset-*). Initial hint matches index.html viewport-fit=cover.
+    SystemBars: {
+      insetsHandling: "css",
+      initialViewportFitValueHint: "cover",
+      style: "LIGHT",
+    },
   },
 };
 export default config;

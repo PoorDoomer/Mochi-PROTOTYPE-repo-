@@ -35,6 +35,10 @@
   --radius-control: 9px;
   --radius-panel: var(--custom-radius, 22px);
   --touch-target: 44px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
 }
 :root[data-theme="matcha"] {
   --bg: #fafbf7;
@@ -3693,7 +3697,8 @@ main > .intro-banner,
   align-items: center;
   justify-content: center;
   gap: 16px;
-  padding: 12px 24px max(12px, env(safe-area-inset-bottom));
+  padding: 12px 24px
+    max(12px, var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
   background: var(--surface);
   border-top: 1px solid var(--line);
   transition: transform var(--motion-normal) var(--ease-ui);
@@ -3768,20 +3773,35 @@ main > .intro-banner,
     grid-template-columns: 1fr;
   }
   .manga-title {
-    grid-template-columns: 100px 1fr;
-    gap: 16px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+  .manga-title-cover {
+    width: 100%;
+    max-width: 190px;
+    margin-inline: auto;
   }
   .manga-title-cover .cover {
-    height: 150px;
+    width: 100%;
+    height: 250px;
   }
   .manga-title h2 {
     font-size: 23px;
+    overflow-wrap: anywhere;
   }
   .manga-title .description {
-    grid-column: 1/-1;
+    grid-column: auto;
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+    overflow-wrap: anywhere;
   }
   .manga-title .row {
     flex-wrap: wrap;
+  }
+  .manga-title > div {
+    width: 100%;
+    min-width: 0;
   }
   .chapter-row {
     padding: 15px 12px;
@@ -4166,7 +4186,10 @@ summary:focus-visible {
     padding-top: max(0.6rem, env(safe-area-inset-top));
   }
   .immersive-footer {
-    padding-bottom: max(0.6rem, env(safe-area-inset-bottom));
+    padding-bottom: max(
+      0.6rem,
+      var(--safe-bottom, env(safe-area-inset-bottom, 0px))
+    );
   }
   .chapter-end {
     padding-bottom: 7rem;
@@ -6806,4 +6829,108 @@ select {
 .chapter-clear-selection {
   font-size: 0.72rem;
   padding: 4px;
+}
+/* Search intents, shell safe areas and reader-only web cues. */
+.global-search {
+  position: relative;
+}
+.station-header {
+  padding-top: var(--safe-top, env(safe-area-inset-top, 0px));
+}
+.search-intents {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(100% + 8px);
+  z-index: 46;
+  display: grid;
+  gap: 2px;
+  min-width: min(320px, calc(100vw - 24px));
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 16px 44px #3a1c3726;
+}
+.global-search .search-intent {
+  display: flex;
+  align-items: center;
+  place-items: initial;
+  gap: 10px;
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 9px 11px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-align: start;
+}
+.global-search .search-intent svg {
+  flex: none;
+  color: var(--accent-dark);
+}
+.global-search .search-intent span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.global-search .search-intent svg:last-child {
+  opacity: 0.45;
+}
+.global-search .search-intent:hover,
+.global-search .search-intent.active,
+.global-search .search-intent:focus-visible {
+  background: var(--tint);
+  color: var(--accent-dark);
+}
+.global-search .search-intent.everywhere {
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 12px 12px;
+  margin-top: 4px;
+  padding-top: 12px;
+  color: var(--muted);
+  font-weight: 650;
+}
+.native-only-tag {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--accent-dark);
+  font-size: 0.62rem;
+  font-weight: 750;
+  line-height: 1.5;
+  vertical-align: middle;
+}
+.library-tabs button.native-only {
+  color: var(--muted);
+}
+.sidebar-help[aria-current] {
+  color: var(--accent-dark);
+  font-weight: 700;
+}
+.library-tools-intro {
+  margin-bottom: 18px;
+  align-items: flex-start;
+}
+.library-tools-intro .text-link {
+  padding: 0;
+}
+.release-highlights {
+  margin: 10px 0 16px;
+  padding-inline-start: 1.2em;
+  display: grid;
+  gap: 6px;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+.profile-menu button[aria-current] {
+  background: var(--tint);
+  color: var(--accent-dark);
+  font-weight: 750;
 }

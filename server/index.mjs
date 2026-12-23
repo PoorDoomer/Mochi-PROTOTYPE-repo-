@@ -235,6 +235,7 @@ async function api(request, env) {
       : cachedMangaImage(u.searchParams.get("url"), {
           width: u.searchParams.get("w") || "",
           format: u.searchParams.get("format") || "",
+          quality: u.searchParams.get("quality") || "",
           accept: request.headers.get("accept") || "",
           priority: u.searchParams.get("priority") || "",
           ifNoneMatch: request.headers.get("if-none-match") || "",

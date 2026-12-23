@@ -14,9 +14,11 @@ import { useState } from "react";
 import { Customization } from "./Customization";
 import { interfaceLanguages, translator } from "../core/i18n";
 import { normalizeInterfaceLanguage } from "../../shared/languages";
+import { canWatchVideo } from "../core/nativeStreaming";
 export function Appearance() {
   const app = useApp();
   const t = translator(app.prefs.language);
+  const video = canWatchVideo();
   const language = normalizeInterfaceLanguage(app.prefs.language);
   const [backend, setBackend] = useState(apiOrigin());
   const themes = [
@@ -58,9 +60,13 @@ export function Appearance() {
         <div>
           <h2>{t("Make yourself at home")}</h2>
           <p>
-            {t(
-              "Arrange your shelves, change the colors and choose how you like to read and watch.",
-            )}
+            {video
+              ? t(
+                  "Arrange your shelves, change the colors and choose how you like to read and watch.",
+                )
+              : t(
+                  "Arrange your shelves, change the colors and choose how you like to read.",
+                )}
           </p>
         </div>
       </div>
@@ -301,31 +307,33 @@ export function Appearance() {
             {t("Restore theme accent & corners")}
           </button>
         </section>
-        <section className="settings-section">
-          <h2>{t("Your favorite player")}</h2>
-          <label className="field-label">
-            {t("Default video player")}
-            <select
-              aria-label={t("Default video player")}
-              value={app.prefs.player}
-              onChange={(e) =>
-                app.setPrefs({
-                  player: e.target.value as typeof app.prefs.player,
-                })
-              }
-            >
-              <option value="mochi">Mochi Player</option>
-              <option value="native">{t("Browser controls")}</option>
-              <option value="mpv">{t("mpv — installed on desktop")}</option>
-              <option value="vlc">{t("VLC — installed on desktop")}</option>
-            </select>
-          </label>
-          <p>
-            {t(
-              "Switch players while watching. Desktop can launch installed mpv and VLC; direct HTTPS streams and local files are supported. Browsers use Mochi or their native controls.",
-            )}
-          </p>
-        </section>
+        {video && (
+          <section className="settings-section">
+            <h2>{t("Your favorite player")}</h2>
+            <label className="field-label">
+              {t("Default video player")}
+              <select
+                aria-label={t("Default video player")}
+                value={app.prefs.player}
+                onChange={(e) =>
+                  app.setPrefs({
+                    player: e.target.value as typeof app.prefs.player,
+                  })
+                }
+              >
+                <option value="mochi">Mochi Player</option>
+                <option value="native">{t("Browser controls")}</option>
+                <option value="mpv">{t("mpv — installed on desktop")}</option>
+                <option value="vlc">{t("VLC — installed on desktop")}</option>
+              </select>
+            </label>
+            <p>
+              {t(
+                "Switch players while watching. Desktop can launch installed mpv and VLC; direct HTTPS streams and local files are supported. Browsers use Mochi or their native controls.",
+              )}
+            </p>
+          </section>
+        )}
       </div>
       {typeof window !== "undefined" &&
         (isMobile() || !!window.mochiDesktop) && (

@@ -38,15 +38,15 @@ test("virtual strip bounds stay clamped and the adaptive window shrinks on const
   const normal = readerAdaptiveProfile(signals(), {
     mode: "vertical",
     width: 900,
-    quality: "saver",
+    quality: "auto",
   });
   const constrained = readerAdaptiveProfile(
     signals({ effectiveType: "3g" }),
-    { mode: "vertical", width: 900, quality: "saver" },
+    { mode: "vertical", width: 900, quality: "auto" },
   );
   const saver = readerAdaptiveProfile(
     signals({ saveData: true, viewportWidth: 390, devicePixelRatio: 3 }),
-    { mode: "vertical", width: 900, quality: "saver" },
+    { mode: "vertical", width: 900, quality: "auto" },
   );
   const original = readerAdaptiveProfile(signals(), {
     mode: "paged",
@@ -67,10 +67,10 @@ test("virtual strip bounds stay clamped and the adaptive window shrinks on const
   assert.ok(constrained.imageWidth <= 800);
   assert.ok(normal.imageWidth >= saver.imageWidth);
   assert.equal(snapReaderWidth(20), 160);
-  assert.equal(snapReaderWidth(4000), 1600);
+  assert.equal(snapReaderWidth(4000), 2560);
   assert.equal(snapReaderWidth(0), 0);
   assert.equal(spreadAwareImageWidth(880, false), 880);
-  assert.equal(spreadAwareImageWidth(880, true), 480);
+  assert.equal(spreadAwareImageWidth(880, true), 448);
   assert.equal(spreadAwareImageWidth(240, true), 160);
   assert.equal(spreadAwareImageWidth(0, true), 0);
 });

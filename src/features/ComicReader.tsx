@@ -138,6 +138,13 @@ export function ComicReader({
   };
 
   const strip = mode === "vertical" ? stripWindow(safePage, pages.length, 2) : null;
+  const step = spread ? 2 : 1;
+  const stepComic = (direction: number) => {
+    if (mode !== "paged") return;
+    const next = safePage + direction * step;
+    if (next < 0 || next >= pages.length) return;
+    onPage(next);
+  };
 
   return (
     <div
@@ -146,10 +153,11 @@ export function ComicReader({
       data-comic-live-urls={Object.keys(urls).length}
       data-comic-layout={mode}
     >
-      <div className="comic-controls">
+      <div className="comic-controls" role="group" aria-label="Comic controls">
         <label>
           <input
             type="checkbox"
+            aria-label="Double-page comic spreads on wide screens"
             checked={!!app.prefs.comicSpreads}
             onChange={(e) =>
               app.setPrefs({ comicSpreads: e.target.checked })
@@ -161,6 +169,7 @@ export function ComicReader({
           Layout
           <select
             aria-label="Comic layout"
+            style={{ minHeight: 44 }}
             value={mode}
             onChange={(e) => setMode(e.target.value as "paged" | "vertical")}
           >
@@ -170,8 +179,16 @@ export function ComicReader({
         </label>
       </div>
       {mode === "paged" ? (
-        <ZoomSurface pageKey={mediaId + ":" + safePage} controls={!immersive}>
-          <div className="comic-spread">
+        <ZoomSurface
+          pageKey={mediaId + ":" + safePage}
+          controls={!immersive}
+          onStep={stepComic}
+        >
+          <div
+            className="comic-spread"
+            role="group"
+            aria-label={"Comic page " + (safePage + 1)}
+          >
             {urls[safePage] ? (
               <img
                 key={"page-" + safePage}
@@ -196,7 +213,13 @@ export function ComicReader({
           </div>
         </ZoomSurface>
       ) : (
-        <div className="comic-strip" ref={stripRef} tabIndex={0}>
+        <div
+          className="comic-strip"
+          ref={stripRef}
+          tabIndex={0}
+          role="region"
+          aria-label="Comic pages"
+        >
           {Array.from({ length: pages.length }, (_, index) => {
             const active = strip ? index >= strip.start && index <= strip.end : false;
             const ratio = ratios[index] || 0.7;

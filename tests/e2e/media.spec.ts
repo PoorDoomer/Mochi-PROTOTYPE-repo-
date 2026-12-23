@@ -66,7 +66,7 @@ test("local text import opens reader and is available offline after reload", asy
   await page
     .getByRole("button", { name: "Open My cozy book", exact: true })
     .click();
-  await page.getByRole("button", { name: "Read / open edition" }).click();
+  await page.getByRole("button", { name: "Read now", exact: true }).click();
   await expect(page.locator(".text-reader")).toContainText(
     "A story about a small cat",
   );
@@ -86,7 +86,7 @@ test("local text import opens reader and is available offline after reload", asy
   await page
     .getByRole("button", { name: "Open My cozy book", exact: true })
     .click();
-  await page.getByRole("button", { name: "Read / open edition" }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.locator(".text-reader")).toContainText(
     "A story about a small cat",
   );
@@ -338,7 +338,7 @@ test("EPUB and CBZ import use working format-specific readers", async ({
   await page
     .getByRole("button", { name: "Open little-book", exact: true })
     .click();
-  await page.getByRole("button", { name: "Read / open edition" }).click();
+  await page.getByRole("button", { name: "Read now", exact: true }).click();
   await expect(page.locator(".epub-reader iframe")).toBeVisible();
   await expect(
     page.frameLocator(".epub-reader iframe").getByText("A tiny EPUB adventure"),
@@ -351,7 +351,7 @@ test("EPUB and CBZ import use working format-specific readers", async ({
   await page
     .getByRole("button", { name: "Open little-comic", exact: true })
     .click();
-  await page.getByRole("button", { name: "Read / open edition" }).click();
+  await page.getByRole("button", { name: "Read now", exact: true }).click();
   await expect(page.getByAltText("Comic page 1")).toBeVisible();
   await page.getByRole("button", { name: "Next", exact: true }).click();
   await expect(page.getByAltText("Comic page 2")).toBeVisible();

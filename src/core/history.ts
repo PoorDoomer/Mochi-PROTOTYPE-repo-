@@ -44,8 +44,88 @@ export interface HistoryItem {
   progress?: number;
   shelf?: Shelf;
   reader?: Entry["reader"];
+  chapterProgress?: Entry["chapterProgress"];
   position?: Entry["position"];
   videoPositions?: Entry["videoPositions"];
+}
+
+const MAX_CHAPTER_KEYS = 2000;
+const MAX_CHAPTER_PAGES = 100000;
+export function normalizeChapterProgress(
+  value: unknown,
+): Entry["chapterProgress"] | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return undefined;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([key, item]) => {
+      if (!key || key.length > 300) return false;
+      if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+      const p = item as Record<string, unknown>;
+      return (
+        Number.isInteger(p.page) &&
+        (p.page as number) >= 0 &&
+        (p.page as number) <= MAX_CHAPTER_PAGES &&
+        Number.isInteger(p.pages) &&
+        (p.pages as number) >= 0 &&
+        (p.pages as number) <= MAX_CHAPTER_PAGES &&
+        typeof p.completed === "boolean" &&
+        (p.updatedAt === undefined ||
+          (typeof p.updatedAt === "string" && p.updatedAt.length <= 60))
+      );
+    })
+    .slice(-MAX_CHAPTER_KEYS);
+  if (!entries.length) return undefined;
+  return Object.fromEntries(
+    entries.map(([key, item]) => {
+      const p = item as Record<string, unknown>;
+      const entry: NonNullable<Entry["chapterProgress"]>[string] = {
+        page: p.page as number,
+        pages: p.pages as number,
+        completed: p.completed as boolean,
+      };
+      if (typeof p.updatedAt === "string") entry.updatedAt = p.updatedAt;
+      return [key, entry];
+    }),
+  );
+}
+function normalizeReader(value: unknown): Entry["reader"] | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const r = value as Record<string, unknown>;
+  if (
+    typeof r.source !== "string" ||
+    typeof r.mangaId !== "string" ||
+    typeof r.chapterId !== "string"
+  )
+    return undefined;
+  const reader: NonNullable<Entry["reader"]> = {
+    source: r.source,
+    mangaId: r.mangaId,
+    chapterId: r.chapterId,
+    page:
+      Number.isInteger(r.page) && (r.page as number) >= 0 ? (r.page as number) : 0,
+  };
+  if (
+    Number.isInteger(r.chapterNumber) &&
+    (r.chapterNumber as number) >= 1 &&
+    (r.chapterNumber as number) <= 100000
+  )
+    reader.chapterNumber = r.chapterNumber as number;
+  if (
+    Number.isInteger(r.chapterTotal) &&
+    (r.chapterTotal as number) >= 1 &&
+    (r.chapterTotal as number) <= 100000
+  )
+    reader.chapterTotal = r.chapterTotal as number;
+  if (r.anchor && typeof r.anchor === "object") {
+    const a = r.anchor as Record<string, unknown>;
+    if (
+      typeof a.id === "string" &&
+      typeof a.v === "number" &&
+      ["epub", "pdf", "comic"].includes(a.format as string)
+    )
+      reader.anchor = a as unknown as NonNullable<Entry["reader"]>["anchor"];
+  }
+  return reader;
 }
 
 const clip = (value: unknown, max: number, fallback = "") =>
@@ -121,7 +201,11 @@ export function updateVisit(
   if (typeof patch.progress === "number" && Number.isFinite(patch.progress))
     next.progress = Math.max(0, patch.progress);
   if (patch.shelf) next.shelf = patch.shelf;
-  if (patch.reader) next.reader = patch.reader;
+  if (patch.reader) next.reader = normalizeReader(patch.reader) ?? patch.reader;
+  if (patch.chapterProgress) {
+    const chapterProgress = normalizeChapterProgress(patch.chapterProgress);
+    if (chapterProgress) next.chapterProgress = chapterProgress;
+  }
   if (patch.position) next.position = patch.position;
   if (patch.videoPositions)
     next.videoPositions = videoCheckpoints(patch.videoPositions, item.mediaId);
@@ -224,6 +308,7 @@ export function visitEntry(item: HistoryItem): Entry {
     addedAt: item.lastOpenedAt,
     lastOpenedAt: item.lastOpenedAt,
     ...(item.reader ? { reader: item.reader } : {}),
+    ...(item.chapterProgress ? { chapterProgress: item.chapterProgress } : {}),
     ...(item.position ? { position: item.position } : {}),
     ...(item.videoPositions ? { videoPositions: item.videoPositions } : {}),
     ...(item.rating ? { rating: item.rating } : {}),
@@ -256,7 +341,11 @@ export function recordVisit(
   const shelf = entry?.shelf ?? existing?.shelf;
   if (shelf) next.shelf = shelf;
   const reader = entry?.reader ?? existing?.reader;
-  if (reader) next.reader = reader;
+  if (reader) next.reader = normalizeReader(reader) ?? reader;
+  const chapterProgress = normalizeChapterProgress(
+    entry?.chapterProgress ?? existing?.chapterProgress,
+  );
+  if (chapterProgress) next.chapterProgress = chapterProgress;
   const position = entry?.position ?? existing?.position;
   if (position) next.position = position;
   next.videoPositions = videoCheckpoints(
@@ -336,16 +425,10 @@ export function normalizeHistory(raw: unknown): HistoryItem[] {
       item.progress = Math.max(0, record.progress);
     if (typeof record.shelf === "string" && record.shelf)
       item.shelf = record.shelf as Shelf;
-    if (record.reader && typeof record.reader === "object") {
-      const r = record.reader as Entry["reader"];
-      if (
-        r &&
-        typeof r.source === "string" &&
-        typeof r.mangaId === "string" &&
-        typeof r.chapterId === "string"
-      )
-        item.reader = r;
-    }
+    const reader = normalizeReader(record.reader);
+    if (reader) item.reader = reader;
+    const chapterProgress = normalizeChapterProgress(record.chapterProgress);
+    if (chapterProgress) item.chapterProgress = chapterProgress;
     if (record.position && typeof record.position === "object")
       item.position = record.position as Entry["position"];
     item.videoPositions = videoCheckpoints(record.videoPositions, media.id);

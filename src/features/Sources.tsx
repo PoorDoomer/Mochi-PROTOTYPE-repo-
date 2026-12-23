@@ -27,6 +27,7 @@ import type { Media } from "../core/types";
 import { TORRENTIO_ID } from "../providers/stremio";
 import { configuredTorrentio } from "../providers/torrentio";
 import { TorrentioSetup } from "./TorrentioSetup";
+import { translator } from "../core/i18n";
 function SourceCheck({ endpoint }: { endpoint: string }) {
   const [message, setMessage] = useState("");
   const controller = useRef<AbortController | null>(null);
@@ -70,6 +71,7 @@ function SourceCheck({ endpoint }: { endpoint: string }) {
 }
 export function Sources() {
   const app = useApp(),
+    t = translator(app.prefs.language),
     [tab, setTab] = useViewState("tab", "All sources"),
     [search, setSearch] = useViewState("search", ""),
     [dialog, setDialog] = useState(() =>
@@ -145,14 +147,25 @@ export function Sources() {
           <img src="/assets/sprouts-4.webp" width="100" height="100" alt="" />
         )}
         <div>
-          <h2>Connect a new source</h2>
+          <span className="eyebrow">{t("SOURCES & ADDONS")}</span>
+          <h2>{t("Connect a new source")}</h2>
           <p>
-            Add a Stremio manifest or browse manga, OPDS and research catalogs.
+            {videoAllowed
+              ? t(
+                  "Add a Stremio manifest or browse manga, OPDS and research catalogs.",
+                )
+              : t(
+                  "Add manga, book and paper sources, plus reader addons. Films and anime live in the Mochi apps.",
+                )}
           </p>
         </div>
         <div className="row">
-          <button className="button" onClick={() => app.navigate("/workbench")}>
-            Library tools & source health
+          <button
+            className="button"
+            onClick={() => app.navigate("/workbench")}
+            title={t("Library tools & source health")}
+          >
+            {t("Open library tools")}
           </button>
           <button
             className="button primary"
@@ -173,14 +186,14 @@ export function Sources() {
           ["Books", "Books"],
           ["Anime & manga", videoAllowed ? "Anime & manga" : "Manga"],
           ...(videoAllowed ? [["Movies", "Movies"]] : []),
-          ["Research", "Research"],
+          ["Research", "Papers"],
         ].map(([value, label]) => (
           <button
             className={tab === value ? "active" : ""}
             key={value}
             onClick={() => setTab(value)}
           >
-            {label}
+            {t(label)}
           </button>
         ))}
       </div>
@@ -198,7 +211,7 @@ export function Sources() {
       </div>
       {app.addons.length > 0 && (
         <section className="installed-addons">
-          <h2>Your installed addons</h2>
+          <h2>{t("Your installed addons")}</h2>
           {app.addons
             .filter((a) =>
               [a.name, ...a.types]
@@ -406,12 +419,20 @@ export function Sources() {
           <p>
             Developer recipes, protocol contracts and a working addon starter.
           </p>
-          <button
-            className="button"
-            onClick={() => app.navigate("/developers")}
-          >
-            Open developer garden
-          </button>
+          <div className="row">
+            <button
+              className="button"
+              onClick={() => app.navigate("/developers")}
+            >
+              {t("Open developer garden")}
+            </button>
+            <button
+              className="button"
+              onClick={() => app.navigate("/workbench")}
+            >
+              {t("Open library tools")}
+            </button>
+          </div>
         </div>
       </div>
       <div className="source-note">

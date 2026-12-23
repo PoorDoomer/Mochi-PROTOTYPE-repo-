@@ -15,13 +15,15 @@ import { MOOD_LENSES } from "../core/taste-engine";
 import { discussionWork } from "../../shared/media-identity";
 import { catalogItems } from "../providers/stremio";
 import { searchProvider, api, addonCatalog } from "../providers";
-import { mangaApi, mangaPath } from "../providers/manga";
+import { mangaApi } from "../providers/manga";
+import { translator } from "../core/i18n";
 import films from "../../shared/open-films.json";
 import type { Media } from "../core/types";
 
 type Section = { items: Media[]; failed: boolean };
 export function DailyMix() {
   const app = useApp();
+  const t = translator(app.prefs.language);
   const [count] = useState(() =>
     matchMedia("(max-width:760px)").matches ? 4 : 5,
   );
@@ -261,19 +263,12 @@ export function DailyMix() {
               media={m}
               entry={entries.get(m.id)}
               onAdd={app.add}
-              onOpen={
-                m.mangaSource && m.sourceId
-                  ? () =>
-                      app.navigate(mangaPath(m.mangaSource!, m.sourceId!), {
-                        focusTitle: m.id,
-                      })
-                  : app.setSelected
-              }
+              onOpen={app.setSelected}
             />
             <div className="mix-item-foot">
               <small>
                 {reason === "Discover something new"
-                  ? kindLabels[m.kind] + " · " + m.source
+                  ? t(kindLabels[m.kind]) + " · " + m.source
                   : reason}
               </small>
               <div className="mix-item-actions">
@@ -314,19 +309,19 @@ export function DailyMix() {
         <input
           type="search"
           maxLength={150}
-          aria-label="Search discovery catalog"
-          placeholder="What are you looking for?"
+          aria-label={t("Search discovery catalog")}
+          placeholder={t("Search all sources")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <button className="button primary">Search all sources</button>
+        <button className="button primary">{t("Search all sources")}</button>
       </form>
       <section className="mix-header">
         {app.prefs.mascot && (
           <img width="77" height="77" alt="" src="/assets/sprouts-4.webp" />
         )}
         <div>
-          <h2>{app.online ? "Your daily mix" : "On this device"}</h2>
+          <h2>{app.online ? "Your daily mix" : t("On this device")}</h2>
           <p>
             {!app.online
               ? "Included stories and saved files"
@@ -347,7 +342,7 @@ export function DailyMix() {
       <div className="mix-options" role="group" aria-label="Filter daily mix">
         {[
           ["all", "Everything"],
-          ["read", "Read now"],
+          ["read", t("Read now")],
           ...(canWatch ? [["watch", "Watch"]] : []),
         ].map(([id, label]) => (
           <button
@@ -422,7 +417,7 @@ export function DailyMix() {
                 refresh((n) => n + 1);
               }}
             >
-              Retry
+              {t("Retry")}
             </button>
           )}
         </div>

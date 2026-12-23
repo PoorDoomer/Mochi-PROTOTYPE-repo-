@@ -91,8 +91,19 @@ import { Annotations } from "./Annotations";
 import { PdfBook } from "./PdfBook";
 import { MediaComments } from "../components/MediaComments";
 import { ReaderDrawer } from "../components/ReaderDrawer";
+import { useFocusScope } from "../core/focus";
+import { useModalHistory } from "../core/navigation";
 import { episodeScope } from "../../shared/media-identity";
 import { MediaLoadingScreen } from "../components/MediaLoadingScreen";
+import {
+  isNativeImmersive,
+  onNativeBack,
+  resetNativeImmersive,
+  resolveNativeBack,
+  setNativeBackIntercept,
+  setNativeImmersive,
+  setNativeKeepScreenOn,
+} from "../core/nativeImmersive";
 import {
   artworkFromMeta,
   mediaArtwork,
@@ -115,6 +126,155 @@ function isSameOriginApiUrl(url: string) {
     return false;
   }
 }
+function ReadingSettingsSheet({
+  triggerRef,
+  font,
+  setFont,
+  chapters,
+  epubLayout,
+  setEpubLayout,
+  onClose,
+}: {
+  triggerRef: React.RefObject<HTMLButtonElement | null>;
+  font: number;
+  setFont: (value: number) => void;
+  chapters: EpubChapter[];
+  epubLayout: "scroll" | "pages";
+  setEpubLayout: (value: "scroll" | "pages") => void;
+  onClose: () => void;
+}) {
+  const app = useApp();
+  const sheetRef = useRef<HTMLDivElement>(null);
+  useFocusScope(sheetRef, true, onClose, triggerRef);
+  useModalHistory(onClose);
+  return (
+    <>
+      <div
+        className="reader-sheet-backdrop"
+        aria-hidden="true"
+        onClick={onClose}
+      />
+      <div
+        ref={sheetRef}
+        tabIndex={-1}
+        className="reading-options reader-settings-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="reading-settings-title"
+      >
+        <div className="sheet-head">
+          <div>
+            <h2 id="reading-settings-title">Reading settings</h2>
+            <p>Comfort tuning for this book</p>
+          </div>
+          <button
+            className="icon-button"
+            aria-label="Close reading settings"
+            onClick={onClose}
+          >
+            <X size={20} />
+          </button>
+        </div>
+        <div className="sheet-scroll">
+          <div className="settings-grid">
+            <label>
+              Font
+              <select
+                aria-label="Reading font"
+                value={app.prefs.readingFont}
+                onChange={(e) =>
+                  app.setPrefs({ readingFont: e.target.value as any })
+                }
+              >
+                <option value="serif">Serif</option>
+                <option value="sans">Sans serif</option>
+                <option value="dyslexic">Readable spacing</option>
+              </select>
+            </label>
+            {chapters.length > 0 && (
+              <label>
+                EPUB layout
+                <select
+                  aria-label="EPUB layout"
+                  value={epubLayout}
+                  onChange={(e) =>
+                    setEpubLayout(e.target.value as "scroll" | "pages")
+                  }
+                >
+                  <option value="scroll">Scrolling</option>
+                  <option value="pages">Paginated columns</option>
+                </select>
+              </label>
+            )}
+            <div className="reading-size-control">
+              <span>Text size</span>
+              <div className="row">
+                <button
+                  className="icon-button"
+                  aria-label="Decrease reading font"
+                  onClick={() => {
+                    const next = Math.max(14, font - 1);
+                    setFont(next);
+                    app.setPrefs({ readingSize: next });
+                  }}
+                >
+                  <Minus size={16} />
+                </button>
+                <span className="reading-size-value">{font}px</span>
+                <button
+                  className="icon-button"
+                  aria-label="Increase reading font"
+                  onClick={() => {
+                    const next = Math.min(30, font + 1);
+                    setFont(next);
+                    app.setPrefs({ readingSize: next });
+                  }}
+                >
+                  <Plus size={16} />
+                </button>
+              </div>
+            </div>
+          </div>
+          <label className="settings-range">
+            <span>
+              Line spacing
+              <output>{app.prefs.readingLineHeight.toFixed(1)}</output>
+            </span>
+            <input
+              aria-label="Reading line spacing"
+              type="range"
+              min="1.3"
+              max="2.5"
+              step="0.1"
+              value={app.prefs.readingLineHeight}
+              onChange={(e) =>
+                app.setPrefs({ readingLineHeight: Number(e.target.value) })
+              }
+            />
+          </label>
+          <label className="settings-range">
+            <span>
+              Reading width
+              <output>{app.prefs.readingWidth}px</output>
+            </span>
+            <input
+              aria-label="Reading width"
+              type="range"
+              min="400"
+              max="1000"
+              step="50"
+              value={app.prefs.readingWidth}
+              onChange={(e) =>
+                app.setPrefs({ readingWidth: Number(e.target.value) })
+              }
+            />
+          </label>
+        </div>
+      </div>
+    </>
+  );
+}
+
 export function Reader({
   entry,
   addons,
@@ -131,15 +291,33 @@ export function Reader({
   const app = useApp();
 
   const readerRoot = useRef<HTMLElement>(null);
+  const [nativeImmersive] = useState(() => isNativeImmersive());
+  const nativeBackHandlerRef = useRef<(() => void) | null>(null);
+  const nativeImmersiveAppliedRef = useRef(false);
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const loadAbortRef = useRef<AbortController | null>(null);
+  const loadCancelledRef = useRef(false);
+  const textPointer = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    time: number;
+  } | null>(null);
   const [immersive, setImmersive] = useState(false);
   const [readingSettings, setReadingSettings] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [loadProgress, setLoadProgress] = useState<{
+    loaded: number;
+    total: number;
+  } | null>(null);
+  const [justCompleted, setJustCompleted] = useState(false);
   useEffect(() => {
+    // Overlays own Escape through their focus scopes; only exit immersive
+    // reading when no sheet or drawer is open.
     const restore = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setImmersive(false);
-        setReadingSettings(false);
-      }
+      if (e.key !== "Escape") return;
+      if (readingSettings || commentsOpen) return;
+      if (immersive) setImmersive(false);
     };
     const changed = () => {
       if (!document.fullscreenElement) setImmersive(false);
@@ -150,10 +328,12 @@ export function Reader({
       window.removeEventListener("keydown", restore);
       document.removeEventListener("fullscreenchange", changed);
     };
-  }, []);
+  }, [readingSettings, commentsOpen, immersive]);
   const [retry, setRetry] = useState(0);
   const [text, setText] = useState(""),
-    [blobUrl, setBlobUrl] = useState(""),
+    [pdfSource, setPdfSource] = useState<
+      { url: string } | { data: ArrayBuffer } | null
+    >(null),
     [comicPages, setComicPages] = useState<ComicPageAsset[]>([]),
     [page, setPage] = useState(entry.position?.page || 0),
     [font, setFont] = useState(app.prefs.readingSize),
@@ -622,7 +802,10 @@ export function Reader({
     setError("");
     setText("");
     setComicPages([]);
-    setBlobUrl("");
+    setPdfSource(null);
+    setLoadProgress(null);
+    loadCancelledRef.current = false;
+    setJustCompleted(false);
     setChapters([]);
     setEpubPagination({ column: 0, columns: 1 });
     setStreams([]);
@@ -645,10 +828,19 @@ export function Reader({
     }
     let cancelled = false;
     const controller = new AbortController();
+    loadAbortRef.current = controller;
     const signal = AbortSignal.any([
       controller.signal,
       AbortSignal.timeout(60000),
     ]);
+    const onLoadProgress = (loaded: number, total: number) => {
+      if (!cancelled)
+        setLoadProgress((previous) =>
+          previous?.loaded === loaded && previous?.total === total
+            ? previous
+            : { loaded, total },
+        );
+    };
     let urls: string[] = [];
     let disposeBook: (() => void) | undefined;
     async function load() {
@@ -672,7 +864,7 @@ export function Reader({
                 "The edition could not be loaded.",
               ),
             );
-          blob = await boundedBlob(response, signal);
+          blob = await boundedBlob(response, signal, onLoadProgress);
         }
         if (blob && type === "epub") {
           const book = await openEpub(blob);
@@ -714,13 +906,18 @@ export function Reader({
           if (!cancelled) setComicPages(assets);
           return;
         }
-        if (blob && ["pdf", "mp4", "webm"].includes(type)) {
+        if (blob && type === "pdf") {
+          // Hand pdf.js the bytes directly. The previous path kept the blob
+          // behind an object URL and then fetched a second ArrayBuffer copy.
+          const data = await blob.arrayBuffer();
+          signal.throwIfAborted();
+          if (!cancelled) setPdfSource({ data });
+          return;
+        }
+        if (blob && ["mp4", "webm"].includes(type)) {
           const url = URL.createObjectURL(blob);
           urls.push(url);
-          if (!cancelled) {
-            if (["mp4", "webm"].includes(type)) setVideo(url);
-            else setBlobUrl(url);
-          }
+          if (!cancelled) setVideo(url);
           return;
         }
         if (blob) {
@@ -732,7 +929,7 @@ export function Reader({
         if (media.textUrl) {
           if (type === "pdf") {
             if (!isSameOriginApiUrl(media.textUrl)) {
-              setBlobUrl(media.textUrl);
+              if (!cancelled) setPdfSource({ url: media.textUrl });
               return;
             }
             const response = await fetch(media.textUrl, { signal });
@@ -753,10 +950,10 @@ export function Reader({
                   "The reading file is unavailable.",
                 ),
               );
-            const pdfBlob = await boundedBlob(response, signal);
-            const url = URL.createObjectURL(pdfBlob);
-            urls.push(url);
-            if (!cancelled) setBlobUrl(url);
+            const pdfBlob = await boundedBlob(response, signal, onLoadProgress);
+            const data = await pdfBlob.arrayBuffer();
+            signal.throwIfAborted();
+            if (!cancelled) setPdfSource({ data });
             return;
           }
           const r = await fetch(media.textUrl, { signal });
@@ -764,7 +961,9 @@ export function Reader({
             throw new Error(
               await readerErrorMessage(r, "The reading file is unavailable."),
             );
-          const t = await (await boundedBlob(r, signal)).text();
+          const t = await (
+            await boundedBlob(r, signal, onLoadProgress)
+          ).text();
           if (!t.trim()) throw new Error("This reading file is empty.");
           if (!cancelled) setText(t);
           return;
@@ -920,15 +1119,25 @@ export function Reader({
           "This source provides metadata. Open the source to find an edition, or import a file you own.",
         );
       } catch (e) {
-        if (!cancelled) setError((e as Error).message);
+        if (!cancelled) {
+          setError(
+            loadCancelledRef.current
+              ? "Loading cancelled."
+              : (e as Error).message,
+          );
+        }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setLoadProgress(null);
+        }
       }
     }
     load();
     return () => {
       cancelled = true;
       controller.abort();
+      if (loadAbortRef.current === controller) loadAbortRef.current = null;
       subtitleRequest.current?.abort();
       torrentRequest.current++;
       urls.forEach(URL.revokeObjectURL);
@@ -1062,8 +1271,8 @@ export function Reader({
       ? target / Math.max(1, chapters.length)
       : (target + step) / Math.max(1, max);
   }
-  const move = (direction: number) => {
-    const next = pageAnchor(page + direction * step, max, step);
+  const moveTo = (target: number) => {
+    const next = pageAnchor(target, max, step);
     if (next === page) return;
     if (textFrame.current) textFrame.current.scrollTop = 0;
     textPageRef.current = next;
@@ -1078,12 +1287,91 @@ export function Reader({
     });
     reportProgress(progressForPage(next) * media.total);
   };
+  const move = (direction: number) => moveTo(page + direction * step);
   const stepReading = (direction: number) => {
     if (epubPaginated && epubNavigation.current) {
       epubNavigation.current.step(direction);
       return;
     }
     move(direction);
+  };
+  function applyNativeImmersive(enabled: boolean) {
+    if (!nativeImmersive) return;
+    nativeImmersiveAppliedRef.current = enabled;
+    if (enabled) {
+      void setNativeImmersive({
+        enabled: true,
+        lightBars: !isVideo,
+        backgroundColor: isVideo ? "#0f0e13" : "#f2ede5",
+      });
+    } else {
+      void setNativeImmersive({
+        enabled: false,
+        lightBars: true,
+        backgroundColor: "",
+      });
+    }
+  }
+  const toggleImmersive = (force?: boolean) => {
+    const next = force ?? !immersive;
+    setReadingSettings(false);
+    if (next) {
+      setImmersive(true);
+      readerRoot.current?.focus();
+      if (nativeImmersive) {
+        applyNativeImmersive(true);
+      } else if (readerRoot.current?.requestFullscreen) {
+        void readerRoot.current.requestFullscreen().catch(() => {});
+      }
+      app.toast(
+        "Immersive reading · tap the top edge or press Escape to show controls.",
+      );
+    } else {
+      setImmersive(false);
+      if (nativeImmersive) {
+        applyNativeImmersive(false);
+      } else if (document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => {});
+      }
+    }
+  };
+  // Touch/pen page turns for the TXT reader. Vertical scrolling stays native;
+  // only a dominant horizontal swipe or an edge tap outside a selection turns.
+  const onTextPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "mouse") return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest("a,button,input,select,textarea")
+    ) {
+      textPointer.current = null;
+      return;
+    }
+    textPointer.current = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      time: performance.now(),
+    };
+  };
+  const onTextPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    const start = textPointer.current;
+    if (!start || start.id !== event.pointerId) return;
+    textPointer.current = null;
+    if (event.pointerType === "mouse") return;
+    if (window.getSelection()?.toString().trim()) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    const elapsed = performance.now() - start.time;
+    if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      stepReading(dx < 0 ? 1 : -1);
+      return;
+    }
+    if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && elapsed < 450) {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const ratio = (event.clientX - rect.left) / Math.max(1, rect.width);
+      if (ratio < 0.22) stepReading(-1);
+      else if (ratio > 0.78) stepReading(1);
+    }
   };
   useEffect(() => {
     if (isVideo || loading || error) return;
@@ -1096,6 +1384,23 @@ export function Reader({
           e.target.closest("input,textarea,select,[contenteditable='true']"))
       )
         return;
+      if (e.key === "?" || e.key === "F1") return;
+      if (readingSettings || commentsOpen) return;
+      if (e.key === "f" || e.key === "F") {
+        e.preventDefault();
+        toggleImmersive();
+        return;
+      }
+      if (e.key === "Home") {
+        e.preventDefault();
+        moveTo(0);
+        return;
+      }
+      if (e.key === "End") {
+        e.preventDefault();
+        moveTo(Math.max(0, max - 1));
+        return;
+      }
       if (text && !immersive && ["PageUp", "PageDown"].includes(e.key)) return;
       if (["ArrowRight", "PageDown"].includes(e.key)) {
         e.preventDefault();
@@ -1118,6 +1423,8 @@ export function Reader({
     text,
     epubLayout,
     chapters.length,
+    readingSettings,
+    commentsOpen,
   ]);
   const filtering = streamFilter.trim().toLowerCase();
   const ranked = useMemo(() => {
@@ -1342,6 +1649,63 @@ export function Reader({
       savePlaybackPosition({ seconds: v.currentTime, duration: v.duration });
     onClose();
   };
+  function handleNativeBack() {
+    const handled = (action: () => void) => {
+      void resolveNativeBack(true);
+      action();
+    };
+    if (commentsOpen) {
+      handled(() => setCommentsOpen(false));
+      return;
+    }
+    if (readingSettings) {
+      handled(() => setReadingSettings(false));
+      return;
+    }
+    if (immersive) {
+      handled(() => {
+        setImmersive(false);
+        applyNativeImmersive(false);
+      });
+      return;
+    }
+    handled(closeReader);
+  }
+  nativeBackHandlerRef.current = handleNativeBack;
+  useEffect(() => {
+    if (!nativeImmersive) return;
+    nativeImmersiveAppliedRef.current = false;
+    void setNativeKeepScreenOn(true);
+    let disposed = false;
+    let removeListener: (() => void) | undefined;
+    void onNativeBack(() => {
+      if (!disposed) nativeBackHandlerRef.current?.();
+    }).then((remove) => {
+      if (disposed) {
+        remove();
+        return;
+      }
+      removeListener = remove;
+      void setNativeBackIntercept(true);
+    });
+    return () => {
+      disposed = true;
+      removeListener?.();
+      void setNativeKeepScreenOn(false);
+      void setNativeImmersive({
+        enabled: false,
+        lightBars: true,
+        backgroundColor: "",
+      });
+      void resetNativeImmersive();
+      void setNativeBackIntercept(false);
+    };
+  }, [nativeImmersive]);
+  useEffect(() => {
+    if (!nativeImmersive) return;
+    if (nativeImmersiveAppliedRef.current === immersive) return;
+    applyNativeImmersive(immersive);
+  }, [immersive, nativeImmersive, isVideo]);
   const readerProgress =
     !isVideo && max > 0
       ? Math.min(
@@ -1359,6 +1723,8 @@ export function Reader({
   const commentScope = episode
     ? episodeScope(episode.season, episode.episode)
     : "work";
+  const isComplete =
+    media.total > 0 && (justCompleted || entry.progress >= media.total);
   return (
     <main
       id="main-content"
@@ -1397,16 +1763,8 @@ export function Reader({
           <button
             className="icon-button"
             aria-label="Fullscreen reader"
-            onClick={() => {
-              setImmersive(true);
-              setReadingSettings(false);
-              readerRoot.current?.focus();
-              if (readerRoot.current?.requestFullscreen)
-                void readerRoot.current.requestFullscreen().catch(() => {});
-              app.toast(
-                "Immersive reading · tap the top edge or press Escape to show controls.",
-              );
-            }}
+            aria-pressed={immersive}
+            onClick={() => toggleImmersive(true)}
           >
             <Maximize size={20} />
           </button>
@@ -1427,8 +1785,10 @@ export function Reader({
         )}
         {typography && (
           <button
+            ref={settingsButtonRef}
             className="icon-button"
             aria-label="Reading settings"
+            aria-haspopup="dialog"
             aria-expanded={readingSettings}
             onClick={() => setReadingSettings((v) => !v)}
           >
@@ -1442,132 +1802,24 @@ export function Reader({
         )}
       </header>
       {typography && readingSettings && (
-        <>
-          <div
-            className="reader-sheet-backdrop"
-            aria-hidden="true"
-            onClick={() => setReadingSettings(false)}
-          />
-          <aside
-            className="reading-options reader-settings-sheet"
-            aria-label="Reading settings panel"
-          >
-            <div className="sheet-head">
-              <div>
-                <h2>Reading settings</h2>
-                <p>Comfort tuning for this book</p>
-              </div>
-              <button
-                className="icon-button"
-                aria-label="Close reading settings"
-                onClick={() => setReadingSettings(false)}
-              >
-                <X size={20} />
-              </button>
-            </div>
-            <div className="sheet-scroll">
-            <div className="settings-grid">
-              <label>
-                Font
-                <select
-                  aria-label="Reading font"
-                  value={app.prefs.readingFont}
-                  onChange={(e) =>
-                    app.setPrefs({ readingFont: e.target.value as any })
-                  }
-                >
-                  <option value="serif">Serif</option>
-                  <option value="sans">Sans serif</option>
-                  <option value="dyslexic">Readable spacing</option>
-                </select>
-              </label>
-              {chapters.length > 0 && (
-                <label>
-                  EPUB layout
-                  <select
-                    aria-label="EPUB layout"
-                    value={epubLayout}
-                    onChange={(e) =>
-                      setEpubLayout(e.target.value as "scroll" | "pages")
-                    }
-                  >
-                    <option value="scroll">Scrolling</option>
-                    <option value="pages">Paginated columns</option>
-                  </select>
-                </label>
-              )}
-              <div className="reading-size-control">
-                <span>Text size</span>
-                <div className="row">
-                  <button
-                    className="icon-button"
-                    aria-label="Decrease reading font"
-                    onClick={() => {
-                      const next = Math.max(14, font - 1);
-                      setFont(next);
-                      app.setPrefs({ readingSize: next });
-                    }}
-                  >
-                    <Minus size={16} />
-                  </button>
-                  <span className="reading-size-value">{font}px</span>
-                  <button
-                    className="icon-button"
-                    aria-label="Increase reading font"
-                    onClick={() => {
-                      const next = Math.min(30, font + 1);
-                      setFont(next);
-                      app.setPrefs({ readingSize: next });
-                    }}
-                  >
-                    <Plus size={16} />
-                  </button>
-                </div>
-              </div>
-            </div>
-            <label className="settings-range">
-              <span>
-                Line spacing
-                <output>{app.prefs.readingLineHeight.toFixed(1)}</output>
-              </span>
-              <input
-                aria-label="Reading line spacing"
-                type="range"
-                min="1.3"
-                max="2.5"
-                step="0.1"
-                value={app.prefs.readingLineHeight}
-                onChange={(e) =>
-                  app.setPrefs({ readingLineHeight: Number(e.target.value) })
-                }
-              />
-            </label>
-            <label className="settings-range">
-              <span>
-                Reading width
-                <output>{app.prefs.readingWidth}px</output>
-              </span>
-              <input
-                aria-label="Reading width"
-                type="range"
-                min="400"
-                max="1000"
-                step="50"
-                value={app.prefs.readingWidth}
-                onChange={(e) =>
-                  app.setPrefs({ readingWidth: Number(e.target.value) })
-                }
-              />
-            </label>
-            </div>
-          </aside>
-        </>
+        <ReadingSettingsSheet
+          triggerRef={settingsButtonRef}
+          font={font}
+          setFont={setFont}
+          chapters={chapters}
+          epubLayout={epubLayout}
+          setEpubLayout={setEpubLayout}
+          onClose={() => setReadingSettings(false)}
+        />
       )}
       {immersive && (
         <button
           className="reader-tap-zone"
           aria-label="Show reader controls"
-          onClick={() => setImmersive(false)}
+          onClick={() => {
+            setImmersive(false);
+            applyNativeImmersive(false);
+          }}
         />
       )}
       <div className="file-reader-content">
@@ -1752,7 +2004,25 @@ export function Reader({
           <MediaLoadingScreen
             media={viewMedia}
             label={
-              isVideo ? "Finding streams…" : "Preparing your reading file…"
+              isVideo
+                ? "Finding streams…"
+                : loadProgress &&
+                    loadProgress.total > 0 &&
+                    loadProgress.loaded < loadProgress.total
+                  ? "Preparing your reading file… " +
+                    Math.round(
+                      (loadProgress.loaded / loadProgress.total) * 100,
+                    ) +
+                    "%"
+                  : "Preparing your reading file…"
+            }
+            onCancel={
+              !isVideo
+                ? () => {
+                    loadCancelledRef.current = true;
+                    loadAbortRef.current?.abort();
+                  }
+                : undefined
             }
           />
         )}
@@ -1837,6 +2107,11 @@ export function Reader({
             tabIndex={0}
             aria-label="Book text"
             role="region"
+            onPointerDown={onTextPointerDown}
+            onPointerUp={onTextPointerUp}
+            onPointerCancel={() => {
+              textPointer.current = null;
+            }}
             style={{
               fontSize: font,
               lineHeight: app.prefs.readingLineHeight,
@@ -1870,9 +2145,10 @@ export function Reader({
             }}
           />
         )}
-        {blobUrl && (
+        {pdfSource && (
           <PdfBook
-            url={blobUrl}
+            url={"url" in pdfSource ? pdfSource.url : undefined}
+            data={"data" in pdfSource ? pdfSource.data : undefined}
             page={page}
             mediaId={media.id}
             onTotal={setPdfTotal}
@@ -2475,13 +2751,19 @@ export function Reader({
             </button>
             <button
               className="button primary reader-complete"
+              aria-label={isComplete ? "Completed" : "Mark complete"}
               onClick={() => {
+                if (isComplete) {
+                  app.toast("Already marked complete.");
+                  return;
+                }
                 reportProgress(media.total);
-                onClose();
+                setJustCompleted(true);
+                app.toast("Marked as complete.");
               }}
             >
               <Check size={15} />
-              Mark complete
+              {isComplete ? "Completed" : "Mark complete"}
             </button>
           </footer>
         )}

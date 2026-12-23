@@ -201,9 +201,11 @@ test("chapter failures and empty content recover without reload; obsolete reques
   await page.getByLabel("Choose chapter", { exact: true }).selectOption("one");
   await expect.poll(() => attempts).toBe(4);
   await expect(
-    page.getByRole("status", { name: "Preparing this chapter’s pages…" }),
+    page.getByRole("status").filter({ hasText: "Loading chapter 1…" }),
   ).toBeVisible();
-  await expect(page.locator(".manga-page img")).toHaveCount(0);
+  await expect(
+    page.getByAltText("Manga page 1", { exact: true }),
+  ).toHaveAttribute("src", /two-0/);
   await page.getByLabel("Choose chapter", { exact: true }).selectOption("two");
   await expect(
     page.getByAltText("Manga page 1", { exact: true }),
@@ -213,14 +215,13 @@ test("chapter failures and empty content recover without reload; obsolete reques
   await expect(
     page.getByAltText("Manga page 1", { exact: true }),
   ).toHaveAttribute("src", /two-0/);
-  await page.goBack();
-  await expect(
-    page.getByAltText("Manga page 2", { exact: true }),
-  ).toHaveAttribute("src", /one-1/);
   await page.reload();
+  await expect(page.getByLabel("Choose chapter", { exact: true })).toHaveValue(
+    "two",
+  );
   await expect(
-    page.getByAltText("Manga page 2", { exact: true }),
-  ).toBeVisible();
+    page.getByAltText("Manga page 1", { exact: true }),
+  ).toHaveAttribute("src", /two-0/);
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
@@ -289,7 +290,7 @@ test("library URL owns filters, sort and pagination; closing a reader returns to
   const scroll = await page.evaluate(() => scrollY);
   await card.evaluate((node) => (node as HTMLElement).click());
   await page
-    .getByRole("button", { name: "Read / open edition", exact: true })
+    .getByRole("button", { name: "Read now", exact: true })
     .click();
   await expect(page.locator(".text-reader")).toContainText(
     "Hello from your reading corner",
@@ -952,11 +953,15 @@ test("included story opens without a provider and keeps the chapter on history n
   await page.getByRole("button", { name: "Next page", exact: true }).click();
   await page.getByRole("button", { name: "Continue to chapter 2" }).click();
   await expect(pageOne).toHaveAttribute("src", "/assets/delivery-4.svg");
+  // Chapter changes replace the reader entry, so browser Back returns to the
+  // originating screen instead of walking every chapter.
   await page.goBack();
+  await expect(page).toHaveURL(/\/$/);
   await expect(
-    page.getByAltText("Manga page 3", { exact: true }),
-  ).toHaveAttribute("src", "/assets/delivery-3.svg");
+    page.getByRole("button", { name: "Read now The Last Delivery", exact: true }),
+  ).toBeVisible();
   await page.goForward();
+  await expect(pageOne).toHaveAttribute("src", "/assets/delivery-4.svg");
   await page.reload();
   await expect(pageOne).toHaveAttribute("src", "/assets/delivery-4.svg");
 });

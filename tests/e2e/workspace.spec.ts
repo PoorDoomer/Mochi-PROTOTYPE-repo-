@@ -487,7 +487,7 @@ test("@live real DOI metadata resolves an open-access PDF and source checks are 
   await expect(
     page.getByRole("heading", { name: /Metabolomics/ }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Read / open edition" }).click();
+  await page.getByRole("button", { name: "Read now", exact: true }).click();
   await expect(page.getByLabel("PDF page", { exact: true })).toBeEnabled({
     timeout: 30000,
   });

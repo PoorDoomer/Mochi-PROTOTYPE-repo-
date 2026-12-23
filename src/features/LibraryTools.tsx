@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useApp } from "../core/Store";
+import { translator } from "../core/i18n";
 import type { LibrarySearch } from "../core/workspace";
 import type { Entry, Shelf } from "../core/types";
 
@@ -33,6 +34,7 @@ export function LibraryTools({
     [managed, setManaged] = useState(""),
     [renameTo, setRenameTo] = useState(""),
     [loadedSearch, setLoadedSearch] = useState("");
+  const t = translator(app.prefs.language);
   function bulk(
     makePatch: (entry: Entry) => Partial<Entry>,
     message: string,
@@ -78,7 +80,7 @@ export function LibraryTools({
             ),
           ],
         }),
-        "Renamed collection to " + to,
+        t("Renamed collection to {name}", { name: to }),
         affected,
       );
     if (filters.collection === from) onChange({ ...filters, collection: to });
@@ -103,7 +105,7 @@ export function LibraryTools({
         (entry) => ({
           collections: (entry.collections || []).filter((c) => c !== target),
         }),
-        "Removed collection " + target,
+        t("Removed collection {name}", { name: target }),
         affected,
       );
     if (filters.collection === target)
@@ -118,21 +120,21 @@ export function LibraryTools({
       savedSearches: w.savedSearches.filter((s) => s.id !== loadedSearch),
     }));
     setLoadedSearch("");
-    app.toast("Saved search removed.");
+    app.toast(t("Saved search removed."));
   }
   return (
-    <section className="library-tools" aria-label="Organize your library">
+    <section className="library-tools" aria-label={t("Organize your library")}>
       <div className="filter-bar library-tools-bar">
         <label>
-          Collection
+          {t("Collection")}
           <select
-            aria-label="Filter collection"
+            aria-label={t("Filter collection")}
             value={filters.collection}
             onChange={(e) =>
               onChange({ ...filters, collection: e.target.value })
             }
           >
-            <option value="">All collections</option>
+            <option value="">{t("All collections")}</option>
             {app.workspace.collections.map((c) => (
               <option key={c} value={c}>
                 {c} ({collectionCount(c)})
@@ -141,9 +143,9 @@ export function LibraryTools({
           </select>
         </label>
         <label>
-          Tag
+          {t("Tag")}
           <input
-            aria-label="Filter tag"
+            aria-label={t("Filter tag")}
             value={filters.tag}
             onChange={(e) => onChange({ ...filters, tag: e.target.value })}
           />
@@ -156,7 +158,7 @@ export function LibraryTools({
               onChange({ ...filters, offline: e.target.checked })
             }
           />{" "}
-          Downloaded
+          {t("Downloaded")}
         </label>
         <label className="row library-tool-check">
           <input
@@ -166,10 +168,10 @@ export function LibraryTools({
               onChange({ ...filters, favorite: e.target.checked })
             }
           />{" "}
-          Favorites
+          {t("Favorites")}
         </label>
         <select
-          aria-label="Saved searches"
+          aria-label={t("Saved searches")}
           defaultValue=""
           onChange={(e) => {
             const s = app.workspace.savedSearches.find(
@@ -182,7 +184,7 @@ export function LibraryTools({
             e.target.value = "";
           }}
         >
-          <option value="">Load saved search…</option>
+          <option value="">{t("Load saved search…")}</option>
           {app.workspace.savedSearches.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
@@ -192,15 +194,15 @@ export function LibraryTools({
         {loadedSearch && (
           <button
             className="button"
-            aria-label="Delete saved search"
+            aria-label={t("Delete saved search")}
             onClick={deleteSavedSearch}
           >
-            Delete saved search
+            {t("Delete saved search")}
           </button>
         )}
         <input
-          aria-label="Saved search name"
-          placeholder="Name these filters"
+          aria-label={t("Saved search name")}
+          placeholder={t("Name these filters")}
           maxLength={80}
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -217,21 +219,23 @@ export function LibraryTools({
               ].slice(-50),
             }));
             setName("");
-            app.toast("Search saved ♡");
+            app.toast(t("Search saved ♡"));
           }}
         >
-          Save search
+          {t("Save search")}
         </button>
       </div>
       <details>
         <summary>
-          Create collections & bulk edit · {selected.length} selected
+          {t("Create collections & bulk edit · {count} selected", {
+            count: selected.length,
+          })}
         </summary>
         <div className="library-bulk-panel">
           <div className="filter-bar">
             <input
-              aria-label="Collection name"
-              placeholder="New or existing collection"
+              aria-label={t("Collection name")}
+              placeholder={t("New or existing collection")}
               maxLength={80}
               value={collection}
               onChange={(e) => setCollection(e.target.value)}
@@ -252,17 +256,20 @@ export function LibraryTools({
                         ...new Set([...(entry.collections || []), c]),
                       ],
                     }),
-                    "Added " + selected.length + " titles to " + c,
+                    t("Added {count} titles to {name}", {
+                      count: selected.length,
+                      name: c,
+                    }),
                   );
-                else app.toast("Collection created");
+                else app.toast(t("Collection created"));
                 setCollection("");
               }}
             >
-              Create / add to collection
+              {t("Create / add to collection")}
             </button>
             <input
-              aria-label="Bulk tag"
-              placeholder="Add a tag"
+              aria-label={t("Bulk tag")}
+              placeholder={t("Add a tag")}
               maxLength={80}
               value={tag}
               onChange={(e) => setTag(e.target.value)}
@@ -278,15 +285,15 @@ export function LibraryTools({
                       ...new Set([...(entry.customTags || []), nextTag]),
                     ],
                   }),
-                  "Applied tag " + nextTag,
+                  t("Applied tag {tag}", { tag: nextTag }),
                 );
                 setTag("");
               }}
             >
-              Apply tag
+              {t("Apply tag")}
             </button>
             <select
-              aria-label="Bulk shelf"
+              aria-label={t("Bulk shelf")}
               disabled={!selected.length}
               defaultValue=""
               onChange={(e) => {
@@ -294,43 +301,46 @@ export function LibraryTools({
                 if (nextShelf)
                   bulk(
                     () => ({ shelf: nextShelf }),
-                    "Moved " + selected.length + " titles to " + nextShelf,
+                    t("Moved {count} titles to {shelf}", {
+                      count: selected.length,
+                      shelf: t(nextShelf),
+                    }),
                   );
                 e.target.value = "";
               }}
             >
-              <option value="">Move selected to…</option>
+              <option value="">{t("Move selected to…")}</option>
               {BULK_SHELVES.map((s) => (
-                <option key={s}>{s}</option>
+                <option key={s}>{t(s)}</option>
               ))}
             </select>
             <button className="button" onClick={onClear}>
-              Clear selection
+              {t("Clear selection")}
             </button>
             {onRemoveSelected && (
               <button
                 className="button danger"
-                aria-label="Remove selected titles"
+                aria-label={t("Remove selected titles")}
                 disabled={!selected.length}
                 onClick={() => onRemoveSelected(selected)}
               >
-                Remove selected
+                {t("Remove selected")}
               </button>
             )}
           </div>
           {app.workspace.collections.length > 0 && (
             <div className="filter-bar collection-manager">
               <label>
-                Manage collection
+                {t("Manage collection")}
                 <select
-                  aria-label="Manage collection"
+                  aria-label={t("Manage collection")}
                   value={managed}
                   onChange={(e) => {
                     setManaged(e.target.value);
                     setRenameTo("");
                   }}
                 >
-                  <option value="">Choose a collection…</option>
+                  <option value="">{t("Choose a collection…")}</option>
                   {app.workspace.collections.map((c) => (
                     <option key={c} value={c}>
                       {c} ({collectionCount(c)})
@@ -339,8 +349,8 @@ export function LibraryTools({
                 </select>
               </label>
               <input
-                aria-label="Rename collection to"
-                placeholder="New collection name"
+                aria-label={t("Rename collection to")}
+                placeholder={t("New collection name")}
                 maxLength={80}
                 value={renameTo}
                 onChange={(e) => setRenameTo(e.target.value)}
@@ -350,14 +360,14 @@ export function LibraryTools({
                 disabled={!managed || !renameTo.trim()}
                 onClick={renameCollection}
               >
-                Rename collection
+                {t("Rename collection")}
               </button>
               <button
                 className="button danger"
                 disabled={!managed}
                 onClick={deleteCollection}
               >
-                Delete collection
+                {t("Delete collection")}
               </button>
             </div>
           )}

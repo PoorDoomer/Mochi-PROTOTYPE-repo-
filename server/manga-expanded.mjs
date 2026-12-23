@@ -31,6 +31,59 @@ const json = async (url) =>
   );
 const text = (n) => n?.textContent.trim() || "";
 const attr = (n, key) => n?.getAttribute(key) || "";
+const ENTITIES = {
+  nbsp: " ",
+  amp: "&",
+  quot: '"',
+  apos: "'",
+  lt: "<",
+  gt: ">",
+  hellip: "…",
+  mdash: "—",
+  ndash: "–",
+  lsquo: "‘",
+  rsquo: "’",
+  ldquo: "“",
+  rdquo: "”",
+  middot: "·",
+  bull: "•",
+  copy: "©",
+  reg: "®",
+  trade: "™",
+};
+function decodeEntities(value) {
+  return String(value ?? "")
+    .replace(/&#x([0-9a-f]+);?/gi, (_, code) => {
+      try {
+        return String.fromCodePoint(parseInt(code, 16));
+      } catch {
+        return "";
+      }
+    })
+    .replace(/&#(\d+);?/g, (_, code) => {
+      try {
+        return String.fromCodePoint(Number(code));
+      } catch {
+        return "";
+      }
+    })
+    .replace(/&([a-z][a-z0-9]+);/gi, (match, name) => {
+      return ENTITIES[name.toLowerCase()] ?? match;
+    });
+}
+function cleanText(value) {
+  const raw = String(value ?? "");
+  const strip = (input) =>
+    input
+      .replace(/<(script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+      .replace(/<!--[\s\S]*?-->/g, " ")
+      .replace(/<[^>]*>/g, " ");
+  let plain = decodeEntities(strip(raw));
+  // Providers occasionally double-encode markup (&lt;p&gt;…). Decode once more
+  // after stripping the outer layer so no tags or entities reach the client.
+  plain = decodeEntities(strip(plain));
+  return plain.replace(/\s+/g, " ").trim();
+}
 function media(source, id, title, cover, creator, description = "", tags = []) {
   const s = expandedSources.find((s) => s.id === source);
   return {
@@ -38,12 +91,12 @@ function media(source, id, title, cover, creator, description = "", tags = []) {
     sourceId: id,
     mangaSource: source,
     sourceType: "manga",
-    title,
+    title: cleanText(title) || "Untitled",
     cover: secureHttpsUrl(cover, s.website + "/"),
     languages: ["en"],
-    creator: creator || "Manga source",
-    description,
-    tags,
+    creator: cleanText(creator) || s.name,
+    description: cleanText(description),
+    tags: [...new Set(tags.map(cleanText).filter(Boolean))].slice(0, 14),
     kind: "manga",
     source: s.name,
     year: 0,

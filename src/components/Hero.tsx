@@ -7,6 +7,7 @@ import {
   Clapperboard,
   Mail,
   Clock3,
+  type LucideIcon,
 } from "lucide-react";
 import { useRef } from "react";
 import { useApp } from "../core/Store";
@@ -16,7 +17,20 @@ import { catalog } from "../core/catalog";
 import { delivery } from "../core/originals";
 import { canWatchVideo, isVideoKind } from "../core/nativeStreaming";
 import { translator } from "../core/i18n";
-const stories = [
+import type { Media } from "../core/types";
+
+type Story = {
+  media: Media | null;
+  label: string;
+  detail: string;
+  icon: LucideIcon;
+  art: string;
+  title: string;
+  line: string;
+  href?: string;
+  action?: string;
+};
+const baseStories: Story[] = [
   {
     media: delivery,
     label: "Mochi Original",
@@ -35,29 +49,43 @@ const stories = [
     title: "Alice in Wonderland",
     line: "A pocket watch, a very late rabbit and a little girl who can’t resist following him.",
   },
-  {
-    media: null,
-    label: "Open cinema",
-    detail: "Short films",
-    icon: Clapperboard,
-    art: "movietime",
-    title: "Movie night",
-    line: "Grab some popcorn and stream a short film from the Blender Studio collection.",
-  },
 ];
+const cinemaStory: Story = {
+  media: null,
+  label: "Open cinema",
+  detail: "Short films",
+  icon: Clapperboard,
+  art: "movietime",
+  title: "Movie night",
+  line: "Grab some popcorn and stream a short film from the Blender Studio collection.",
+};
+const appsStory: Story = {
+  media: null,
+  label: "Mochi apps",
+  detail: "Android · iOS · Desktop",
+  icon: Clapperboard,
+  art: "movietime",
+  title: "Watch in the Mochi apps",
+  line: "Films and anime live in the Mochi apps for Android, iOS and desktop. This web garden is for reading.",
+  href: "/guide?q=watch",
+  action: "Watch in Mochi apps",
+};
 export function Hero() {
   const app = useApp();
   const t = translator(app.prefs.language);
   const [index, setIndex] = useViewState("spotlight", 0);
   const video = canWatchVideo();
   const available = video
-    ? stories
-    : stories.filter((story) => !story.media || !isVideoKind(story.media.kind));
+    ? [...baseStories, cinemaStory]
+    : [
+        ...baseStories.filter((story) => !story.media || !isVideoKind(story.media.kind)),
+        appsStory,
+      ];
   const activeIndex = Math.min(Math.max(0, index), available.length - 1);
-  const { media, label, detail, icon: Icon, art, title, line } =
+  const { media, label, detail, icon: Icon, art, title, line, href, action } =
     available[activeIndex];
   const entry = app.entries.find((e) => e.media.id === media?.id);
-  const action = !media
+  const labelText = href ? t(action || "Watch in Mochi apps") : !media
     ? t("Browse films")
     : entry?.reader || entry?.position
       ? t("Continue")
@@ -66,6 +94,7 @@ export function Hero() {
     video &&
     app.online &&
     app.addons.some((a) => a.id === "org.mochi.open-cinema" && a.enabled);
+  const cinemaFallback = !media && !href && !openFilms;
   const image =
     activeIndex === 0 && app.prefs.theme === "midnight" ? "mochi-night" : art;
   const turn = (step: number) =>
@@ -113,13 +142,13 @@ export function Hero() {
           <div className="story-label">
             <span>
               <Icon size={16} />
-              {!media && !openFilms ? t("Spotlight") : t(label)}
+              {cinemaFallback ? t("Spotlight") : t(label)}
             </span>
-            {!media && !openFilms ? t("Movies") : t(detail)}
+            {cinemaFallback ? t("Movies") : t(detail)}
           </div>
-          <h2>{title}</h2>
+          <h2>{t(title)}</h2>
           <p>
-            {!media && !openFilms
+            {cinemaFallback
               ? t(
                   "Find your next film on the movie shelf, or revisit a favorite from your library.",
                 )
@@ -129,26 +158,30 @@ export function Hero() {
         <div className="story-actions">
           <button
             className="start-story"
-            aria-label={action + " " + title}
+            aria-label={
+              href ? t(action || labelText) : labelText + " " + t(title)
+            }
             {...(media ? preloadIntent(media) : {})}
             onClick={() =>
-              media
-                ? app.resume(media)
-                : app.navigate(
-                    openFilms
-                      ? "/explore?kind=movie&source=org.mochi.open-cinema"
-                      : "/explore?kind=movie",
-                  )
+              href
+                ? app.navigate(href)
+                : media
+                  ? app.resume(media)
+                  : app.navigate(
+                      openFilms
+                        ? "/explore?kind=movie&source=org.mochi.open-cinema"
+                        : "/explore?kind=movie",
+                    )
             }
           >
             {media ? <BookOpen size={20} /> : <Clapperboard size={20} />}
-            {action}
+            {labelText}
           </button>
           {media && (
             <button
               className="save-story"
               title={entry ? t("View saved title") : t("Save to library")}
-              aria-label={(entry ? t("View saved title") : t("Save to library")) + " " + title}
+              aria-label={(entry ? t("View saved title") : t("Save to library")) + " " + t(title)}
               onClick={() => (entry ? app.setSelected(media) : app.add(media))}
             >
               {entry ? <BookmarkCheck size={20} /> : <Bookmark size={20} />}
@@ -160,7 +193,7 @@ export function Hero() {
         {available.map((s, i) => (
           <button
             key={s.title}
-            aria-label={t("Show {title}", { title: s.title })}
+            aria-label={t("Show {title}", { title: t(s.title) })}
             aria-current={activeIndex === i ? "true" : undefined}
             onClick={() => setIndex(i)}
           >

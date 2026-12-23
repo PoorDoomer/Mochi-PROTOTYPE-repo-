@@ -54,7 +54,7 @@ export async function queueHarness(
                 ? "export const useSyncExternalStore=(_,get)=>get();"
                 : args.path === "./storage"
                   ? "export const storedBlob=value=>value; export const database=()=>{throw Error('not used')}; export const saveFile=(...args)=>globalThis.__mochiQueueIO.saveFile(...args);"
-                  : "export const mangaApi=()=>{throw Error('not used')};export const downloadChapter=()=>{throw Error('not used')};",
+                  : "export const mangaApi=()=>{throw Error('not used')};export const downloadChapter=()=>{throw Error('not used')};export const readerImageQuality=()=>'auto';",
           }));
         },
       },

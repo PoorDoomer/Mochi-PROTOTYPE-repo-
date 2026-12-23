@@ -74,14 +74,16 @@ function escapeHtml(value: string) {
 
 function buildEpubDocument(chapter?: EpubChapter) {
   const title = escapeHtml(chapter?.title || "EPUB chapter");
-  const language = escapeHtml(chapter?.language || "en");
+  const languageCode = chapter?.language || "en";
+  const language = escapeHtml(languageCode);
+  const rtl = /^(ar|he|fa|ur|yi|dv|ps|sd|ckb)\b/i.test(languageCode);
   const classes = [
     chapter?.fixedLayout ? "epub-fixed" : "",
     chapter?.vertical ? "epub-vertical" : "",
   ]
     .filter(Boolean)
     .join(" ");
-  return `<!doctype html><html lang="${language}"${classes ? ` class="${classes}"` : ""}><head><title>${title}</title><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob:; style-src 'unsafe-inline'"><style>
+  return `<!doctype html><html lang="${language}"${rtl ? ' dir="rtl"' : ""}${classes ? ` class="${classes}"` : ""}><head><title>${title}</title><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob:; style-src 'unsafe-inline'"><style>
 :root{--epub-bg:#fffdf9;--epub-fg:#33292d;--epub-strong:#2a2125;--epub-muted:#5a4e54;--epub-rule:#cf8fa9;--epub-accent:#8a4765;--epub-mark:#ffe6a1;--epub-font-family:Georgia,serif;--epub-font-size:19px;--epub-line-height:1.9;--epub-width:780px;--epub-letter-spacing:normal;--epub-columns:1;--epub-pad-x:clamp(20px,5vw,56px);--epub-pad-y:32px;--epub-fixed-width:600px;--epub-fixed-height:800px;--epub-fixed-scale:1}
 *{box-sizing:border-box}
 html{background:var(--epub-bg);color:var(--epub-fg)}
@@ -1428,10 +1430,11 @@ export function EpubBook({
             }}
           />
           {footnote && (
-            <aside
+            <div
               className="epub-footnote-popover"
               role="dialog"
               aria-label="Footnote"
+              tabIndex={-1}
             >
               <header>
                 <strong>{footnote.label}</strong>
@@ -1449,13 +1452,14 @@ export function EpubBook({
                   __html: DOMPurify.sanitize(footnote.html),
                 }}
               />
-            </aside>
+            </div>
           )}
           {(selectionText || lookup) && !footnote && (
-            <aside
+            <div
               className="epub-footnote-popover epub-lookup-popover"
               role="dialog"
               aria-label="Word lookup"
+              tabIndex={-1}
             >
               <header>
                 <strong>
@@ -1551,7 +1555,7 @@ export function EpubBook({
                   </a>
                 </div>
               )}
-            </aside>
+            </div>
           )}
         </div>
       </div>
