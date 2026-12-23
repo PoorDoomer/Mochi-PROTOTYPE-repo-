@@ -69,7 +69,12 @@ test("guest, night theme, returning reader and title screen render real controls
     ),
   );
   assert.equal(home.querySelectorAll(".story-dots button").length, 3);
-  assert.equal(home.querySelectorAll(".format-rail button img").length, 3);
+  assert.equal(home.querySelectorAll(".format-rail button img").length, 4);
+  assert.ok(
+    [...home.querySelectorAll(".format-rail button")].some(
+      (b) => b.textContent.includes("Manhwa") && b.dataset.format === "manhwa",
+    ),
+  );
   assert.equal(home.querySelectorAll(".station-nav button").length, 4);
   assert.equal(home.querySelectorAll(".new-shelf .media-card").length, 6);
   assert.ok(home.querySelector(".sidebar[inert]"));
@@ -130,7 +135,7 @@ test("guest, night theme, returning reader and title screen render real controls
     phone.querySelector(".pocket-nav a[aria-current]").getAttribute("href"),
     "/",
   );
-  assert.equal(phone.querySelectorAll(".format-rail button").length, 3);
+  assert.equal(phone.querySelectorAll(".format-rail button").length, 4);
   location.pathname = "/title/mochi%3Adelivery";
   const details = view(true);
   assert.ok(details.querySelector("button.title-return"));

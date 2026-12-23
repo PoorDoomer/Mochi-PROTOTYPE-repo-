@@ -23,6 +23,7 @@ import { translator } from "../core/i18n";
 
 const formats = [
   ["Manga", "/manga", "manga", 0],
+  ["Manhwa", "/explore?kind=manga&format=manhwa", "manga", 0],
   ["Books", "/explore?kind=book", "book", 1],
   ["Movies", "/explore?kind=movie", "movie", 2],
   ["Series", "/explore?kind=series", "series", 3],
@@ -260,24 +261,33 @@ export function Home() {
       }),
     ),
   };
+  const visibleFormats = formats.filter(
+    ([, , kind]) => canWatchVideo() || !isVideoKind(kind),
+  );
   return (
     <>
       {app.prefs.hero && <Hero />}
-      <nav className="format-rail" aria-label={t("Browse by format")}>
-        {formats
-          .filter(([, , kind]) => canWatchVideo() || !isVideoKind(kind))
-          .map(([label, path, , stamp]) => (
-            <button key={path} onClick={() => app.navigate(path)}>
-              <img
-                width={64}
-                height={64}
-                alt=""
-                src={"/assets/mochi-stamps-" + stamp + ".webp"}
-              />
-              {t(label)}
-              <ChevronRight size={17} />
-            </button>
-          ))}
+      <nav
+        className="format-rail"
+        aria-label={t("Browse by format")}
+        data-count={visibleFormats.length}
+      >
+        {visibleFormats.map(([label, path, kind, stamp]) => (
+          <button
+            key={label}
+            data-format={kind === "manga" && label === "Manhwa" ? "manhwa" : undefined}
+            onClick={() => app.navigate(path)}
+          >
+            <img
+              width={64}
+              height={64}
+              alt=""
+              src={"/assets/mochi-stamps-" + stamp + ".webp"}
+            />
+            {t(label)}
+            <ChevronRight size={17} />
+          </button>
+        ))}
       </nav>
       {app.prefs.homeOrder
         .filter((s) => !app.prefs.hiddenHome.includes(s) && blocks[s])

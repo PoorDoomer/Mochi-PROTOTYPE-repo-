@@ -83,6 +83,20 @@ test("one navigation registry keeps active states and labels coherent", async ({
   }
 });
 
+test("home format rail includes a Manhwa chip that opens the Manhwa shelf", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const chip = page.locator('.format-rail button[data-format="manhwa"]');
+  await expect(chip).toBeVisible();
+  await expect(chip).toContainText("Manhwa");
+  await chip.click();
+  await expect(page).toHaveURL(/\/explore\?kind=manga&format=manhwa$/);
+  await expect(
+    page.locator('.discovery-type-tabs [role="tab"][aria-selected="true"]'),
+  ).toHaveText("Manhwa");
+});
+
 test("reader-only web surfaces hide native video controls and film-only copy", async ({
   page,
 }) => {

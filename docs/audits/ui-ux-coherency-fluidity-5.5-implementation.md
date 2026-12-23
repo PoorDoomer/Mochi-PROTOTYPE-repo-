@@ -22,6 +22,7 @@ This record summarises the implementation of the audit’s phases A–D and the 
 
 - **One navigation registry** in `Shell` feeds drawer/top bar/mobile dock/profile/command palette; active states and labels reconciled (`Community` everywhere, `Reading stats` for `/statistics`, `Papers` for paper media, distinct drawer icons, `aria-current` on footer items).
 - **Header search is submit-only** with a keyboard-accessible intent dropdown (`Browse Manhwa`, `Browse Manga`, `Browse Books`, `Browse Papers`, native app hints) and platform-aware shortcut label.
+- **Home format rail:** adds a first-class **Manhwa** chip next to Manga (opens `/explore?kind=manga&format=manhwa`) with responsive auto-fit grid and 2×2 mobile layout.
 - **Discover/Search/Manhwa:** invalid `kind` (e.g. `kind=manhwa`) normalizes to `kind=manga&format=manhwa`; Manhwa builtin source is language-aware (Asura for English, MangaDex with `lang`/`format` for supported non-English); format is preserved into “Search all manga sources” and applied offline/load-more; `/search` has a first-class Manhwa chip/format mode and a one-action “Browse Manhwa” callout for manhwa queries; DailyMix cards now consistently open Details; search grids use stale-while-revalidate instead of clearing to the mascot loader.
 - **Resume/sync:** title CTA derives resume from saved entry OR history visit (including `Resume chapter {number} · page {page}`); synced/page chapter metadata is persisted; progress helpers exported for cards/details; core validation and history preserve new fields.
 - **Sources/Workbench:** distinct headings/cross-links (“Library tools & source health”, “Open library tools”, “Open Sources & addons”) while keeping existing addon functionality.
@@ -50,7 +51,7 @@ This record summarises the implementation of the audit’s phases A–D and the 
 | `npm run gate:player` | PASS, 0 violations |
 | `npm run verify:release` | Pass (5.0.0, Android versionCode 11) |
 | `node scripts/verify-studio.mjs` | Pass (12 routes, 76 assets, 66 API paths) |
-| New Playwright specs (system Chrome, dev server) | `coherency-shell` 3/3, `discovery-coherency` 4/4, `reader-a11y-coherency` 5/5, `reader-coherency` 2/2 |
+| New Playwright specs (system Chrome, dev server) | `coherency-shell` 4/4, `discovery-coherency` 4/4, `reader-a11y-coherency` 5/5, `reader-coherency` 2/2 |
 | Existing deterministic e2e reconciliation (system Chrome + QA worker) | 138 tests run: 137 passed, 1 real product bug found (PDF page change loading/ResizeObserver zoom oscillation). Fixed by removing the document-level loading toggle on page/scale/layout changes; the failing `workspace.spec.ts` PDF resume test then passed in isolation. |
 | Android Java compile | `:app:compileDebugJavaWithJavac` BUILD SUCCESSFUL |
 
