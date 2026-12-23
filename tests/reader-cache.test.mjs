@@ -603,6 +603,47 @@ test("image route honors conditional ETag, priority and abort cancellation", asy
     assert.equal(second.status, 304);
     assert.equal((await second.arrayBuffer()).byteLength, 0);
     assert.equal(calls, 1);
+    const raw = await fetch(
+      app.url +
+        "/api/manga/image?" +
+        new URLSearchParams({
+          url: IMAGE_HOST + "route-raw.png",
+          width: "1200",
+          raw: "1",
+        }),
+    );
+    assert.equal(raw.status, 200);
+    assert.equal(raw.headers.get("content-type"), "image/png");
+    assert.equal(raw.headers.get("x-image-tier"), "original");
+    assert.equal(raw.headers.get("x-image-format"), "original");
+    assert.equal(raw.headers.get("x-mochi-encode"), "passthrough");
+    assert.deepEqual(new Uint8Array(await raw.arrayBuffer()), new Uint8Array(png));
+    const saver = await fetch(
+      app.url +
+        "/api/manga/image?" +
+        new URLSearchParams({
+          url: IMAGE_HOST + "route-saver.png",
+          w: "1200",
+          quality: "saver",
+          format: "webp",
+        }),
+    );
+    assert.equal(saver.status, 200);
+    assert.equal(saver.headers.get("x-image-tier"), "saver");
+    await saver.arrayBuffer();
+    const high = await fetch(
+      app.url +
+        "/api/manga/image?" +
+        new URLSearchParams({
+          url: IMAGE_HOST + "route-high.png",
+          w: "800",
+          tier: "high",
+          format: "webp",
+        }),
+    );
+    assert.equal(high.status, 200);
+    assert.equal(high.headers.get("x-image-tier"), "high");
+    await high.arrayBuffer();
     const aborted = new AbortController();
     aborted.abort();
     await assert.rejects(

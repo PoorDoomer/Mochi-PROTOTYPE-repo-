@@ -611,6 +611,8 @@ const IMAGE_META_PREFIX_BYTES = 192 * 1024;
 const TRANSFORM_CACHE_MAX_BYTES = 24 * 1024 * 1024;
 const TRANSFORM_CACHE_MAX_ENTRIES = 96;
 const TRANSFORM_MAX_WIDTH = 2560;
+const TRANSFORM_WIDTH_STEP = 16;
+const TRANSFORM_SAVER_MAX_WIDTH = 800;
 function transformLimit(name, fallback, min, max) {
   if (typeof process === "undefined") return fallback;
   const value = Number(process.env?.[name]);
@@ -784,7 +786,17 @@ export function imageDimensions(bytes) {
 export function normalizeImageWidth(value) {
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) return 0;
-  return Math.max(160, Math.min(TRANSFORM_MAX_WIDTH, Math.round(n / 16) * 16));
+  const stepped = Math.round(n / TRANSFORM_WIDTH_STEP) * TRANSFORM_WIDTH_STEP;
+  return Math.max(160, Math.min(TRANSFORM_MAX_WIDTH, stepped));
+}
+
+export function normalizeImageTier(value) {
+  const tier = String(value || "").trim().toLowerCase();
+  if (tier === "data-saver" || tier === "datasaver" || tier === "saver")
+    return "saver";
+  if (tier === "high" || tier === "best") return "high";
+  if (tier === "original" || tier === "raw") return "original";
+  return "auto";
 }
 
 export function negotiateImageFormat(explicit, accept) {
@@ -900,7 +912,9 @@ function imageRequest(value) {
     redirect: "manual",
     signal: AbortSignal.timeout(15000),
     headers: {
-      Accept: "image/avif,image/webp,image/*",
+      // Decode/re-encode locally when needed. Never invite upstream AVIF/WebP
+      // variants that are larger or lower fidelity than the source scan.
+      Accept: "image/jpeg,image/png,image/webp,image/*;q=0.8",
       Referer:
         worldReferer ||
         (value.includes("images.mangafreak.me/")
@@ -1098,7 +1112,7 @@ async function pumpShared(shared) {
   }
 }
 
-function streamShared(shared) {
+function streamShared(shared, extra = {}) {
   let cursor = 0,
     closed = false;
   const body = new ReadableStream({
@@ -1126,7 +1140,12 @@ function streamShared(shared) {
       notifyShared(shared);
     },
   });
-  return new Response(body, { headers: imageHeaders(shared.type) });
+  return new Response(body, {
+    headers: imageHeaders(shared.type, undefined, {
+      "X-Mochi-Encode": "passthrough",
+      ...extra,
+    }),
+  });
 }
 
 function imageShared(key, value) {
@@ -1313,6 +1332,13 @@ function transformHeaders(variant, autoFormat, includeLength = true) {
       ...(variant.height > 0
         ? { "X-Image-Height": String(variant.height) }
         : {}),
+      ...(variant.sourceWidth > 0
+        ? { "X-Image-Source-Width": String(variant.sourceWidth) }
+        : {}),
+      ...(variant.tier ? { "X-Image-Tier": variant.tier } : {}),
+      "X-Mochi-Encode": variant.encode || "transcoded",
+      "X-Image-Format":
+        variant.format || (variant.type || "").split("/")[1] || "",
     },
   );
 }
@@ -1351,7 +1377,10 @@ async function rawImageEtag(key, raw) {
 }
 
 async function rawImageResponse(key, raw, extra, ifNoneMatch) {
-  const headers = { ...(extra || {}) };
+  const headers = {
+    "X-Mochi-Encode": "passthrough",
+    ...(extra || {}),
+  };
   const etag = await rawImageEtag(key, raw).catch(() => "");
   if (etag) headers.ETag = etag;
   if (etag && etagMatches(ifNoneMatch, etag))
@@ -1364,10 +1393,26 @@ async function rawImageResponse(key, raw, extra, ifNoneMatch) {
   });
 }
 
-/** Grayscale/line-art pages get higher fidelity; noisy color pages stay lean. */
-export function transformQualityForContent(format, grayscale, _quality = "auto") {
-  if (format === "avif")
+/**
+ * Grayscale/line-art pages keep more ink detail; noisy color pages stay lean.
+ * Auto matches the 5.5 baseline, High spends extra bits/effort, and Data saver
+ * is an explicit opt-in tier.
+ */
+export function transformQualityForContent(
+  format,
+  grayscale,
+  tier = "auto",
+) {
+  const normalized = normalizeImageTier(tier);
+  const saver = normalized === "saver";
+  const high = normalized === "high";
+  if (format === "avif") {
+    if (saver) return { quality: grayscale ? 56 : 50, effort: 1 };
+    if (high) return { quality: grayscale ? 74 : 68, effort: 4 };
     return { quality: grayscale ? 68 : 60, effort: 3 };
+  }
+  if (saver) return { quality: grayscale ? 86 : 80, effort: 2 };
+  if (high) return { quality: grayscale ? 95 : 92, effort: 5 };
   return { quality: grayscale ? 90 : 86, effort: 4 };
 }
 
@@ -1387,15 +1432,26 @@ export function imageTransformFormatForHeight(
   return outputHeight > maxAvifHeight ? "webp" : "avif";
 }
 
-async function transformImage(key, value, width, format, signal, priority = 0, requestedQuality = "auto") {
+async function transformImage(
+  key,
+  value,
+  width,
+  format,
+  signal,
+  priority = 0,
+  requestedTier = "auto",
+) {
   const raw = await waitForSignal(ensureSharedDone(key, value), signal);
   throwIfAborted(signal);
   const dims = imageDimensions(raw.bytes);
   if (dims) rememberImageMeta(key, { ...dims, type: raw.type });
   if (!format) return { fallback: raw };
+  const tier = normalizeImageTier(requestedTier);
+  const effectiveWidth =
+    tier === "saver" ? Math.min(width, TRANSFORM_SAVER_MAX_WIDTH) : width;
   const outputHeight =
-    dims?.height && width && dims.width
-      ? Math.round(dims.height * Math.min(1, width / dims.width))
+    dims?.height && effectiveWidth && dims.width
+      ? Math.round(dims.height * Math.min(1, effectiveWidth / dims.width))
       : dims?.height || 0;
   const encodeFormat = imageTransformFormatForHeight(format, outputHeight);
   const sharp = await loadImageEncoder();
@@ -1419,12 +1475,14 @@ async function transformImage(key, value, width, format, signal, priority = 0, r
             limitInputPixels: 180_000_000,
           })
             .removeAlpha()
-            .resize(24, 24, { fit: "inside" })
+            .resize(48, 48, { fit: "inside" })
             .raw()
             .toBuffer({ resolveWithObject: true });
           const channels = probe.info.channels || 3;
-          if (channels >= 3) {
-            let chroma = 0;
+          if (channels < 3) grayscale = true;
+          else {
+            let difference = 0;
+            let colored = 0;
             let count = 0;
             for (
               let i = 0;
@@ -1434,10 +1492,17 @@ async function transformImage(key, value, width, format, signal, priority = 0, r
               const r = probe.data[i];
               const g = probe.data[i + 1];
               const b = probe.data[i + 2];
-              chroma += Math.max(r, g, b) - Math.min(r, g, b);
+              const spread = Math.max(r, g, b) - Math.min(r, g, b);
+              difference += spread;
+              if (spread > 24) colored++;
               count++;
             }
-            grayscale = count > 0 && chroma / count < 6;
+            // Only truly monochrome scans: pastel/colored art keeps its chroma
+            // unless there is essentially no visible color across the page.
+            grayscale =
+              count > 0 &&
+              difference / count < 8 &&
+              colored / count < 0.005;
           }
         } catch {}
       }
@@ -1445,7 +1510,7 @@ async function transformImage(key, value, width, format, signal, priority = 0, r
     const encoding = transformQualityForContent(
       encodeFormat,
       grayscale,
-      requestedQuality,
+      tier,
     );
     const encoded = await transformLimiter.run(
       async () => {
@@ -1456,9 +1521,9 @@ async function transformImage(key, value, width, format, signal, priority = 0, r
           limitInputPixels: 180_000_000,
         }).rotate();
         if (grayscale) pipeline = pipeline.greyscale();
-        if (width)
+        if (effectiveWidth)
           pipeline = pipeline.resize({
-            width,
+            width: effectiveWidth,
             withoutEnlargement: true,
             fit: "inside",
           });
@@ -1470,6 +1535,9 @@ async function transformImage(key, value, width, format, signal, priority = 0, r
           return await encode({
             quality: encoding.quality,
             effort: encoding.effort,
+            ...(encodeFormat === "avif"
+              ? { chromaSubsampling: grayscale ? "4:2:0" : "4:4:4" }
+              : { smartSubsample: true }),
           });
         } catch {
           return await encode({ quality: encoding.quality });
@@ -1520,7 +1588,11 @@ async function transformImage(key, value, width, format, signal, priority = 0, r
         ...(preview ? { preview } : {}),
         ...(colorPreview ? { colorPreview } : {}),
         type: encodeFormat === "avif" ? "image/avif" : "image/webp",
-        width: encoded.info.width || width || dims?.width || 0,
+        format: encodeFormat,
+        tier,
+        encode: "transcoded",
+        sourceWidth: dims?.width || 0,
+        width: encoded.info.width || effectiveWidth || dims?.width || 0,
         height: encoded.info.height || dims?.height || 0,
       },
     };
@@ -1542,31 +1614,41 @@ async function transformImage(key, value, width, format, signal, priority = 0, r
  */
 export async function cachedMangaImage(value, options = {}) {
   const key = mangaImageUrl(value);
-  const original = options.format === "original";
-  const width = original ? 0 : normalizeImageWidth(options.width);
   const signal = options.signal;
   const ifNoneMatch = options.ifNoneMatch || "";
   const priority = transformPriority(options.priority);
-  const requestedQuality = ["auto", "high", "saver"].includes(options.quality)
-    ? options.quality
-    : "auto";
-  const explicitFormat = original
-    ? ""
-    : options.format === "webp" || options.format === "avif"
+  const requestedTier = normalizeImageTier(options.tier || options.quality);
+  const rawRequested =
+    requestedTier === "original" ||
+    options.format === "original" ||
+    options.raw === true ||
+    options.raw === "1" ||
+    options.raw === "true";
+  const tier = rawRequested ? "original" : requestedTier;
+  let width = rawRequested ? 0 : normalizeImageWidth(options.width);
+  if (!rawRequested && tier === "saver" && width)
+    width = Math.min(width, TRANSFORM_SAVER_MAX_WIDTH);
+  const explicitFormat =
+    options.format === "webp" || options.format === "avif"
       ? options.format
       : "";
-  const format = original
+  const format = rawRequested
     ? ""
     : explicitFormat ||
       negotiateImageFormat(options.format || "auto", options.accept);
+  const tierHeaders = { "X-Image-Tier": tier };
   throwIfAborted(signal);
-  if (original || (!width && !format)) {
+  if (!width && !format) {
+    const rawExtra = {
+      ...tierHeaders,
+      ...(rawRequested ? { "X-Image-Format": "original" } : {}),
+    };
     const hit = imageCache.get(key);
     if (hit) {
       imageCache.delete(key);
       imageCache.set(key, hit);
       throwIfAborted(signal);
-      return rawImageResponse(key, hit, {}, ifNoneMatch);
+      return rawImageResponse(key, hit, rawExtra, ifNoneMatch);
     }
     const shared = imageShared(key, value);
     try {
@@ -1576,11 +1658,18 @@ export async function cachedMangaImage(value, options = {}) {
         imageInFlight.delete(key);
       throw e;
     }
-    return streamShared(shared);
+    return streamShared(shared, rawExtra);
   }
-  const autoFormat = !explicitFormat;
+  const autoFormat = !explicitFormat && !rawRequested;
   const variantKey =
-    key + "|" + (format || "raw") + "|" + width + "|" + requestedQuality;
+    key +
+    "|" +
+    tier +
+    "|" +
+    (format || "raw") +
+    "|" +
+    width +
+    (rawRequested ? "|original" : "");
   const cached = transformCache.get(variantKey);
   if (cached) {
     transformCache.delete(variantKey);
@@ -1596,7 +1685,10 @@ export async function cachedMangaImage(value, options = {}) {
     return rawImageResponse(
       key,
       raw,
-      autoFormat ? { Vary: "Accept" } : {},
+      {
+        ...tierHeaders,
+        ...(autoFormat ? { Vary: "Accept" } : {}),
+      },
       ifNoneMatch,
     );
   }
@@ -1618,7 +1710,7 @@ export async function cachedMangaImage(value, options = {}) {
         format,
         controller.signal,
         priority,
-        requestedQuality,
+        tier,
       );
       if (outcome.variant) rememberVariant(variantKey, outcome.variant);
       else if (outcome.cachePassthrough)
@@ -1660,7 +1752,10 @@ export async function cachedMangaImage(value, options = {}) {
   return rawImageResponse(
     key,
     outcome.fallback,
-    autoFormat ? { Vary: "Accept" } : {},
+    {
+      ...tierHeaders,
+      ...(autoFormat ? { Vary: "Accept" } : {}),
+    },
     ifNoneMatch,
   );
 }
