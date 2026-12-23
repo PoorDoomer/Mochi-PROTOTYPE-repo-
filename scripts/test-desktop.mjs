@@ -92,7 +92,10 @@ try {
   );
   assert.equal(invalid.ok, false);
   await window
-    .getByRole("button", { name: "Sources & addons", exact: true })
+    .getByRole("button", { name: "Open profile menu", exact: true })
+    .click();
+  await window
+    .getByRole("button", { name: /^Sources & addons$/ })
     .click();
   await window
     .getByRole("switch", { name: "Enable Mochi Open Cinema" })
