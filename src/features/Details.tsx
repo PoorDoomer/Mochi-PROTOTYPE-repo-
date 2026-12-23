@@ -20,6 +20,7 @@ import { catalog } from "../core/catalog";
 import { Cover, kindLabels } from "../components/ui";
 import { EntryActions } from "../components/EntryActions";
 import { canWatchVideo, requiresNativePlayback } from "../core/nativeStreaming";
+import { actionLabel } from "../core/journeys";
 import { preloadIntent } from "../core/preload";
 import {
   mediaArtwork,
@@ -183,7 +184,7 @@ export function Details({
                 : !media.textUrl &&
                     !media.localFile &&
                     !entry?.offline &&
-                    media.kind !== "manga"
+                    actionLabel(displayMedia, entry) === "Find editions"
                   ? "Find reading editions"
                   : "Read / open edition"}
             </button>
