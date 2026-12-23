@@ -98,6 +98,85 @@ try {
       () => document.documentElement.scrollWidth <= innerWidth + 2,
     ),
   );
+  const pluginState = () =>
+    page.evaluate(async () => {
+      const plugins = window.Capacitor?.Plugins;
+      const plugin = plugins?.MochiImmersive;
+      if (!plugin?.getState) return null;
+      try {
+        return await plugin.getState();
+      } catch {
+        return null;
+      }
+    });
+  const stateAtReader = await pluginState();
+  if (stateAtReader) {
+    assert.equal(stateAtReader.keepScreenOn, true);
+    assert.equal(stateAtReader.immersive, false);
+  }
+  const pageSrc = (await page.getByAltText("Manga page 2", { exact: true }).getAttribute("src")) || "";
+  const requestedWidth = Number(
+    new URL(pageSrc, "https://localhost").searchParams.get("w") || 0,
+  );
+  if (requestedWidth) {
+    const expectedWidth = Math.floor(
+      await page.evaluate(() => innerWidth * Math.min(devicePixelRatio || 1, 4)),
+    );
+    assert.ok(
+      requestedWidth >= expectedWidth - 32,
+      `expected high-DPI image width near ${expectedWidth}, got ${requestedWidth}`,
+    );
+  }
+  await page.getByRole("button", { name: "Fullscreen reader", exact: true }).click();
+  await page.locator(".manga-reader.chrome-hidden").waitFor();
+  const fullscreenState = await pluginState();
+  if (fullscreenState) {
+    assert.equal(fullscreenState.immersive, true);
+    assert.equal(fullscreenState.barsVisible, false);
+    assert.equal(fullscreenState.keepScreenOn, true);
+  }
+  await mkdir("test-results", { recursive: true });
+  await page.screenshot({ path: "test-results/android-native-fullscreen.png" });
+  // Hardware Back exits native fullscreen first and keeps the reader open.
+  run("shell", "input", "keyevent", "KEYCODE_BACK");
+  await page.waitForFunction(
+    () => !document.querySelector(".manga-reader")?.classList.contains("chrome-hidden"),
+  );
+  await page.waitForFunction(() => location.pathname.startsWith("/read/manga/"));
+  const afterBackState = await pluginState();
+  if (afterBackState) {
+    assert.equal(afterBackState.immersive, false);
+    assert.equal(afterBackState.barsVisible, true);
+  }
+  // Hardware Back closes reader settings before leaving the reader.
+  await page.getByRole("button", { name: "Reader settings", exact: true }).click();
+  await page.getByRole("dialog", { name: "Reader settings panel" }).waitFor();
+  run("shell", "input", "keyevent", "KEYCODE_BACK");
+  await page.getByRole("dialog", { name: "Reader settings panel" }).waitFor({ state: "detached" });
+  assert.match(new URL(page.url()).pathname, /^\/read\/manga\//);
+  // Rotation keeps the reader layout bounded.
+  run("shell", "settings", "put", "system", "accelerometer_rotation", "0");
+  run("shell", "settings", "put", "system", "user_rotation", "1");
+  await delay(1500);
+  const landscape = await page.evaluate(() => ({
+    width: innerWidth,
+    height: innerHeight,
+    overflow: document.documentElement.scrollWidth > innerWidth + 2,
+  }));
+  assert.ok(landscape.width > landscape.height, "reader rotates to landscape");
+  assert.equal(landscape.overflow, false);
+  await page.screenshot({ path: "test-results/android-native-reader-landscape.png" });
+  run("shell", "settings", "put", "system", "user_rotation", "0");
+  await delay(1200);
+  // Back from the reader returns to the chapter origin and restores bars/wake state.
+  run("shell", "input", "keyevent", "KEYCODE_BACK");
+  await page.waitForFunction(() => location.pathname.startsWith("/manga/title/"));
+  const leftReaderState = await pluginState();
+  if (leftReaderState) {
+    assert.equal(leftReaderState.immersive, false);
+    assert.equal(leftReaderState.barsVisible, true);
+    assert.equal(leftReaderState.keepScreenOn, false);
+  }
   await mkdir("test-results", { recursive: true });
   await page.screenshot({ path: "test-results/android-native-reader.png" });
   // Hardware Back follows in-app history instead of closing the activity.
