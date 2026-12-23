@@ -586,12 +586,43 @@ export function ProviderHub() {
           </button>
         </form>
       </section>
-      <section className="settings-section">
-        <h2>Source health</h2>
+            <section className="settings-section" aria-label="Source health">
+        <div className="row">
+          <h2>Source health</h2>
+          <button
+            className="button"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                for (const s of healthRows) {
+                  const h = await api<any>("/source-health", {
+                    method: "POST",
+                    body: JSON.stringify({ endpoint: s.endpoint }),
+                  });
+                  const verdict = classifySourceHealth(h);
+                  setHealth((v) => ({
+                    ...v,
+                    [s.id]: {
+                      ...h,
+                      state: verdict.state,
+                      reason: verdict.reason,
+                      retryable: verdict.retryable,
+                      message: verdict.message || h.message,
+                    },
+                  }));
+                }
+              })
+            }
+          >
+            Check all sources
+          </button>
+        </div>
         <p>
-          Checks show reachability at the time of the request and label the
-          source as healthy, degraded or dead with its reason. If a source
-            changes, use universal search to find another edition.
+          Live checks show reachability at the time of the request and label the
+          source as healthy, degraded or dead with its reason. Nothing is
+          pre-labelled from a recorded fixture: unchecked sources stay
+          unchecked until you test them. If a source is dead or degraded, use
+          Search all sources to find another edition or healthy source.
         </p>
         {healthRows.map((s) => (
           <div className="setting-row" key={s.id}>
@@ -605,29 +636,46 @@ export function ProviderHub() {
                     " · " +
                     new Date(health[s.id].checkedAt).toLocaleString() +
                     " · " +
-                      health[s.id].latencyMs +
-                      "ms"
-                    : "Not checked on this device"}
-                </p>
-                {health[s.id]?.message && <p>{health[s.id].message}</p>}
-              </div>
-              <button
+                    health[s.id].latencyMs +
+                    "ms"
+                  : "Not checked on this device"}
+              </p>
+              {health[s.id]?.message && <p>{health[s.id].message}</p>}
+              {health[s.id] && health[s.id].state !== "healthy" && (
+                <button
+                  className="text-link"
+                  onClick={() =>
+                    app.navigate(
+                      "/search?kind=manga&q=" + encodeURIComponent(s.name),
+                    )
+                  }
+                >
+                  Search another edition
+                </button>
+              )}
+            </div>
+            <button
               className="button"
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    const h = await api<any>("/source-health", {
-                      method: "POST",
-                      body: JSON.stringify({ endpoint: s.endpoint }),
-                    });
-                    const verdict = classifySourceHealth(h);
-                    setHealth((v) => ({
-                      ...v,
-                      [s.id]: {
-                        ...h,
-                        state: verdict.state,
-                        reason: verdict.reason,
-                        retryable: verdict.retryable,
+              disabled={busy}
+              title={
+                health[s.id] && health[s.id].state !== "healthy"
+                  ? "Retry source check"
+                  : undefined
+              }
+              onClick={() =>
+                void run(async () => {
+                  const h = await api<any>("/source-health", {
+                    method: "POST",
+                    body: JSON.stringify({ endpoint: s.endpoint }),
+                  });
+                  const verdict = classifySourceHealth(h);
+                  setHealth((v) => ({
+                    ...v,
+                    [s.id]: {
+                      ...h,
+                      state: verdict.state,
+                      reason: verdict.reason,
+                      retryable: verdict.retryable,
                       message: verdict.message || h.message,
                     },
                   }));
