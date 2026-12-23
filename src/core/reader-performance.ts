@@ -9,10 +9,12 @@ export interface ReaderSignals {
   devicePixelRatio: number;
 }
 
+export type ReaderQuality = "saver" | "auto" | "high" | "original";
+
 export interface ReaderPreferences {
   mode: ReaderMode;
   width: number;
-  quality: "saver" | "original";
+  quality: ReaderQuality;
 }
 
 export interface ReaderAdaptiveProfile {
@@ -74,19 +76,145 @@ export function detectReaderSignals(
 }
 
 export const READER_WIDTH_MIN = 160;
-export const READER_WIDTH_MAX = 1600;
-export const READER_WIDTH_STEP = 80;
+export const READER_WIDTH_MAX = 2560;
+export const READER_WIDTH_STEP = 16;
+export const READER_SAVER_WIDTH_MAX = 800;
 
-export function snapReaderWidth(value: number) {
+/** Round request widths up to a codec-friendly multiple of 16. */
+export function snapReaderWidth(value: number, cap = READER_WIDTH_MAX) {
   if (!Number.isFinite(value) || value <= 0) return 0;
-  const snapped = Math.round(value / READER_WIDTH_STEP) * READER_WIDTH_STEP;
-  return Math.max(READER_WIDTH_MIN, Math.min(READER_WIDTH_MAX, snapped));
+  const stepped = Math.ceil(value / READER_WIDTH_STEP) * READER_WIDTH_STEP;
+  return Math.max(
+    READER_WIDTH_MIN,
+    Math.min(Math.min(READER_WIDTH_MAX, cap), stepped),
+  );
+}
+
+export function normalizeReaderQuality(value: unknown): ReaderQuality {
+  return value === "saver" || value === "high" || value === "original"
+    ? value
+    : "auto";
+}
+
+export function readerEffectiveDpr(
+  value: number,
+  quality: ReaderQuality,
+  saveData = false,
+) {
+  const dpr = Math.max(1, Number.isFinite(value) && value > 0 ? value : 1);
+  if (quality === "saver") return Math.min(dpr, 2);
+  if (quality === "high") return Math.min(dpr, 4);
+  if (saveData) return Math.min(dpr, 2);
+  return Math.min(dpr, 3);
+}
+
+export function readerWidthCap(quality: ReaderQuality, saveData = false) {
+  if (quality === "saver") return READER_SAVER_WIDTH_MAX;
+  if (quality === "high") return READER_WIDTH_MAX;
+  if (saveData) return 1024;
+  return 2048;
+}
+
+/**
+ * Physical-pixel request width for a page. Paged fit-height books derive width
+ * from the physical viewport height and the page aspect ratio; vertical and
+ * fit-width strips use the rendered column width.
+ */
+export function readerImageWidth(input: {
+  viewportWidth: number;
+  viewportHeight: number;
+  devicePixelRatio: number;
+  cssWidth?: number;
+  viewportWidthPref?: number;
+  mode?: ReaderMode;
+  fit?: "height" | "width";
+  spread?: boolean;
+  aspect?: number;
+  quality?: ReaderQuality;
+  saveData?: boolean;
+  constrained?: boolean;
+}) {
+  const quality = normalizeReaderQuality(input.quality);
+  if (quality === "original") return 0;
+  const dpr = readerEffectiveDpr(
+    input.devicePixelRatio,
+    quality,
+    Boolean(input.saveData),
+  );
+  const viewport = Math.max(
+    320,
+    Math.min(2560, input.viewportWidth || 1280),
+  );
+  const preferred = input.viewportWidthPref
+    ? Math.max(320, input.viewportWidthPref)
+    : viewport;
+  const column = Math.max(
+    160,
+    Math.min(input.cssWidth || viewport, preferred),
+  );
+  const mode = input.mode || "paged";
+  const aspect =
+    Number.isFinite(input.aspect) && (input.aspect || 0) > 0
+      ? Math.min(3, Math.max(0.15, input.aspect!))
+      : 0;
+  let cssTarget = column;
+  if (mode === "paged" && input.fit === "height" && aspect) {
+    const height = Math.max(320, input.viewportHeight || 800);
+    cssTarget = height * aspect;
+  }
+  const spread = Boolean(input.spread && mode === "paged");
+  let target = cssTarget * dpr * (spread ? 0.5 : 1);
+  const cap = readerWidthCap(quality, Boolean(input.saveData));
+  if (input.constrained && quality === "auto") target = Math.min(target, 1280);
+  target = Math.min(target, cap);
+  // use precise column width for vertical strips instead of the viewport when
+  // a max-width preference is narrower.
+  return snapReaderWidth(target, cap);
+}
+
+export function imageRequestOptions(input: {
+  quality?: ReaderQuality;
+  dpr?: number;
+  viewportWidth?: number;
+  viewportHeight?: number;
+  cssWidth?: number;
+  widthPref?: number;
+  mode?: ReaderMode;
+  fit?: "height" | "width";
+  spread?: boolean;
+  aspect?: number;
+  saveData?: boolean;
+  constrained?: boolean;
+  webp?: boolean;
+}) {
+  const quality = normalizeReaderQuality(input.quality);
+  if (quality === "original")
+    return { tier: "original" as const, width: 0, format: "original" as const };
+  const width = readerImageWidth({
+    viewportWidth: input.viewportWidth || 1280,
+    viewportHeight: input.viewportHeight || 800,
+    devicePixelRatio: input.dpr || 1,
+    cssWidth: input.cssWidth,
+    viewportWidthPref: input.widthPref,
+    mode: input.mode,
+    fit: input.fit,
+    spread: input.spread,
+    aspect: input.aspect,
+    quality,
+    saveData: input.saveData,
+    constrained: input.constrained,
+  });
+  return {
+    tier: quality,
+    width,
+    ...(input.webp ? { format: "webp" as const } : {}),
+  };
 }
 
 /** Two-page spreads render each page into roughly half the viewport width. */
 export function spreadAwareImageWidth(baseWidth: number, spread: boolean) {
   if (!baseWidth) return 0;
-  return spread ? snapReaderWidth(baseWidth / 2) : baseWidth;
+  return spread ? snapReaderWidth(baseWidth / 2) : snapReaderWidth(baseWidth);
 }
 
 export function readerAdaptiveProfile(
@@ -111,15 +239,22 @@ export function readerAdaptiveProfile(
       ? 1
       : 3;
   const prefetchDistance = saveData ? 0 : constrained ? 1 : 2;
-  let imageWidth = 0;
-  if (prefs.quality !== "original") {
-    const viewport = Math.max(320, Math.min(1600, signals.viewportWidth || 1280));
-    const dpr = Math.max(1, Math.min(3, signals.devicePixelRatio || 1));
-    const cssWidth = Math.min(viewport, Math.max(320, prefs.width || 900));
-    const deviceWidth = cssWidth * Math.min(dpr, 2);
-    const cap = saveData ? 560 : constrained ? 800 : 1400;
-    imageWidth = snapReaderWidth(Math.min(deviceWidth, cap));
-  }
+  const quality = normalizeReaderQuality(prefs.quality);
+  const imageWidth =
+    quality === "original"
+      ? 0
+      : readerImageWidth({
+          viewportWidth: signals.viewportWidth || 1280,
+          viewportHeight:
+            typeof innerHeight === "number" ? innerHeight : 800,
+          devicePixelRatio: signals.devicePixelRatio || 1,
+          viewportWidthPref: prefs.width || 900,
+          mode: prefs.mode,
+          fit: "width",
+          quality,
+          saveData,
+          constrained,
+        });
   return {
     saveData,
     constrained,
@@ -130,7 +265,6 @@ export function readerAdaptiveProfile(
     imageWidth,
   };
 }
-
 /** Inclusive mounted page range for the vertical/webtoon virtual strip. */
 export function stripWindow(pageIndex: number, pageCount: number, radius: number) {
   if (pageCount <= 0) return { start: 0, end: -1 };
