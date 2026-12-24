@@ -10,14 +10,18 @@ import {
   Square,
   X,
 } from "lucide-react";
-import { unpackAsync } from "../core/archive";
+import { openEpubDocument, type EpubChapter, type EpubTocViewEntry, type OpenEpubResult } from "../core/reader/epub-lazy";
 import { useApp } from "../core/Store";
 import { buildEpubCfi } from "../core/reader/epub-cfi";
 import {
   epubColumnPageCount,
   epubFontFamily,
   epubSearchMatches,
+  type EpubSearchHit,
 } from "../core/reader-formats";
+import { TTS_RATES } from "../core/reader/tts";
+import { useReaderTts } from "../components/useReaderTts";
+import { swipeStep, tapZoneStep } from "../core/reader/reader-interaction";
 import {
   acceptedPage,
   anchorById,
@@ -43,20 +47,11 @@ export interface EpubNavigation {
   canStep: (direction: number) => boolean;
 }
 
-export interface EpubChapter {
-  /** Manifest id of the spine entry: stable across text-only revisions. */
-  spineId: string;
-  title: string;
-  html: string;
-  language: string;
-  /** Sanitized internal footnote markup keyed by a safe data id. */
-  footnotes?: Record<string, string>;
-  /** EPUB Fixed-Layout (pre-paginated) chapter metadata. */
-  fixedLayout?: boolean;
-  vertical?: boolean;
-  viewportWidth?: number;
-  viewportHeight?: number;
-}
+export type {
+  EpubChapter,
+  EpubTocViewEntry,
+  OpenEpubResult,
+} from "../core/reader/epub-lazy";
 
 function escapeHtml(value: string) {
   return value.replace(
@@ -109,214 +104,9 @@ html.epub-fixed.epub-vertical body{writing-mode:horizontal-tb;transform:scale(va
 
 export async function openEpub(
   blob: Blob,
-): Promise<{ chapters: EpubChapter[]; dispose: () => void }> {
-  const files = await unpackAsync(new Uint8Array(await blob.arrayBuffer()));
-  const decode = (name: string) => {
-    if (!files[name] || files[name].length > 2 * 1024 * 1024)
-      throw new Error("Missing or oversized EPUB chapter.");
-    return new TextDecoder().decode(files[name]);
-  };
-  const xml = (text: string) => {
-    const doc = new DOMParser().parseFromString(text, "application/xml");
-    if (doc.querySelector("parsererror"))
-      throw new Error("This EPUB contains invalid XML.");
-    return doc;
-  };
-  const packageName = xml(decode("META-INF/container.xml"))
-    .querySelector("rootfile")
-    ?.getAttribute("full-path");
-  if (!packageName) throw new Error("This file has no EPUB package.");
-  const root = packageName.slice(0, packageName.lastIndexOf("/") + 1);
-  const pkg = xml(decode(packageName));
-  const items = new Map(
-    Array.from(pkg.querySelectorAll("manifest item")).map((i) => [
-      i.getAttribute("id"),
-      {
-        href: i.getAttribute("href"),
-        properties: i.getAttribute("properties") || "",
-      },
-    ]),
-  );
-  const fixedPackage =
-    /pre-paginated/i.test(
-      pkg.querySelector('meta[property="rendition:layout"]')?.textContent || "",
-    ) ||
-    /true/i.test(
-      pkg.querySelector('meta[name="fixed-layout"]')?.getAttribute("content") ||
-        "",
-    );
-  const urls: string[] = [];
-  const resolve = (name: string, base: string) =>
-    decodeURIComponent(
-      new URL(name, "https://epub.invalid/" + base).pathname.slice(1),
-    );
-  const bodySanitize = {
-    ADD_URI_SAFE_ATTR: ["src"],
-    FORBID_TAGS: [
-      "script",
-      "style",
-      "iframe",
-      "form",
-      "input",
-      "object",
-      "embed",
-      "svg",
-      "math",
-      "link",
-    ],
-    FORBID_ATTR: ["style", "href", "srcset"],
-  };
-  const chapters = Array.from(pkg.querySelectorAll("spine itemref")).map(
-    (ref, index) => {
-      const manifestItem = items.get(ref.getAttribute("idref"));
-      const href = manifestItem?.href;
-      if (!href) throw new Error("Missing EPUB spine entry.");
-      const name = resolve(href, root + "_");
-      const sourceHtml = decode(name);
-      const doc = new DOMParser().parseFromString(sourceHtml, "text/html");
-      const viewportMeta =
-        doc.querySelector('meta[name="viewport"]')?.getAttribute("content") ||
-        "";
-      const viewportWidth = Number(
-        /(?:^|[,\s])width\s*=\s*(\d+(?:\.\d+)?)/i.exec(viewportMeta)?.[1] || 0,
-      );
-      const viewportHeight = Number(
-        /(?:^|[,\s])height\s*=\s*(\d+(?:\.\d+)?)/i.exec(viewportMeta)?.[1] || 0,
-      );
-      const fixedLayout =
-        fixedPackage ||
-        /pre-paginated/i.test(manifestItem?.properties || "") ||
-        /pre-paginated/i.test(ref.getAttribute("properties") || "") ||
-        (viewportWidth > 0 &&
-          viewportHeight > 0 &&
-          /width\s*=\s*\d/i.test(viewportMeta));
-      doc.querySelectorAll("img, image").forEach((img) => {
-        const src =
-          img.getAttribute("src") ||
-          img.getAttribute("href") ||
-          img.getAttribute("xlink:href");
-        if (!src) return img.remove();
-        const imagePath = resolve(src, name);
-        if (
-          !files[imagePath] ||
-          !/\.(?:png|jpe?g|gif|webp|svg)$/i.test(imagePath)
-        )
-          return img.remove();
-        const vector = /\.svg$/i.test(imagePath);
-        // SVG illustrations remain image documents, never inline HTML. Strip
-        // references, scripting, CSS and animation before issuing their blob.
-        const image = vector
-          ? DOMPurify.sanitize(decode(imagePath), {
-              USE_PROFILES: { svg: true },
-              FORBID_TAGS: [
-                "script",
-                "foreignObject",
-                "style",
-                "animate",
-                "animateMotion",
-                "animateTransform",
-                "set",
-                "image",
-                "use",
-                "a",
-              ],
-              FORBID_ATTR: ["style", "href", "xlink:href"],
-              ALLOW_DATA_ATTR: false,
-            })
-          : (files[imagePath] as BlobPart);
-        const mime = vector
-          ? "image/svg+xml"
-          : /\.png$/i.test(imagePath)
-            ? "image/png"
-            : /\.webp$/i.test(imagePath)
-              ? "image/webp"
-              : /\.gif$/i.test(imagePath)
-                ? "image/gif"
-                : "image/jpeg";
-        const url = URL.createObjectURL(new Blob([image], { type: mime }));
-        urls.push(url);
-        // EPUB covers commonly wrap a raster <image> in SVG. Keep the safe
-        // archive-backed image without admitting SVG's executable surface.
-        if (img.localName === "image") {
-          const cover = doc.createElement("img");
-          cover.src = url;
-          cover.alt =
-            img.closest("svg")?.querySelector("title")?.textContent ||
-            "Book illustration";
-          (img.closest("svg") || img).replaceWith(cover);
-        } else img.setAttribute("src", url);
-      });
-      const footnotes: Record<string, string> = {};
-      const attributeTypes = (node: Element) =>
-        Array.from(node.attributes)
-          .filter((attribute) => {
-            const key = attribute.name.toLowerCase();
-            return key.endsWith("type") || key === "role";
-          })
-          .map((attribute) => attribute.value)
-          .join(" ")
-          .toLowerCase();
-      const footnoteRef = /noteref|doc-noteref|footnote|endnote|rearnote/;
-      doc.querySelectorAll("a[href]").forEach((anchor) => {
-        const rawHref = anchor.getAttribute("href") || "";
-        if (!rawHref.includes("#")) return;
-        const [filePart, fragment] = rawHref.split("#");
-        if (
-          filePart &&
-          resolve(filePart, name) !== name
-        )
-          return;
-        const targetId = decodeURIComponent(fragment || "");
-        if (!targetId) return;
-        const target = doc.getElementById(targetId);
-        if (!target) return;
-        const isNote =
-          footnoteRef.test(attributeTypes(anchor)) ||
-          anchor.closest("sup") !== null ||
-          footnoteRef.test(attributeTypes(target));
-        if (!isNote) return;
-        const safeId = targetId.replace(/[^\w-]/g, "_");
-        if (!footnotes[safeId]) {
-          footnotes[safeId] = DOMPurify.sanitize(
-            target.innerHTML,
-            bodySanitize,
-          );
-        }
-        anchor.setAttribute("data-footnote-id", safeId);
-        anchor.setAttribute("role", "doc-noteref");
-      });
-      const html = DOMPurify.sanitize(doc.body.innerHTML, bodySanitize);
-      const language =
-        [
-          doc.documentElement.getAttribute("lang"),
-          doc.documentElement.getAttribute("xml:lang"),
-          pkg.getElementsByTagNameNS("*", "language")[0]?.textContent,
-        ].find((v) => v && /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/i.test(v)) ||
-        "en";
-      const vertical =
-        /writing-mode\s*:\s*vertical|vertical-rl|tategaki/i.test(sourceHtml) ||
-        /^(?:ja|zh|ko)(?:-|$)/i.test(language);
-      return {
-        spineId: ref.getAttribute("idref") || "spine-" + index,
-        title:
-          doc.querySelector("h1,h2,title")?.textContent?.slice(0, 160) ||
-          "Chapter " + (index + 1),
-        html,
-        language,
-        footnotes,
-        ...(fixedLayout
-          ? {
-              fixedLayout: true,
-              ...(viewportWidth > 0 ? { viewportWidth } : {}),
-              ...(viewportHeight > 0 ? { viewportHeight } : {}),
-            }
-          : {}),
-        ...(vertical ? { vertical: true } : {}),
-      };
-    },
-  );
-  if (!chapters.length) throw new Error("No readable chapters in this EPUB.");
-  return { chapters, dispose: () => urls.forEach(URL.revokeObjectURL) };
+  options: { onProgress?: (loaded: number, total: number) => void } = {},
+): Promise<OpenEpubResult> {
+  return openEpubDocument(blob, options);
 }
 
 export function EpubBook({
@@ -330,6 +120,9 @@ export function EpubBook({
   navigationRef,
   onPaginationChange,
   onColumnChange,
+  loadChapter,
+  toc = [],
+  onChapterLoaded,
 }: {
   chapters: EpubChapter[];
   page: number;
@@ -341,6 +134,14 @@ export function EpubBook({
   navigationRef?: { current: EpubNavigation | null };
   onPaginationChange?: (state: { column: number; columns: number }) => void;
   onColumnChange?: (column: number, columns: number) => void;
+  /** Lazy spine loader from openEpub. */
+  loadChapter?: (
+    index: number,
+    onProgress?: (loaded: number, total: number) => void,
+  ) => Promise<EpubChapter>;
+  /** TOC entries mapped to spine indexes (EPUB 3 nav / EPUB 2 NCX). */
+  toc?: EpubTocViewEntry[];
+  onChapterLoaded?: (index: number, chapter: EpubChapter) => void;
 }) {
   const app = useApp();
   const frame = useRef<HTMLIFrameElement>(null),
@@ -379,7 +180,22 @@ export function EpubBook({
     index: number;
     doc: string;
   } | null>(null);
-  const [speech, setSpeech] = useState<"idle" | "playing" | "paused">("idle");
+  const [loadedChapters, setLoadedChapters] = useState<
+    Record<number, EpubChapter>
+  >({});
+  const [chapterLoading, setChapterLoading] = useState<{
+    index: number;
+    progress: number;
+  } | null>(null);
+  const [chapterError, setChapterError] = useState("");
+  const [matches, setMatches] = useState<EpubSearchHit[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchProgress, setSearchProgress] = useState<{
+    index: number;
+    progress: number;
+  } | null>(null);
+  const autoSpeakRef = useRef(false);
+  const autoNextChapterRef = useRef<number | null>(null);
   const [lookup, setLookup] = useState("");
   const [selectionText, setSelectionText] = useState("");
   const [selectionNote, setSelectionNote] = useState("");
@@ -390,13 +206,36 @@ export function EpubBook({
       return "auto";
     }
   });
-  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const onChapterLoadedRef = useRef(onChapterLoaded);
+  onChapterLoadedRef.current = onChapterLoaded;
+  const loadChapterRef = useRef(loadChapter);
+  loadChapterRef.current = loadChapter;
+  const loadedChaptersRef = useRef(loadedChapters);
+  loadedChaptersRef.current = loadedChapters;
   useEffect(() => {
     try {
       localStorage.setItem("mochi.epub.theme", epubTheme);
     } catch {}
   }, [epubTheme]);
-  const chapter = chapters[Math.min(page, chapters.length - 1)];
+  const chapterIndex = Math.min(
+    Math.max(0, page),
+    Math.max(0, chapters.length - 1),
+  );
+  const metadataChapter = chapters[chapterIndex];
+  const chapter =
+    loadedChapters[chapterIndex] ||
+    (metadataChapter?.html ? metadataChapter : undefined);
+  const tts = useReaderTts({
+    lang: chapter?.language || metadataChapter?.language || "en",
+    autoAdvance: () => {
+      if (chapterIndex + 1 < chapters.length) {
+        autoSpeakRef.current = true;
+        autoNextChapterRef.current = chapterIndex + 1;
+        onPageRef.current?.(chapterIndex + 1);
+      }
+    },
+  });
+  const speechState = tts.state;
   const frameMarkup = useMemo(
     () => buildEpubDocument(chapter),
     [
@@ -410,11 +249,34 @@ export function EpubBook({
       chapter?.viewportHeight,
     ],
   );
-  const plain = useMemo(() => chapters.map((c) => chapterText(c.html)), [chapters]);
-  const matches = useMemo(
-    () => epubSearchMatches(plain, submitted),
-    [plain, submitted],
+  const plain = useMemo(
+    () =>
+      chapters.map((c, index) =>
+        chapterText(loadedChapters[index]?.html ?? c.html ?? ""),
+      ),
+    [chapters, loadedChapters],
   );
+  async function ensureChapter(
+    index: number,
+    onProgress?: (loaded: number, total: number) => void,
+  ): Promise<EpubChapter | undefined> {
+    const existing =
+      loadedChaptersRef.current[index] ||
+      (chapters[index]?.html ? chapters[index] : undefined);
+    if (existing) {
+      onProgress?.(1, 1);
+      return existing;
+    }
+    if (!loadChapterRef.current) return chapters[index];
+    const loaded = await loadChapterRef.current(index, onProgress);
+    setLoadedChapters((previous) =>
+      previous[index]?.html === loaded.html
+        ? previous
+        : { ...previous, [index]: loaded },
+    );
+    onChapterLoadedRef.current?.(index, loaded);
+    return loaded;
+  }
   function currentChapterText() {
     const doc = frame.current?.contentDocument;
     if (!doc?.body) return "";
@@ -658,61 +520,68 @@ export function EpubBook({
   }
 
   function stopSpeech() {
-    utteranceRef.current = null;
-    try {
-      window.speechSynthesis?.cancel();
-    } catch {}
-    setSpeech("idle");
+    autoSpeakRef.current = false;
+    autoNextChapterRef.current = null;
+    tts.stop();
     clearSpeechMark();
   }
 
   function toggleSpeech() {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    const text = currentChapterText() || plain[page] || "";
+    const text = currentChapterText() || plain[chapterIndex] || "";
     if (!text.trim()) return;
-    if (speech === "playing") {
-      window.speechSynthesis.pause();
-      setSpeech("paused");
-      return;
-    }
-    if (speech === "paused") {
-      window.speechSynthesis.resume();
-      setSpeech("playing");
-      return;
-    }
-    if (typeof SpeechSynthesisUtterance === "undefined") return;
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = chapters[page]?.language || "en";
-    utterance.onboundary = (event) => {
-      if (utteranceRef.current !== utterance) return;
-      highlightSpeech(event.charIndex || 0);
-    };
-    utterance.onend = () => {
-      if (utteranceRef.current !== utterance) return;
-      utteranceRef.current = null;
-      setSpeech("idle");
-      clearSpeechMark();
-    };
-    utterance.onerror = () => {
-      if (utteranceRef.current !== utterance) return;
-      utteranceRef.current = null;
-      setSpeech("idle");
-      clearSpeechMark();
-    };
-    utteranceRef.current = utterance;
-    setSpeech("playing");
-    window.speechSynthesis.speak(utterance);
+    tts.toggle(text, {
+      lang: chapter?.language || metadataChapter?.language || "en",
+      onBoundary: (charIndex) => highlightSpeech(charIndex),
+      onDone: () => clearSpeechMark(),
+    });
   }
 
+  // Lazy spine: fetch the current chapter on demand and surface streaming
+  // decompression progress while large chapters inflate.
   useEffect(() => {
+    if (chapter || !loadChapterRef.current || !chapters[chapterIndex]) return;
+    let active = true;
+    setChapterError("");
+    setChapterLoading({ index: chapterIndex, progress: 0 });
+    void ensureChapter(chapterIndex, (loaded, total) => {
+      if (!active) return;
+      const progress = total > 0 ? Math.max(0, Math.min(1, loaded / total)) : 0;
+      setChapterLoading({ index: chapterIndex, progress });
+    })
+      .then(() => {
+        if (!active) return;
+        setChapterLoading((previous) =>
+          previous?.index === chapterIndex ? null : previous,
+        );
+      })
+      .catch((error) => {
+        if (!active) return;
+        setChapterLoading((previous) =>
+          previous?.index === chapterIndex ? null : previous,
+        );
+        setChapterError(
+          (error as Error)?.message || "This chapter could not be loaded.",
+        );
+      });
     return () => {
-      utteranceRef.current = null;
-      try {
-        window.speechSynthesis?.cancel();
-      } catch {}
+      active = false;
     };
-  }, [page, mediaId]);
+  }, [chapterIndex, chapter, chapters, loadedChapters]);
+
+  // Auto-advance into the next chapter once its lazy HTML is ready.
+  useEffect(() => {
+    if (!chapter || autoNextChapterRef.current !== chapterIndex) return;
+    if (!autoSpeakRef.current) return;
+    autoNextChapterRef.current = null;
+    const text = currentChapterText() || plain[chapterIndex] || "";
+    if (text.trim())
+      tts.speak(text, {
+        lang: chapter.language || "en",
+        onBoundary: (charIndex) => highlightSpeech(charIndex),
+        onDone: () => clearSpeechMark(),
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chapter?.spineId, chapter?.html, chapterIndex]);
 
   function measureColumns(win: Window, anchorToStored: boolean) {
     const doc = win.document;
@@ -814,12 +683,10 @@ export function EpubBook({
         !win.getSelection()?.toString().trim()
       ) {
         const x = event.clientX / Math.max(1, win.innerWidth);
-        if (x < 0.22) {
+        const step = tapZoneStep({ xRatio: x, direction: "ltr" });
+        if (step) {
           event.preventDefault();
-          turnColumn(win, -1);
-        } else if (x > 0.78) {
-          event.preventDefault();
-          turnColumn(win, 1);
+          turnColumn(win, step);
         }
       }
     };
@@ -841,13 +708,13 @@ export function EpubBook({
       const dx = point.clientX - touchStart.x;
       const dy = point.clientY - touchStart.y;
       touchStart = null;
+      const swipe = swipeStep({ dx, dy, direction: "ltr" });
       if (
-        Math.abs(dx) > 56 &&
-        Math.abs(dx) > Math.abs(dy) * 1.4 &&
+        swipe &&
         doc.documentElement.classList.contains("epub-pages")
       ) {
         event.preventDefault();
-        turnColumn(win, dx < 0 ? 1 : -1);
+        turnColumn(win, swipe);
       }
     };
     win.onmouseup = () => {
@@ -1042,17 +909,25 @@ export function EpubBook({
 
   useEffect(() => {
     resolved.current = false;
+  }, [mediaId]);
+
+  useEffect(() => {
     setPending(null);
     setFootnote(null);
     setLookup("");
     selectionInfo.current = null;
     setSelectionText("");
     setSelectionNote("");
-    setSpeech("idle");
-    utteranceRef.current = null;
-    try {
-      window.speechSynthesis?.cancel();
-    } catch {}
+    // Keep auto-advance speaking across lazy chapter loads; manual page turns
+    // stop playback so two pages never read at once.
+    const keepAuto =
+      autoSpeakRef.current && autoNextChapterRef.current === page;
+    if (!keepAuto) {
+      autoSpeakRef.current = false;
+      autoNextChapterRef.current = null;
+      tts.stop();
+    }
+    clearSpeechMark();
     colPageRef.current = 0;
     colPagesRef.current = 1;
     scrollTarget.current = null;
@@ -1099,35 +974,58 @@ export function EpubBook({
   }, [navigationRef, layout, page, chapters.length, columns, onPage]);
 
   useEffect(() => {
-    if (resolved.current || !plain.length) return;
-    resolved.current = true;
+    if (resolved.current) return;
     const reference = entry?.position?.anchor;
     const savedPage = entry?.position?.page ?? page;
     if (!reference) {
+      if (!chapter) return;
+      resolved.current = true;
       // Lazy migration: opening the file turns the numeric position that is
       // already saved into a durable anchor. Nothing is rewritten in bulk.
       writeAnchor(entry?.position?.scroll || 0, 1);
       return;
     }
+    if (!chapter) return;
     const anchor = anchorById(reference.id);
+    resolved.current = true;
     if (!anchor || anchor.format !== "epub") return;
-    const resolution = resolveAnchor(anchor, {
-      format: "epub",
-      chapters: plain.map((text, index) => ({
-        spineId: chapters[index].spineId,
-        text,
-      })),
-      page: savedPage,
-    });
-    if (resolution.needsApproval) {
-      // Repeated passage: the reader chooses, nothing jumps on its own.
-      setPending({ candidates: resolution.candidates, reason: resolution.reason });
-      return;
-    }
-    const next = acceptedPage(resolution, savedPage);
-    if (next !== savedPage && next >= 0 && next < chapters.length) onPageRef.current?.(next);
+    let cancelled = false;
+    void (async () => {
+      const texts: { spineId: string; text: string }[] = [];
+      for (let index = 0; index < chapters.length; index++) {
+        const loaded =
+          loadedChaptersRef.current[index] ||
+          (chapters[index]?.html ? chapters[index] : undefined) ||
+          (await ensureChapter(index).catch(() => undefined));
+        if (cancelled) return;
+        texts.push({
+          spineId: loaded?.spineId || chapters[index].spineId,
+          text: loaded?.html ? chapterText(loaded.html) : "",
+        });
+      }
+      if (cancelled) return;
+      const resolution = resolveAnchor(anchor, {
+        format: "epub",
+        chapters: texts,
+        page: savedPage,
+      });
+      if (resolution.needsApproval) {
+        // Repeated passage: the reader chooses, nothing jumps on its own.
+        setPending({
+          candidates: resolution.candidates,
+          reason: resolution.reason,
+        });
+        return;
+      }
+      const next = acceptedPage(resolution, savedPage);
+      if (next !== savedPage && next >= 0 && next < chapters.length)
+        onPageRef.current?.(next);
+    })();
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plain, mediaId, chapters.length]);
+  }, [chapter, mediaId, chapters.length]);
 
   // Apply typography and palette variables to the live document on every
   // render. Font, spacing, width and theme changes never reload the iframe.
@@ -1164,14 +1062,23 @@ export function EpubBook({
   }, [app.workspace.annotations, page, hitIndex, submitted, matches]);
 
   // Idle pre-render of the next spine chapter in a hidden sandboxed frame so
-  // chapter turns already have a parsed document ready.
+  // chapter turns already have a parsed document ready. The lazy loader
+  // inflates only that one chapter ahead of time.
   useEffect(() => {
     setPrepared(null);
     if (page + 1 >= chapters.length) return;
+    let cancelled = false;
     let cancel: (() => void) | undefined;
     const run = () => {
-      const next = chapters[page + 1];
-      setPrepared({ index: page + 1, doc: buildEpubDocument(next) });
+      void (async () => {
+        const target = page + 1;
+        const next =
+          loadedChaptersRef.current[target] ||
+          (chapters[target]?.html ? chapters[target] : undefined) ||
+          (await ensureChapter(target).catch(() => undefined));
+        if (cancelled || !next || target !== page + 1) return;
+        setPrepared({ index: target, doc: buildEpubDocument(next) });
+      })();
     };
     const idle = (
       window as unknown as {
@@ -1192,17 +1099,52 @@ export function EpubBook({
       const id = window.setTimeout(run, 180);
       cancel = () => window.clearTimeout(id);
     }
-    return () => cancel?.();
+    return () => {
+      cancelled = true;
+      cancel?.();
+    };
   }, [page, chapters]);
 
   function submitSearch(event: React.FormEvent) {
     event.preventDefault();
     const term = search.trim();
+    if (!term) {
+      setSubmitted("");
+      setMatches([]);
+      setSearching(false);
+      return;
+    }
     setSubmitted(term);
     setHitIndex(0);
-    const found = epubSearchMatches(plain, term);
-    if (!found.length) return;
-    if (found[0].page !== page) onPageRef.current?.(found[0].page);
+    setMatches([]);
+    setSearching(true);
+    void (async () => {
+      setSearchProgress(null);
+      const texts: string[] = [];
+      try {
+        for (let index = 0; index < chapters.length; index++) {
+          const loaded =
+            loadedChaptersRef.current[index] ||
+            (chapters[index]?.html ? chapters[index] : undefined) ||
+            (await ensureChapter(index, (loadedBytes, total) => {
+              setSearchProgress({
+                index,
+                progress: total > 0 ? loadedBytes / total : 0,
+              });
+            }));
+          texts.push(loaded?.html ? chapterText(loaded.html) : "");
+        }
+      } catch {
+        // Search over whatever chapters could be read.
+      } finally {
+        setSearchProgress(null);
+      }
+      const found = epubSearchMatches(texts, term);
+      setMatches(found);
+      setSearching(false);
+      if (!found.length) return;
+      if (found[0].page !== page) onPageRef.current?.(found[0].page);
+    })();
   }
 
   function goHit(index: number) {
@@ -1278,6 +1220,8 @@ export function EpubBook({
                 if (!e.target.value.trim()) {
                   setSubmitted("");
                   setHitIndex(0);
+                  setMatches([]);
+                  setSearching(false);
                 }
               }}
             />
@@ -1292,9 +1236,13 @@ export function EpubBook({
           </form>
           {submitted && (
             <span className="epub-search-status" role="status">
-              {matches.length
-                ? `${chapters[displayedHit?.page ?? 0]?.title || "Chapter " + ((displayedHit?.page ?? 0) + 1)} · match ${hitIndex + 1} of ${matches.length}`
-                : "No matches in this book"}
+              {searching
+                ? searchProgress
+                  ? `Searching chapter ${searchProgress.index + 1} · ${Math.round(searchProgress.progress * 100)}%`
+                  : "Searching this book…"
+                : matches.length
+                  ? `${chapters[displayedHit?.page ?? 0]?.title || "Chapter " + ((displayedHit?.page ?? 0) + 1)} · match ${hitIndex + 1} of ${matches.length}`
+                  : "No matches in this book"}
             </span>
           )}
           {matches.length > 1 && (
@@ -1315,43 +1263,95 @@ export function EpubBook({
               </button>
             </div>
           )}
-          {typeof window !== "undefined" &&
-            "speechSynthesis" in window &&
-            typeof SpeechSynthesisUtterance !== "undefined" && (
-              <>
-                <button
-                  className="button epub-speak"
-                  aria-label={
-                    speech === "playing"
-                      ? "Pause reading aloud"
-                      : speech === "paused"
-                        ? "Resume reading aloud"
-                        : "Read chapter aloud"
-                  }
-                  onClick={toggleSpeech}
-                >
-                  {speech === "playing" ? (
-                    <>
-                      <Pause size={14} /> Pause
-                    </>
-                  ) : (
-                    <>
-                      <Play size={14} />{" "}
-                      {speech === "paused" ? "Resume" : "Read aloud"}
-                    </>
-                  )}
-                </button>
-                {speech !== "idle" && (
-                  <button
-                    className="button"
-                    aria-label="Stop reading aloud"
-                    onClick={stopSpeech}
-                  >
-                    <Square size={14} /> Stop
-                  </button>
+          {tts.supported ? (
+            <div
+              className="tts-controls epub-tts-controls"
+              role="group"
+              aria-label="Read aloud controls"
+            >
+              <button
+                className="button epub-speak"
+                aria-label={
+                  speechState === "playing"
+                    ? "Pause reading aloud"
+                    : speechState === "paused"
+                      ? "Resume reading aloud"
+                      : "Read chapter aloud"
+                }
+                onClick={toggleSpeech}
+              >
+                {speechState === "playing" ? (
+                  <>
+                    <Pause size={14} /> Pause
+                  </>
+                ) : (
+                  <>
+                    <Play size={14} />{" "}
+                    {speechState === "paused" ? "Resume" : "Read aloud"}
+                  </>
                 )}
-              </>
-            )}
+              </button>
+              {speechState !== "idle" && (
+                <button
+                  className="button"
+                  aria-label="Stop reading aloud"
+                  onClick={stopSpeech}
+                >
+                  <Square size={14} /> Stop
+                </button>
+              )}
+              <label className="tts-field">
+                <span>Voice</span>
+                <select
+                  aria-label="EPUB reading voice"
+                  value={tts.settings.voiceURI}
+                  onChange={(e) => tts.update({ voiceURI: e.target.value })}
+                >
+                  <option value="">Device default</option>
+                  {tts.voices.map((voice) => (
+                    <option key={voice.voiceURI} value={voice.voiceURI}>
+                      {voice.name}
+                      {voice.lang ? " · " + voice.lang : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="tts-field">
+                <span>Speed</span>
+                <select
+                  aria-label="EPUB reading speed"
+                  value={tts.settings.rate}
+                  onChange={(e) => tts.update({ rate: Number(e.target.value) })}
+                >
+                  {TTS_RATES.map((rate) => (
+                    <option key={rate} value={rate}>
+                      {rate}×
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="tts-auto">
+                <input
+                  type="checkbox"
+                  aria-label="Auto-advance chapters"
+                  checked={tts.settings.autoAdvance}
+                  onChange={(e) =>
+                    tts.update({ autoAdvance: e.target.checked })
+                  }
+                />
+                <span>Auto-advance chapters</span>
+              </label>
+            </div>
+          ) : (
+            <span className="tts-unsupported" role="status">
+              Read aloud isn’t supported in this browser.
+            </span>
+          )}
+          {tts.error && (
+            <span role="alert" className="tts-error">
+              {tts.error}
+            </span>
+          )}
           {layout === "pages" && (
             <div
               className="epub-page-bar"
@@ -1398,7 +1398,86 @@ export function EpubBook({
             </div>
           )}
         </div>
+        {toc.length > 0 && (
+          <details className="epub-toc">
+            <summary>Table of contents</summary>
+            <nav aria-label="EPUB table of contents">
+              <ol>
+                {toc.map((entry, index) => (
+                  <li
+                    key={index}
+                    style={{ marginLeft: Math.min(3, entry.depth) * 12 }}
+                  >
+                    <button
+                      type="button"
+                      className="text-button"
+                      aria-current={
+                        entry.spineIndex === chapterIndex ? "page" : undefined
+                      }
+                      onClick={() => {
+                        if (entry.spineIndex !== page)
+                          onPageRef.current?.(entry.spineIndex);
+                      }}
+                    >
+                      {entry.title}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </nav>
+          </details>
+        )}
         <div className="epub-frame-wrap">
+          {!chapter && chapterLoading?.index === chapterIndex && (
+            <div
+              className="epub-chapter-loading"
+              role="status"
+              aria-live="polite"
+            >
+              <span className="reader-spinner" aria-hidden="true" />
+              <span>
+                Loading chapter {chapterIndex + 1} of {chapters.length}
+                {chapterLoading.progress > 0
+                  ? " · " + Math.round(chapterLoading.progress * 100) + "%"
+                  : "…"}
+              </span>
+            </div>
+          )}
+          {chapterError && (
+            <div className="epub-chapter-error reader-notice" role="alert">
+              <p>{chapterError}</p>
+              <button
+                type="button"
+                className="button"
+                onClick={() => {
+                  setChapterError("");
+                  setChapterLoading({ index: chapterIndex, progress: 0 });
+                  void ensureChapter(chapterIndex, (loaded, total) => {
+                    setChapterLoading({
+                      index: chapterIndex,
+                      progress: total > 0 ? loaded / total : 0,
+                    });
+                  })
+                    .then(() =>
+                      setChapterLoading((previous) =>
+                        previous?.index === chapterIndex ? null : previous,
+                      ),
+                    )
+                    .catch((error: Error) => {
+                      setChapterLoading((previous) =>
+                        previous?.index === chapterIndex ? null : previous,
+                      );
+                      setChapterError(
+                        error?.message || "This chapter could not be loaded.",
+                      );
+                    });
+                }}
+              >
+                Retry chapter
+              </button>
+            </div>
+          )}
+          {chapter && (
           <iframe
             title={chapter?.title || "EPUB chapter"}
             sandbox="allow-same-origin"
@@ -1429,6 +1508,7 @@ export function EpubBook({
               decorate();
             }}
           />
+          )}
           {footnote && (
             <div
               className="epub-footnote-popover"

@@ -1,6 +1,67 @@
 import { useEffect, useRef } from "react";
 import { useApp } from "./Store";
+import { setNativeKeepScreenOn } from "./nativeImmersive";
 import type { Media } from "./types";
+
+/**
+ * Keep the screen awake while a reader is mounted. Uses the web Screen Wake
+ * Lock API where available and the Android native plugin elsewhere (including
+ * WebView builds without the wake lock API). Re-acquires after tab switches.
+ */
+export function useKeepScreenOn(active = true) {
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    let sentinel: {
+      release?: () => Promise<void> | void;
+      addEventListener?: (name: string, listener: () => void) => void;
+    } | null = null;
+    const request = async () => {
+      if (cancelled) return;
+      if (typeof document !== "undefined" && document.hidden) return;
+      try {
+        const wakeLock = (
+          navigator as Navigator & {
+            wakeLock?: {
+              request?: (type: "screen") => Promise<typeof sentinel>;
+            };
+          }
+        ).wakeLock;
+        if (!wakeLock?.request) return;
+        const next = await wakeLock.request("screen");
+        if (cancelled) {
+          try {
+            void next?.release?.();
+          } catch {}
+          return;
+        }
+        sentinel = next;
+        next?.addEventListener?.("release", () => {
+          if (sentinel === next) sentinel = null;
+        });
+      } catch {
+        // Unsupported, denied, or insecure context: native handles Android and
+        // the OS screen timeout remains the graceful fallback elsewhere.
+      }
+    };
+    void setNativeKeepScreenOn(true);
+    void request();
+    const onVisibility = () => {
+      if (!document.hidden && !sentinel) void request();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onVisibility);
+      try {
+        void sentinel?.release?.();
+      } catch {}
+      sentinel = null;
+      void setNativeKeepScreenOn(false);
+    };
+  }, [active]);
+}
+
 export function useReadingSession(media?: Media) {
   const app = useApp(),
     write = useRef(app.setWorkspace);

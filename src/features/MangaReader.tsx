@@ -73,7 +73,23 @@ import {
 import type { Media } from "../core/types";
 import { ZoomSurface } from "../components/ZoomSurface";
 import { DecodedPageOverlay } from "../components/DecodedPageOverlay";
-import { useReadingSession } from "../core/reading";
+import { useKeepScreenOn, useReadingSession } from "../core/reading";
+import { ReaderEndCard } from "../components/ReaderEndCard";
+import { readerBarAppearance } from "../core/reader/appearance";
+import {
+  formatLayoutPreset,
+  keyboardPagedStep,
+} from "../core/reader/reader-interaction";
+import {
+  prefetchByteBudget,
+  prefetchCandidates,
+  selectPrefetchWithinBudget,
+} from "../core/reader/prefetch-budget";
+import {
+  failureVerdict,
+  recoverySuggestions,
+  recoverySummary,
+} from "../core/reader/source-recovery";
 import {
   cachedImageRatio,
   flushImageRatios,
@@ -119,7 +135,6 @@ import {
   resolveNativeBack,
   setNativeBackIntercept,
   setNativeImmersive,
-  setNativeKeepScreenOn,
 } from "../core/nativeImmersive";
 type ReaderPrefs = {
   autoLayout?: boolean;
@@ -279,6 +294,8 @@ const PageImage = memo(function PageImage({
   autoCrop,
   guidedPanels,
   onAnalysis,
+  retryToken,
+  onFailure,
 }: {
   url: string;
   index: number;
@@ -296,6 +313,8 @@ const PageImage = memo(function PageImage({
   autoCrop?: boolean;
   guidedPanels?: boolean;
   onAnalysis?: (index: number, analysis: PageAnalysis) => void;
+  retryToken?: number;
+  onFailure?: (index: number, failed: boolean) => void;
 }) {
   // Callers key this state by resource URL. A passive reset could overwrite
   // a cached image's load event; retries reset before replacing the image.
@@ -322,6 +341,12 @@ const PageImage = memo(function PageImage({
   const [analysis, setAnalysis] = useState<PageAnalysis | undefined>(() =>
     url && !url.startsWith("blob:") ? decodePool.analysisFor(url) : undefined,
   );
+  useEffect(() => {
+    if (!retryToken || state !== "error") return;
+    setState("loading");
+    setAttempt((v) => v + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [retryToken]);
   useEffect(() => {
     if (aspect && state === "loading") setRatio(aspect);
   }, [aspect, state]);
@@ -408,10 +433,12 @@ const PageImage = memo(function PageImage({
                 )
                   void image.decode().catch(() => {});
                 setState(image.naturalWidth > 0 ? "ready" : "error");
+                onFailure?.(index, !(image.naturalWidth > 0));
                 onSettled?.(index);
               }}
               onError={() => {
                 setState("error");
+                onFailure?.(index, true);
                 onSettled?.(index);
               }}
             />
@@ -497,6 +524,8 @@ function PagedSpread({
   autoCrop,
   guidedPanels,
   onAnalysis,
+  retryToken,
+  onFailure,
 }: {
   chapter: string;
   page: number;
@@ -512,6 +541,8 @@ function PagedSpread({
   autoCrop?: boolean;
   guidedPanels?: boolean;
   onAnalysis?: (index: number, analysis: PageAnalysis) => void;
+  retryToken?: number;
+  onFailure?: (index: number, failed: boolean) => void;
 }) {
   const [shown, setShown] = useState({ page, step });
   const incomingKey = page + ":" + step;
@@ -590,6 +621,8 @@ function PagedSpread({
             autoCrop={autoCrop}
             guidedPanels={guidedPanels}
             onAnalysis={onAnalysis}
+            retryToken={retryToken}
+            onFailure={onFailure}
           />
         ))}
       </div>
@@ -659,6 +692,18 @@ export function MangaReader({
       return true;
     }
   });
+  const markPageFailed = useCallback(
+    (index: number, failed: boolean) => {
+      setFailedPages((previous) => {
+        if (previous.has(index) === failed) return previous;
+        const next = new Set(previous);
+        if (failed) next.add(index);
+        else next.delete(index);
+        return next;
+      });
+    },
+    [],
+  );
   useEffect(() => {
     try {
       localStorage.setItem(
@@ -723,7 +768,9 @@ export function MangaReader({
     [downloading, setDownloading] = useState(false),
     [ratioVersion, setRatioVersion] = useState(0),
     [previewVersion, setPreviewVersion] = useState(0),
-    [signals, setSignals] = useState(detectReaderSignals);
+    [signals, setSignals] = useState(detectReaderSignals),
+    [failedPages, setFailedPages] = useState<Set<number>>(() => new Set()),
+    [pageRetryToken, setPageRetryToken] = useState(0);
   const chromeRef = useRef(chrome);
   chromeRef.current = chrome;
   const cleanModeRef = useRef(cleanMode);
@@ -848,6 +895,9 @@ export function MangaReader({
   const lastScrollY = useRef(0);
   const prefetchedImages = useRef(new Set<string>());
   const prefetchedFrames = useRef(new Map<string, HTMLImageElement>());
+  const prefetchedBytes = useRef(new Map<string, number>());
+  const prefetchedTotalBytes = useRef(0);
+  const prefetchBudgetRef = useRef(6_500_000);
   const prefetchedChapters = useRef(new Set<string>());
   const scrollAnchor = useRef<{
     index: number;
@@ -1015,6 +1065,7 @@ export function MangaReader({
   const heightIndexRef = useRef(heightIndex);
   heightIndexRef.current = heightIndex;
   const stripRef = useRef<HTMLDivElement>(null);
+  useKeepScreenOn(true);
   useReadingSession(!loading && pages.length ? media : undefined);
   useEffect(() => {
     const update = () => setSignals(detectReaderSignals());
@@ -1153,25 +1204,48 @@ export function MangaReader({
       });
     });
   }
+  function currentBarAppearance() {
+    const paper = prefsRef.current.background === "paper";
+    return readerBarAppearance({
+      surface: paper ? "paper" : "ink",
+      theme: themeRef.current,
+      explicitPaper: paper,
+    });
+  }
   function applyNativeImmersive(enabled: boolean) {
     if (!nativeImmersive) return;
     nativeImmersiveActiveRef.current = enabled;
     setNativeImmersiveActive(enabled);
+    const appearance = currentBarAppearance();
     if (enabled) {
-      const paper = prefsRef.current.background === "paper";
       void setNativeImmersive({
         enabled: true,
-        lightBars: paper,
-        backgroundColor: paper ? "#f2ede5" : "#0f0e13",
+        lightBars: appearance.lightBars,
+        backgroundColor: appearance.backgroundColor,
       });
     } else {
       void setNativeImmersive({
         enabled: false,
-        lightBars: themeRef.current !== "midnight",
+        lightBars: appearance.lightBars,
         backgroundColor: "",
       });
     }
   }
+  useEffect(() => {
+    if (!nativeImmersive) return;
+    const appearance = readerBarAppearance({
+      surface: prefs.background === "paper" ? "paper" : "ink",
+      theme: app.prefs.theme,
+      explicitPaper: prefs.background === "paper",
+    });
+    void setNativeImmersive({
+      enabled: nativeImmersiveActiveRef.current,
+      lightBars: appearance.lightBars,
+      backgroundColor: nativeImmersiveActiveRef.current
+        ? appearance.backgroundColor
+        : "",
+    });
+  }, [nativeImmersive, app.prefs.theme, prefs.background]);
   function handleNativeBack() {
     const handled = (action: () => void) => {
       void resolveNativeBack(true);
@@ -1214,9 +1288,7 @@ export function MangaReader({
   nativeBackHandlerRef.current = handleNativeBack;
   useEffect(() => {
     if (!nativeImmersive) return;
-    void setNativeKeepScreenOn(true);
     return () => {
-      void setNativeKeepScreenOn(false);
       void resetNativeImmersive();
     };
   }, [nativeImmersive]);
@@ -1351,13 +1423,12 @@ export function MangaReader({
         if (c.signal.aborted) return;
         setMedia(m);
         if (automaticLayout.current) {
-          const strip =
-            m.format === "manhwa" || m.format === "manhua";
+          const preset = formatLayoutPreset(m.format);
           setPrefs((p) => ({
             ...p,
-            mode: strip ? "webtoon" : "paged",
-            direction: strip ? "ltr" : "rtl",
-            fit: strip ? "width" : "height",
+            mode: preset.mode,
+            direction: preset.direction,
+            fit: preset.fit,
           }));
         }
       })
@@ -1442,6 +1513,8 @@ export function MangaReader({
       setPendingChapter(null);
       setLoading(false);
       setError("");
+      setFailedPages(new Set());
+      setPageRetryToken(0);
       if (prefs.mode === "paged") {
         requestAnimationFrame(() => {
           if (c.signal.aborted) return;
@@ -2222,9 +2295,8 @@ export function MangaReader({
         }
         return;
       }
-      let d = 0;
-      if (e.key === "ArrowLeft") d = prefs.direction === "rtl" ? 1 : -1;
-      if (e.key === "ArrowRight") d = prefs.direction === "rtl" ? -1 : 1;
+      let d = keyboardPagedStep(e.key, prefs.direction);
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") d = 0;
       if (e.key === "ArrowDown" || e.key === "PageDown" || e.key === " ") d = 1;
       if (e.key === "ArrowUp" || e.key === "PageUp") d = -1;
       if (d) {
@@ -2269,31 +2341,65 @@ export function MangaReader({
       return () => window.clearTimeout(timer);
     }
   }, [prefs.mode, loading, urls.length, scrollToVirtualPage, displayChapter]);
-  const prefetchImage = useCallback((url?: string, urgent = false) => {
-    if (!url || url.startsWith("blob:")) return;
-    const cache = prefetchedImages.current;
-    if (cache.has(url)) return;
-    if (cache.size >= 48) cache.clear();
-    cache.add(url);
-    const image = new Image();
-    // The immediate next page should win bandwidth over distant look-ahead.
-    image.fetchPriority = urgent ? "high" : "low";
-    image.src = url;
-    const frames = prefetchedFrames.current;
-    frames.delete(url);
-    frames.set(url, image);
-    while (frames.size > 4) {
-      const oldest = frames.keys().next().value;
-      if (oldest === undefined) break;
-      frames.delete(oldest);
-    }
-    image.onerror = () => {
-      cache.delete(url);
-      if (frames.get(url) === image) frames.delete(url);
-    };
-    if (typeof image.decode === "function")
-      void image.decode().catch(() => {});
-  }, []);
+  const prefetchImage = useCallback(
+    (url?: string, urgent = false, bytes = 0) => {
+      if (!url || url.startsWith("blob:")) return;
+      const cache = prefetchedImages.current;
+      if (cache.has(url)) return;
+      const estimated = Math.max(1, Math.round(bytes || 64_000));
+      if (cache.size >= 48) {
+        cache.clear();
+        prefetchedBytes.current.clear();
+        prefetchedTotalBytes.current = 0;
+      }
+      cache.add(url);
+      prefetchedBytes.current.set(url, estimated);
+      prefetchedTotalBytes.current += estimated;
+      const frames = prefetchedFrames.current;
+      const evict = (oldest: string) => {
+        frames.delete(oldest);
+        if (cache.delete(oldest)) {
+          prefetchedTotalBytes.current = Math.max(
+            0,
+            prefetchedTotalBytes.current -
+              (prefetchedBytes.current.get(oldest) || 0),
+          );
+          prefetchedBytes.current.delete(oldest);
+        }
+      };
+      const image = new Image();
+      // The immediate next page should win bandwidth over distant look-ahead.
+      image.fetchPriority = urgent ? "high" : "low";
+      image.src = url;
+      frames.delete(url);
+      frames.set(url, image);
+      while (frames.size > 4) {
+        const oldest = frames.keys().next().value;
+        if (oldest === undefined) break;
+        evict(oldest);
+      }
+      const limit = Math.max(4_000_000, prefetchBudgetRef.current * 2);
+      while (prefetchedTotalBytes.current > limit && frames.size > 1) {
+        const oldest = frames.keys().next().value;
+        if (oldest === undefined || oldest === url) break;
+        evict(oldest);
+      }
+      image.onerror = () => {
+        if (frames.get(url) === image) evict(url);
+        else {
+          cache.delete(url);
+          prefetchedTotalBytes.current = Math.max(
+            0,
+            prefetchedTotalBytes.current - estimated,
+          );
+          prefetchedBytes.current.delete(url);
+        }
+      };
+      if (typeof image.decode === "function")
+        void image.decode().catch(() => {});
+    },
+    [],
+  );
   // Prefetch next/previous spreads when paged, or the pages just past the
   // mounted window in the current scroll direction for vertical/webtoon.
   useEffect(() => {
@@ -2353,14 +2459,42 @@ export function MangaReader({
             scrollDirection.current,
             distance,
           );
-    targets.forEach((index, i) => prefetchImage(urls[index], i === 0));
+    const budget = prefetchByteBudget({
+      quality: prefs.quality,
+      mode: prefs.mode,
+      imageWidth,
+      saveData: adaptive.saveData,
+      constrained: adaptive.constrained,
+    });
+    prefetchBudgetRef.current = budget;
+    if (budget <= 0) return;
+    const picked = selectPrefetchWithinBudget(
+      prefetchCandidates(targets, pages, {
+        imageWidth,
+        quality: prefs.quality,
+        ratioFor,
+      }),
+      budget,
+    );
+    picked.forEach((candidate, i) =>
+      prefetchImage(
+        urls[candidate.index],
+        i === 0,
+        candidate.estimatedBytes,
+      ),
+    );
   }, [
     page,
     step,
     urls,
+    pages,
+    imageWidth,
     prefs.mode,
+    prefs.quality,
     loading,
     adaptive.prefetchDistance,
+    adaptive.saveData,
+    adaptive.constrained,
     stripStart,
     stripEnd,
     prefetchImage,
@@ -2391,18 +2525,41 @@ export function MangaReader({
     if (prefetchedChapters.current.has(key)) return;
     if (prefetchedChapters.current.size >= 24) prefetchedChapters.current.clear();
     prefetchedChapters.current.add(key);
+    const chapterBudget = Math.max(
+      1,
+      Math.floor(
+        prefetchByteBudget({
+          quality: prefs.quality,
+          mode: prefs.mode,
+          imageWidth,
+          saveData: adaptive.saveData,
+          constrained: adaptive.constrained,
+        }) * 0.45,
+      ),
+    );
     void mangaPages(source, adjacent.id, prefs.quality)
       .then((d) => {
         // Warm the first two pages of the adjacent chapter (manifest + bytes)
-        // so chapter turns feel instant while staying bounded.
-        for (const page of d.pages.slice(0, 2)) {
-          if (!page?.url) continue;
+        // within a bounded slice of the byte budget.
+        const picked = selectPrefetchWithinBudget(
+          prefetchCandidates([0, 1], d.pages, {
+            imageWidth,
+            quality: prefs.quality,
+            ratioFor,
+          }),
+          chapterBudget,
+        );
+        for (const candidate of picked) {
+          const target = d.pages[candidate.index];
+          if (!target?.url) continue;
           prefetchImage(
             pageProxy(
-              page.url,
+              target.url,
               source,
               pageImageParams(prefs.quality, imageWidth),
             ),
+            false,
+            candidate.estimatedBytes,
           );
         }
       })
@@ -2419,8 +2576,11 @@ export function MangaReader({
     nextChapter?.id,
     previousChapter?.id,
     prefs.quality,
+    prefs.mode,
     imageWidth,
     adaptive.prefetchDistance,
+    adaptive.saveData,
+    adaptive.constrained,
     prefetchImage,
     scrubbing,
   ]);
@@ -2588,6 +2748,11 @@ export function MangaReader({
   const chapterLanguage =
     current?.language || media?.languages?.[0] || "en";
   const rtlText = isRtlLanguage(chapterLanguage);
+  const errorVerdict = error ? failureVerdict(error) : null;
+  const errorRecovery = errorVerdict ? recoverySummary(errorVerdict) : "";
+  const pageFailureVerdict = failureVerdict(
+    failedPages.size ? { message: "unavailable" } : "",
+  );
   return (
     <main
       id="main-content"
@@ -2607,6 +2772,7 @@ export function MangaReader({
       onWheel={(event) => {
         jumpTarget.current = null;
         autoPauseUntil.current = performance.now() + 2500;
+        if (event.ctrlKey || event.metaKey) return;
         if (prefs.mode === "paged" || event.deltaY <= 4) return;
         const target = event.target;
         if (
@@ -2832,23 +2998,20 @@ export function MangaReader({
                       aria-label="Reading mode"
                       value={prefs.autoLayout ? "auto" : prefs.mode}
                       onChange={(e) => {
-                        const stripFormat =
-                          media?.format === "manhwa" ||
-                          media?.format === "manhua";
-                        const autoWebtoon =
-                          e.target.value === "auto" && stripFormat;
+                        const preset = formatLayoutPreset(media?.format);
                         setPrefs((v) => ({
                           ...v,
                           autoLayout: e.target.value === "auto",
                           mode:
                             e.target.value === "auto"
-                              ? autoWebtoon
-                                ? "webtoon"
-                                : "paged"
+                              ? preset.mode
                               : (e.target.value as ReaderPrefs["mode"]),
-                          ...(e.target.value === "webtoon" || autoWebtoon
-                            ? { direction: "ltr", fit: "width" }
-                            : {}),
+                          direction:
+                            e.target.value === "auto"
+                              ? preset.direction
+                              : v.direction,
+                          fit:
+                            e.target.value === "auto" ? preset.fit : v.fit,
                         }));
                       }}
                     >
@@ -3271,7 +3434,19 @@ export function MangaReader({
           <BookOpen size={35} />
           <h2>A pause between chapters</h2>
           <p>{error}</p>
-          <div className="row">
+          {errorVerdict && (
+            <p className="recovery-health">
+              {errorRecovery} —{" "}
+              {recoverySuggestions({
+                error,
+                failedCount: failedPages.size,
+                sourceName: media?.source,
+                hasEditions: Boolean(media?.title),
+                online: app.online,
+              })[0]?.detail}
+            </p>
+          )}
+          <div className="row reader-recovery-actions">
             <button
               className="button"
               onClick={() => {
@@ -3293,6 +3468,51 @@ export function MangaReader({
               }
             >
               Find another edition
+            </button>
+            <button
+              className="button"
+              onClick={() => app.navigate("/workbench")}
+            >
+              Check source health
+            </button>
+          </div>
+        </div>
+      )}
+      {!loading && !error && failedPages.size > 0 && (
+        <div className="manga-page-recovery" role="status">
+          <p>
+            <strong>
+              {failedPages.size} page{failedPages.size === 1 ? "" : "s"}{" "}
+              couldn’t load.
+            </strong>{" "}
+            {recoverySummary(pageFailureVerdict)} — retry the batch or switch to
+            another edition if the source stays unhealthy.
+          </p>
+          <div className="row">
+            <button
+              className="button"
+              onClick={() => {
+                setFailedPages(new Set());
+                setPageRetryToken((value) => value + 1);
+              }}
+            >
+              Retry failed pages ({failedPages.size})
+            </button>
+            <button
+              className="button"
+              onClick={() => app.navigate("/workbench")}
+            >
+              Check source health
+            </button>
+            <button
+              className="button"
+              onClick={() =>
+                app.navigate(
+                  "/manga/search/" + encodeURIComponent(media?.title || ""),
+                )
+              }
+            >
+              Find a healthy edition
             </button>
           </div>
         </div>
@@ -3466,10 +3686,18 @@ export function MangaReader({
                   autoCrop={prefs.autoCrop}
                   guidedPanels={prefs.guidedPanels}
                   onAnalysis={recordAnalysis}
+                  retryToken={pageRetryToken}
+                  onFailure={markPageFailed}
                 />
               </ZoomSurface>
             )
           ) : (
+            <ZoomSurface
+              pageKey={"zoom:strip:" + displayChapter}
+              onZoom={setZoom}
+              controls={chrome}
+              className="zoom-surface-strip"
+            >
             <div
               className="manga-virtual-strip"
               ref={stripRef}
@@ -3500,33 +3728,67 @@ export function MangaReader({
                       autoCrop={prefs.autoCrop}
                       guidedPanels={prefs.guidedPanels}
                       onAnalysis={recordAnalysis}
+                      retryToken={pageRetryToken}
+                      onFailure={markPageFailed}
                     />,
                   );
                 }
                 return items;
               })()}
             </div>
+            </ZoomSurface>
           )}
         </div>
       )}
       {!loading && !pendingChapter && pages.length > 0 && end && (
         <section className="chapter-end">
-          <span aria-hidden="true">🌸</span>
-          <h2>A chapter well spent</h2>
-
-          {nextChapter ? (
-            <button
-              className="button primary"
-              disabled={!app.online && !nextSaved}
-              onClick={() => navigateChapter(nextChapter)}
-            >
-              Continue to chapter {nextChapter.number}
-            </button>
-          ) : (
-            <button className="button" onClick={back}>
-              Back to all chapters
-            </button>
-          )}
+          <ReaderEndCard
+            kind="chapter"
+            media={media}
+            title={media?.title}
+            heading="A chapter well spent"
+            completed={end}
+            onComplete={() => {
+              if (!media) return;
+              app.update(media.id, (latest) => {
+                const chapterProgress = {
+                  ...(latest.chapterProgress || {}),
+                  [displayChapter]: {
+                    page: Math.max(0, pages.length - 1),
+                    pages: pages.length,
+                    completed: true,
+                    updatedAt: new Date().toISOString(),
+                  },
+                };
+                return {
+                  chapterProgress,
+                  ...(nextChapter
+                    ? {}
+                    : { shelf: "Completed" as const, progress: 100 }),
+                };
+              });
+              app.toast(
+                nextChapter
+                  ? "Chapter marked as read."
+                  : "Marked the series as completed ♡",
+              );
+            }}
+            primary={
+              nextChapter
+                ? {
+                    label: "Continue to chapter " + nextChapter.number,
+                    disabled: !app.online && !nextSaved,
+                    onClick: () => navigateChapter(nextChapter),
+                  }
+                : undefined
+            }
+            secondary={
+              !nextChapter
+                ? { label: "Back to all chapters", onClick: back }
+                : undefined
+            }
+            showCommentsHint
+          />
           {media && current && chapterCommentScope && (
             <MediaComments media={media} scope={chapterCommentScope} />
           )}
