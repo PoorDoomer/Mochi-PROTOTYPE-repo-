@@ -7,6 +7,7 @@ export function ZoomSurface({
   onZoom,
   onStep,
   controls = true,
+  className,
 }: {
   children: ReactNode;
   pageKey: string;
@@ -14,6 +15,7 @@ export function ZoomSurface({
   /** Called with +1/-1 for touch edge taps and horizontal swipes at zoom 1. */
   onStep?: (direction: number) => void;
   controls?: boolean;
+  className?: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoomState] = useState(1),
@@ -153,7 +155,7 @@ export function ZoomSurface({
   return (
     <div
       ref={containerRef}
-      className="zoom-surface"
+      className={"zoom-surface" + (className ? " " + className : "")}
       style={{ touchAction: zoom === 1 ? "pan-y" : "none" }}
       onDoubleClick={(e) => {
         e.stopPropagation();

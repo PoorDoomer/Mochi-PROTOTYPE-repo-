@@ -77,7 +77,25 @@ import {
   openEpub,
   type EpubChapter,
   type EpubNavigation,
+  type EpubTocViewEntry,
+  type OpenEpubResult,
 } from "./EpubBook";
+import { ReaderEndCard } from "../components/ReaderEndCard";
+import { atBookEnd, mergeReaderProgress } from "../core/progress";
+import { readerBarAppearance } from "../core/reader/appearance";
+import {
+  failureVerdict,
+  recoverySuggestions,
+  recoverySummary,
+} from "../core/reader/source-recovery";
+import {
+  hasActiveSelection,
+  isInteractiveTarget,
+  isTapGesture,
+  readerKeyAction,
+  swipeStep,
+  tapZoneStep,
+} from "../core/reader/reader-interaction";
 import { ComicReader, type ComicPageAsset } from "./ComicReader";
 import { VideoPlayer } from "./VideoPlayer";
 import { playbackFailureCode, copyPlaybackReport, type PlaybackFailure } from "../core/playbackReport";
@@ -86,7 +104,7 @@ import {
   isRemoteVideo,
   nativeTorrentBridge,
 } from "../core/nativeStreaming";
-import { useReadingSession } from "../core/reading";
+import { useKeepScreenOn, useReadingSession } from "../core/reading";
 import { Annotations } from "./Annotations";
 import { PdfBook } from "./PdfBook";
 import { MediaComments } from "../components/MediaComments";
@@ -102,7 +120,6 @@ import {
   resolveNativeBack,
   setNativeBackIntercept,
   setNativeImmersive,
-  setNativeKeepScreenOn,
 } from "../core/nativeImmersive";
 import {
   artworkFromMeta,
@@ -306,6 +323,9 @@ export function Reader({
   const [immersive, setImmersive] = useState(false);
   const [readingSettings, setReadingSettings] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const shortcutsRef = useRef<HTMLDivElement>(null);
+  useFocusScope(shortcutsRef, shortcutsOpen, () => setShortcutsOpen(false));
   const [loadProgress, setLoadProgress] = useState<{
     loaded: number;
     total: number;
@@ -402,6 +422,10 @@ export function Reader({
   }, []);
   const [pdfTotal, setPdfTotal] = useState(0);
   const [chapters, setChapters] = useState<EpubChapter[]>([]);
+  const [epubToc, setEpubToc] = useState<EpubTocViewEntry[]>([]);
+  const epubLoaderRef = useRef<OpenEpubResult["loadChapter"] | undefined>(
+    undefined,
+  );
   const epubNavigation = useRef<EpubNavigation | null>(null);
   const media = entry.media;
   const viewMedia = useMemo(
@@ -702,6 +726,7 @@ export function Reader({
     return () => c.abort();
   }, [media.id, retry, media.sourceId]);
   const typography = !!text || chapters.length > 0;
+  useKeepScreenOn(true);
   useReadingSession(
     !loading && !error && (!isVideo || !!video) ? media : undefined,
   );
@@ -807,6 +832,8 @@ export function Reader({
     loadCancelledRef.current = false;
     setJustCompleted(false);
     setChapters([]);
+    setEpubToc([]);
+    epubLoaderRef.current = undefined;
     setEpubPagination({ column: 0, columns: 1 });
     setStreams([]);
     setPinned([]);
@@ -867,12 +894,14 @@ export function Reader({
           blob = await boundedBlob(response, signal, onLoadProgress);
         }
         if (blob && type === "epub") {
-          const book = await openEpub(blob);
+          const book = await openEpub(blob, { onProgress: onLoadProgress });
           if (cancelled) {
             book.dispose();
             return;
           }
           disposeBook = book.dispose;
+          epubLoaderRef.current = book.loadChapter;
+          setEpubToc(book.toc);
           setChapters(book.chapters);
           return;
         }
@@ -1298,27 +1327,60 @@ export function Reader({
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.readerSurface = isVideo ? "theater" : "paper";
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const appearance = readerBarAppearance({
+      surface: isVideo ? "theater" : "paper",
+      theme: app.prefs.theme,
+    });
+    if (meta) meta.setAttribute("content", appearance.backgroundColor);
     return () => {
-      if (root.dataset.readerSurface === "theater") root.dataset.readerSurface = "paper";
+      if (root.dataset.readerSurface === "theater")
+        root.dataset.readerSurface = "paper";
+      const themeColors: Record<string, string> = {
+        sakura: "#fcfafb",
+        matcha: "#fafbf7",
+        lavender: "#faf9fd",
+        midnight: "#24222c",
+      };
+      if (meta)
+        meta.setAttribute(
+          "content",
+          themeColors[app.prefs.theme] || "#fcfafb",
+        );
     };
-  }, [isVideo]);
+  }, [isVideo, app.prefs.theme]);
+  const bookSurface = isVideo ? "theater" : "paper";
+  const barAppearance = readerBarAppearance({
+    surface: bookSurface,
+    theme: app.prefs.theme,
+  });
   function applyNativeImmersive(enabled: boolean) {
     if (!nativeImmersive) return;
     nativeImmersiveAppliedRef.current = enabled;
     if (enabled) {
       void setNativeImmersive({
         enabled: true,
-        lightBars: !isVideo,
-        backgroundColor: isVideo ? "#0f0e13" : "#f2ede5",
+        lightBars: barAppearance.lightBars,
+        backgroundColor: barAppearance.backgroundColor,
       });
     } else {
       void setNativeImmersive({
         enabled: false,
-        lightBars: true,
+        lightBars: barAppearance.lightBars,
         backgroundColor: "",
       });
     }
   }
+  useEffect(() => {
+    if (!nativeImmersive) return;
+    void setNativeImmersive({
+      enabled: nativeImmersiveAppliedRef.current,
+      lightBars: barAppearance.lightBars,
+      backgroundColor: nativeImmersiveAppliedRef.current
+        ? barAppearance.backgroundColor
+        : "",
+    });
+  }, [nativeImmersive, app.prefs.theme, isVideo]);
   const toggleImmersive = (force?: boolean) => {
     const next = force ?? !immersive;
     setReadingSettings(false);
@@ -1345,11 +1407,7 @@ export function Reader({
   // Touch/pen page turns for the TXT reader. Vertical scrolling stays native;
   // only a dominant horizontal swipe or an edge tap outside a selection turns.
   const onTextPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === "mouse") return;
-    if (
-      event.target instanceof Element &&
-      event.target.closest("a,button,input,select,textarea")
-    ) {
+    if (event.pointerType === "mouse" || isInteractiveTarget(event.target)) {
       textPointer.current = null;
       return;
     }
@@ -1365,23 +1423,33 @@ export function Reader({
     if (!start || start.id !== event.pointerId) return;
     textPointer.current = null;
     if (event.pointerType === "mouse") return;
-    if (window.getSelection()?.toString().trim()) return;
+    if (hasActiveSelection(window.getSelection())) return;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
     const elapsed = performance.now() - start.time;
-    if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-      stepReading(dx < 0 ? 1 : -1);
+    const swipe = swipeStep({ dx, dy, elapsedMs: elapsed, direction: "ltr" });
+    if (swipe) {
+      stepReading(swipe);
       return;
     }
-    if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && elapsed < 450) {
+    if (isTapGesture({ dx, dy, elapsedMs: elapsed })) {
       const rect = event.currentTarget.getBoundingClientRect();
       const ratio = (event.clientX - rect.left) / Math.max(1, rect.width);
-      if (ratio < 0.22) stepReading(-1);
-      else if (ratio > 0.78) stepReading(1);
+      const step = tapZoneStep({ xRatio: ratio, direction: "ltr" });
+      if (step) stepReading(step);
     }
   };
   useEffect(() => {
     if (isVideo || loading || error) return;
+    const canNext =
+      epubPaginated
+        ? !(page + 1 >= chapters.length &&
+            epubPagination.column >= epubPagination.columns - 1)
+        : page + step < max;
+    const canPrevious =
+      epubPaginated
+        ? !(page <= 0 && epubPagination.column <= 0)
+        : page > 0;
     const key = (e: KeyboardEvent) => {
       if (
         e.altKey ||
@@ -1391,28 +1459,38 @@ export function Reader({
           e.target.closest("input,textarea,select,[contenteditable='true']"))
       )
         return;
-      if (e.key === "?" || e.key === "F1") return;
       if (readingSettings || commentsOpen) return;
-      if (e.key === "f" || e.key === "F") {
+      const action = readerKeyAction(e.key, {
+        mode: "paged",
+        direction: "ltr",
+        canNext,
+        canPrevious,
+      });
+      if (!action) return;
+      if (
+        e.key === " " &&
+        e.target instanceof Element &&
+        e.target.closest("button,a[href],summary,[role='button'],[role='link']")
+      )
+        return;
+      if (action === "immersive") {
         e.preventDefault();
         toggleImmersive();
-        return;
-      }
-      if (e.key === "Home") {
+      } else if (action === "first") {
         e.preventDefault();
         moveTo(0);
-        return;
-      }
-      if (e.key === "End") {
+      } else if (action === "last") {
         e.preventDefault();
         moveTo(Math.max(0, max - 1));
-        return;
-      }
-      if (text && !immersive && ["PageUp", "PageDown"].includes(e.key)) return;
-      if (["ArrowRight", "PageDown"].includes(e.key)) {
+      } else if (action === "shortcuts") {
+        e.preventDefault();
+        setShortcutsOpen((value) => !value);
+      } else if (action === "next") {
+        if (text && !immersive && e.key === "PageDown") return;
         e.preventDefault();
         stepReading(1);
-      } else if (["ArrowLeft", "PageUp"].includes(e.key)) {
+      } else if (action === "previous") {
+        if (text && !immersive && e.key === "PageUp") return;
         e.preventDefault();
         stepReading(-1);
       }
@@ -1430,8 +1508,11 @@ export function Reader({
     text,
     epubLayout,
     chapters.length,
+    epubPagination.column,
+    epubPagination.columns,
     readingSettings,
     commentsOpen,
+    shortcutsOpen,
   ]);
   const filtering = streamFilter.trim().toLowerCase();
   const ranked = useMemo(() => {
@@ -1688,7 +1769,6 @@ export function Reader({
   useEffect(() => {
     if (!nativeImmersive) return;
     nativeImmersiveAppliedRef.current = false;
-    void setNativeKeepScreenOn(true);
     let disposed = false;
     let removeListener: (() => void) | undefined;
     void onNativeBack(() => {
@@ -1704,7 +1784,6 @@ export function Reader({
     return () => {
       disposed = true;
       removeListener?.();
-      void setNativeKeepScreenOn(false);
       void setNativeImmersive({
         enabled: false,
         lightBars: true,
@@ -1738,6 +1817,34 @@ export function Reader({
     : "work";
   const isComplete =
     media.total > 0 && (justCompleted || entry.progress >= media.total);
+  const bookEnd =
+    !isVideo &&
+    !loading &&
+    !error &&
+    max > 0 &&
+    (epubPaginated
+      ? page + 1 >= chapters.length &&
+        epubPagination.column >= epubPagination.columns - 1
+      : atBookEnd({ page, total: max, step }));
+  const markComplete = () => {
+    if (isComplete) {
+      app.toast("Already marked complete.");
+      return;
+    }
+    reportProgress(media.total);
+    setJustCompleted(true);
+    app.toast("Marked as complete.");
+  };
+  const errorVerdict = error ? failureVerdict(error) : null;
+  const errorRecovery = error
+    ? recoverySuggestions({
+        error,
+        sourceName: media.source,
+        hasSourceUrl: Boolean(media.url && /^https:\/\//i.test(media.url)),
+        hasEditions: ["book", "paper", "manga"].includes(media.kind),
+        online: app.online,
+      })
+    : [];
   return (
     <main
       id="main-content"
@@ -2078,6 +2185,17 @@ export function Reader({
             layout={epubLayout}
             columns={wide ? 2 : 1}
             navigationRef={epubNavigation}
+            loadChapter={epubLoaderRef.current}
+            toc={epubToc}
+            onChapterLoaded={(index, loaded) => {
+              setChapters((previous) =>
+                previous[index]?.html === loaded.html
+                  ? previous
+                  : previous.map((chapter, i) =>
+                      i === index ? { ...chapter, ...loaded } : chapter,
+                    ),
+              );
+            }}
             onPaginationChange={setEpubPagination}
             onColumnChange={(column, columns) => {
               setEpubPagination({ column, columns });
@@ -2183,35 +2301,70 @@ export function Reader({
             <h3>
               {isVideo ? "Playback unavailable" : "Couldn’t open this edition"}
             </h3>
-            {isVideo && (
-              <button
-                className="button"
-                onClick={() => app.navigate("/sources")}
-              >
-                Choose sources
-              </button>
-            )}
             <p>{error}</p>
-            <button className="button" onClick={() => setRetry((v) => v + 1)}>
-              Retry loading
-            </button>
-            {(isVideo || ["book", "paper"].includes(media.kind)) && (
+            {errorVerdict && errorVerdict.state !== "healthy" && (
+              <p className="recovery-health" role="status">
+                {recoverySummary(errorVerdict)} — {errorVerdict.message || "the source did not answer cleanly"}
+              </p>
+            )}
+            <div className="row reader-recovery-actions">
               <button
                 className="button"
-                onClick={() => app.navigate(editionSearchPath(media))}
+                onClick={() => setRetry((v) => v + 1)}
               >
-                Find another edition
+                Retry loading
               </button>
-            )}
-            {media.url && /^https:\/\//i.test(media.url) && (
-              <a
-                className="button primary"
-                href={media.url}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Open source <ExternalLink size={16} />
-              </a>
+              {["book", "paper"].includes(media.kind) && (
+                <button
+                  className="button"
+                  onClick={() => app.navigate(editionSearchPath(media))}
+                >
+                  Find another edition
+                </button>
+              )}
+              {isVideo && (
+                <>
+                  <button
+                    className="button"
+                    onClick={() => app.navigate("/sources")}
+                  >
+                    Choose sources
+                  </button>
+                  <button
+                    className="button"
+                    onClick={() => app.navigate("/workbench")}
+                  >
+                    Check source health
+                  </button>
+                </>
+              )}
+              {!isVideo && media.kind === "manga" && (
+                <button
+                  className="button"
+                  onClick={() => app.navigate("/workbench")}
+                >
+                  Check source health
+                </button>
+              )}
+              {media.url && /^https:\/\//i.test(media.url) && (
+                <a
+                  className="button primary"
+                  href={media.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open source <ExternalLink size={16} />
+                </a>
+              )}
+            </div>
+            {errorRecovery.length > 0 && (
+              <ul className="recovery-suggestions">
+                {errorRecovery.slice(0, 3).map((item) => (
+                  <li key={item.action + item.label}>
+                    <strong>{item.label}</strong> — {item.detail}
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
         )}
@@ -2700,10 +2853,29 @@ export function Reader({
                 Configure Torrentio
               </button>
             )}
+            <button className="button" onClick={() => app.navigate("/workbench")}>
+              Check source health
+            </button>
             <button className="button" onClick={() => app.navigate("/sources")}>
               Choose sources
             </button>
           </div>
+        )}
+        {bookEnd && !immersive && (
+          <ReaderEndCard
+            kind="book"
+            media={media}
+            title={media.title}
+            heading="The last page"
+            subheading={
+              isComplete
+                ? "You finished this edition. A rating helps you remember it."
+                : "You reached the end. Finish the book, rate it, or save it for later."
+            }
+            completed={isComplete}
+            onComplete={markComplete}
+            secondary={{ label: "Back to library", onClick: closeReader }}
+          />
         )}
         {!error && !loading && !isVideo && (
           <footer className="reader-footer">
@@ -2765,15 +2937,7 @@ export function Reader({
             <button
               className="button primary reader-complete"
               aria-label={isComplete ? "Completed" : "Mark complete"}
-              onClick={() => {
-                if (isComplete) {
-                  app.toast("Already marked complete.");
-                  return;
-                }
-                reportProgress(media.total);
-                setJustCompleted(true);
-                app.toast("Marked as complete.");
-              }}
+              onClick={markComplete}
             >
               <Check size={15} />
               {isComplete ? "Completed" : "Mark complete"}
@@ -2833,6 +2997,47 @@ export function Reader({
             scope={commentScope}
           />
         </ReaderDrawer>
+      )}
+      {shortcutsOpen && (
+        <div
+          className="reader-shortcuts-backdrop"
+          onClick={() => setShortcutsOpen(false)}
+        >
+          <div
+            ref={shortcutsRef}
+            className="reader-shortcuts-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Reader keyboard shortcuts"
+            tabIndex={-1}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header>
+              <h2>Keyboard shortcuts</h2>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Close keyboard shortcuts"
+                data-initial-focus
+                onClick={() => setShortcutsOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </header>
+            <dl>
+              <dt>← / → / Space / PageUp / PageDown</dt>
+              <dd>Turn pages or chapters</dd>
+              <dt>Home / End</dt>
+              <dd>First / last page or chapter</dd>
+              <dt>F</dt>
+              <dd>Fullscreen / immersive mode</dd>
+              <dt>Ctrl + wheel / pinch / double-tap</dt>
+              <dd>Zoom around pointer</dd>
+              <dt>?</dt>
+              <dd>Toggle this shortcut sheet</dd>
+            </dl>
+          </div>
+        </div>
       )}
     </main>
   );
@@ -2894,15 +3099,18 @@ export function ReaderPage({ id }: { id: string }) {
       onProgress={(p) => {
         const total = Math.max(0, Number(entry.media.total) || 0);
         const value = clampProgress(p, total);
-        app.update(id, (latest) => ({
-          progress: value,
-          shelf:
-            value >= total && total > 0
-              ? "Completed"
-              : value > 0
-                ? "In progress"
-                : latest.shelf,
-        }));
+        app.update(id, (latest) => {
+          const merged = mergeReaderProgress({
+            previousProgress: latest.progress,
+            previousShelf: latest.shelf,
+            nextProgress: value,
+            total,
+          });
+          return {
+            progress: merged.progress,
+            shelf: merged.shelf,
+          };
+        });
       }}
     />
   );

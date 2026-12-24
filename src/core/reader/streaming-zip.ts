@@ -47,7 +47,11 @@ function view(bytes: Uint8Array) {
   return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
-async function inflateRaw(bytes: Uint8Array): Promise<Uint8Array> {
+async function inflateRaw(
+  bytes: Uint8Array,
+  totalSize?: number,
+  onProgress?: (loaded: number, total: number) => void,
+): Promise<Uint8Array> {
   if (typeof DecompressionStream === "undefined")
     throw new Error("This browser cannot stream-decompress ZIP entries.");
   const source = new ReadableStream<Uint8Array>({
@@ -65,6 +69,7 @@ async function inflateRaw(bytes: Uint8Array): Promise<Uint8Array> {
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
+  onProgress?.(0, totalSize && totalSize > 0 ? totalSize : bytes.byteLength);
   try {
     while (true) {
       const step = await reader.read();
@@ -76,6 +81,10 @@ async function inflateRaw(bytes: Uint8Array): Promise<Uint8Array> {
           "This archive exceeds Mochi’s safe reading limits (64 MB expanded entry).",
         );
       chunks.push(step.value);
+      onProgress?.(
+        size,
+        totalSize && totalSize > 0 ? totalSize : Math.max(size, bytes.byteLength),
+      );
     }
   } finally {
     reader.releaseLock();
@@ -129,12 +138,23 @@ export class StreamingZipArchive {
     return entry ? { ...entry } : undefined;
   }
 
-  async read(name: string): Promise<Uint8Array> {
+  async read(
+    name: string,
+    onProgress?: (loaded: number, total: number) => void,
+  ): Promise<Uint8Array> {
     const existing = this.cache.get(name);
-    if (existing) return existing;
+    if (existing) {
+      if (onProgress)
+        void existing
+          .then((bytes) => {
+            onProgress(bytes.byteLength, bytes.byteLength);
+          })
+          .catch(() => {});
+      return existing;
+    }
     const entry = this.index.get(name);
     if (!entry) throw new Error("Missing archive entry: " + name);
-    const task = this.readEntry(entry);
+    const task = this.readEntry(entry, onProgress);
     this.cache.set(name, task);
     void task
       .then((bytes) => {
@@ -181,7 +201,10 @@ export class StreamingZipArchive {
     return new TextDecoder().decode(await this.read(name));
   }
 
-  private async readEntry(entry: ZipEntryInfo) {
+  private async readEntry(
+    entry: ZipEntryInfo,
+    onProgress?: (loaded: number, total: number) => void,
+  ) {
     const header = await readSlice(
       this.blob,
       entry.localHeaderOffset,
@@ -201,11 +224,16 @@ export class StreamingZipArchive {
         throw new Error(
           "This archive exceeds Mochi’s safe reading limits (64 MB expanded entry).",
         );
+      onProgress?.(compressed.byteLength, compressed.byteLength);
       return compressed;
     }
     if (entry.compression !== 8)
       throw new Error("Unsupported archive compression method.");
-    const inflated = await inflateRaw(compressed);
+    const inflated = await inflateRaw(
+      compressed,
+      entry.uncompressedSize,
+      onProgress,
+    );
     if (inflated.byteLength > MAX_ENTRY_SIZE)
       throw new Error(
         "This archive exceeds Mochi’s safe reading limits (64 MB expanded entry).",

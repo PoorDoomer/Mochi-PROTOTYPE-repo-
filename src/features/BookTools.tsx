@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Search, Headphones, Pause, Play, Square } from "lucide-react";
 import { pageForOffset } from "../core/textPages";
+import { TTS_RATES } from "../core/reader/tts";
+import { useReaderTts } from "../components/useReaderTts";
 
 export function BookTools({
   text,
@@ -16,45 +18,51 @@ export function BookTools({
   const [term, setTerm] = useState(""),
     [hits, setHits] = useState<number[]>([]),
     [index, setIndex] = useState(-1);
-  const [speech, setSpeech] = useState<"idle" | "playing" | "paused" | "error">(
-    "idle",
-  );
-  const utterance = useRef<SpeechSynthesisUtterance | null>(null);
-  function stop() {
-    if (utterance.current) {
-      utterance.current = null;
-      window.speechSynthesis.cancel();
-    }
-    setSpeech("idle");
-  }
-  useEffect(() => stop, [page, text]);
-  function listen() {
-    const synth = window.speechSynthesis;
-    if (speech === "paused") {
-      synth.resume();
-      setSpeech("playing");
-      return;
-    }
-    if (speech === "playing") {
-      synth.pause();
-      setSpeech("paused");
-      return;
-    }
-    const u = new SpeechSynthesisUtterance(
-      text.slice(starts[page], starts[page + 1]),
-    );
-    utterance.current = u;
-    u.onend = () => {
-      if (utterance.current === u) stop();
-    };
-    u.onerror = () => {
-      if (utterance.current === u) {
-        utterance.current = null;
-        setSpeech("error");
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  const startsRef = useRef(starts);
+  startsRef.current = starts;
+  const textRef = useRef(text);
+  textRef.current = text;
+  const autoNextRef = useRef<number | null>(null);
+  const pageText = (target: number) =>
+    text.slice(starts[target] ?? 0, starts[target + 1]);
+  const tts = useReaderTts({
+    autoAdvance: () => {
+      const next = pageRef.current + 1;
+      if (next < startsRef.current.length) {
+        autoNextRef.current = next;
+        jump(next);
       }
-    };
-    setSpeech("playing");
-    synth.speak(u);
+    },
+  });
+  const ttsStateRef = useRef(tts.state);
+  ttsStateRef.current = tts.state;
+  const speakRef = useRef(tts.speak);
+  speakRef.current = tts.speak;
+  const stopRef = useRef(tts.stop);
+  stopRef.current = tts.stop;
+  function stop() {
+    autoNextRef.current = null;
+    stopRef.current();
+  }
+  // Page/text changes stop manual playback, but auto-advance continues
+  // seamlessly into the next page once React renders it.
+  useEffect(() => {
+    if (autoNextRef.current === page) {
+      autoNextRef.current = null;
+      const excerpt = pageText(page).trim();
+      if (excerpt) speakRef.current(excerpt);
+      return;
+    }
+    if (ttsStateRef.current === "playing" || ttsStateRef.current === "paused")
+      stopRef.current();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, text]);
+  function listen() {
+    const excerpt = pageText(page).trim();
+    if (!excerpt) return;
+    tts.toggle(excerpt);
   }
   function search() {
     const q = term.trim();
@@ -72,7 +80,7 @@ export function BookTools({
     setIndex(0);
     if (pages.length) jump(pages[0]);
   }
-  const active = speech === "playing" || speech === "paused";
+  const active = tts.state === "playing" || tts.state === "paused";
   return (
     <div className="book-tools">
       <form
@@ -120,45 +128,87 @@ export function BookTools({
           Next match
         </button>
       )}
-      {"speechSynthesis" in window &&
-        typeof SpeechSynthesisUtterance !== "undefined" && (
-          <>
-            <button className="button" onClick={listen}>
-              {active ? (
-                speech === "paused" ? (
-                  <>
-                    <Play size={16} />
-                    Resume
-                  </>
-                ) : (
-                  <>
-                    <Pause size={16} />
-                    Pause
-                  </>
-                )
+      {tts.supported ? (
+        <div className="tts-controls" role="group" aria-label="Read aloud controls">
+          <button className="button" onClick={listen}>
+            {active ? (
+              tts.state === "paused" ? (
+                <>
+                  <Play size={16} />
+                  Resume
+                </>
               ) : (
                 <>
-                  <Headphones size={16} />
-                  Read page aloud
+                  <Pause size={16} />
+                  Pause
                 </>
-              )}
+              )
+            ) : (
+              <>
+                <Headphones size={16} />
+                Read page aloud
+              </>
+            )}
+          </button>
+          {active && (
+            <button
+              className="button"
+              aria-label="Stop reading aloud"
+              onClick={stop}
+            >
+              <Square size={16} />
             </button>
-            {active && (
-              <button
-                className="button"
-                aria-label="Stop reading aloud"
-                onClick={stop}
-              >
-                <Square size={16} />
-              </button>
-            )}
-            {speech === "error" && (
-              <span role="alert">
-                Voice unavailable. Check your device’s speech settings.
-              </span>
-            )}
-          </>
-        )}
+          )}
+          <label className="tts-field">
+            <span>Voice</span>
+            <select
+              aria-label="Reading voice"
+              value={tts.settings.voiceURI}
+              onChange={(e) => tts.update({ voiceURI: e.target.value })}
+            >
+              <option value="">Device default</option>
+              {tts.voices.map((voice) => (
+                <option key={voice.voiceURI} value={voice.voiceURI}>
+                  {voice.name}
+                  {voice.lang ? " · " + voice.lang : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="tts-field">
+            <span>Speed</span>
+            <select
+              aria-label="Reading speed"
+              value={tts.settings.rate}
+              onChange={(e) => tts.update({ rate: Number(e.target.value) })}
+            >
+              {TTS_RATES.map((rate) => (
+                <option key={rate} value={rate}>
+                  {rate}×
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="tts-auto">
+            <input
+              type="checkbox"
+              aria-label="Auto-advance pages"
+              checked={tts.settings.autoAdvance}
+              onChange={(e) => tts.update({ autoAdvance: e.target.checked })}
+            />
+            <span>Auto-advance pages</span>
+          </label>
+        </div>
+      ) : (
+        <span className="tts-unsupported" role="status">
+          Read aloud isn’t supported in this browser.
+        </span>
+      )}
+      {tts.error && (
+        <span role="alert" className="tts-error">
+          {tts.error}
+        </span>
+      )}
     </div>
   );
 }

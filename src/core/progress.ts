@@ -216,3 +216,71 @@ export function progressCaption(
   }
   return progressLabel(media, value);
 }
+
+export interface ReaderProgressUpdateInput {
+  previousProgress?: number;
+  previousShelf?: Shelf;
+  /** Progress reported by the reader for the current position. */
+  nextProgress: number;
+  /** Total progress value that represents a finished work. */
+  total: number;
+  /** Explicit "Mark complete" action from the reader. */
+  completed?: boolean;
+  /** Maximum progress percentage/value clamp. */
+  max?: number;
+}
+
+export interface ReaderProgressUpdateResult {
+  progress: number;
+  shelf: Shelf;
+}
+
+/**
+ * Monotonic progress for file readers (PDF/EPUB/TXT/CBZ). Re-reading earlier
+ * pages never lowers progress or downgrades a Completed shelf; completion is
+ * only recorded when the reader reaches the end or explicitly marks complete.
+ */
+export function mergeReaderProgress(
+  input: ReaderProgressUpdateInput,
+): ReaderProgressUpdateResult {
+  const maxValue =
+    finite(input.max) && input.max! > 0
+      ? input.max!
+      : finite(input.total) && input.total! > 0
+        ? input.total!
+        : 100;
+  const next = finite(input.nextProgress)
+    ? clamp(input.nextProgress, 0, maxValue)
+    : 0;
+  const previous = finite(input.previousProgress)
+    ? Math.max(0, input.previousProgress)
+    : 0;
+  const total = finite(input.total) ? Math.max(0, input.total) : maxValue;
+  const completed =
+    input.completed === true ||
+    input.previousShelf === "Completed" ||
+    (total > 0 && next >= total);
+  const progress = Math.max(previous, next);
+  return {
+    progress,
+    shelf: completed
+      ? "Completed"
+      : progress > 0
+        ? "In progress"
+        : input.previousShelf && input.previousShelf !== "Completed"
+          ? input.previousShelf
+          : "In progress",
+  };
+}
+
+/** 0..1 fraction for an end-of-book prompt; step accounts for spreads. */
+export function atBookEnd(input: {
+  page: number;
+  total: number;
+  step?: number;
+}): boolean {
+  const total = Math.max(0, Math.floor(input.total || 0));
+  if (total <= 0) return false;
+  const step = Math.max(1, Math.floor(input.step || 1));
+  return Math.max(0, Math.floor(input.page || 0)) + step >= total;
+}

@@ -172,10 +172,8 @@ else {
     .whenReady()
     .then(async () => {
       const testMode = process.env.MOCHI_DESKTOP_TEST === "true";
-      let splashShownAt = 0;
       if (!testMode) {
         splash = await showSplash();
-        splashShownAt = Date.now();
       }
       const dataDir =
         testMode
@@ -585,8 +583,8 @@ else {
       });
       await window.loadURL(server.url);
       if (!testMode) {
-        const remaining = Math.max(0, 1600 - (Date.now() - splashShownAt));
-        if (remaining) await new Promise((resolve) => setTimeout(resolve, remaining));
+        // Dismiss the splash as soon as the loaded app is ready; never hold a
+        // fixed desktop splash timer that makes every launch wait 1.6s.
         await dismissSplash(splash);
         splash = undefined;
         if (process.platform !== "linux") {

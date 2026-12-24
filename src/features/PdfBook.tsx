@@ -11,6 +11,20 @@ import {
 import { drawPageToCanvas } from "../core/reader/shader-pipeline";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import {
+  hasActiveSelection,
+  isInteractiveTarget,
+  isTapGesture,
+  swipeStep,
+  tapZoneStep,
+} from "../core/reader/reader-interaction";
+import {
+  loadPdfSettingsFrom,
+  savePdfSettingsTo,
+  type PdfReaderSettings,
+} from "../core/reader/pdf-settings";
+import { TTS_RATES } from "../core/reader/tts";
+import { useReaderTts } from "../components/useReaderTts";
+import {
   pdfFitScale,
   pdfSearchPages,
   pdfStepZoom,
@@ -63,6 +77,14 @@ const RENDER_CACHE_LIMIT = 8;
 const TEXT_CACHE_LIMIT = 24;
 const CONTENT_CACHE_LIMIT = 16;
 const CONTINUOUS_RADIUS = 2;
+
+export type { PdfReaderSettings } from "../core/reader/pdf-settings";
+export function loadPdfSettings(): PdfReaderSettings {
+  return loadPdfSettingsFrom();
+}
+export function savePdfSettings(settings: PdfReaderSettings) {
+  return savePdfSettingsTo(settings);
+}
 
 function clampPage(index: number, total: number) {
   return Math.max(0, Math.min(Math.max(0, total - 1), index));
@@ -476,9 +498,16 @@ export function PdfBook({
     [text, setText] = useState(""),
     [textLoading, setTextLoading] = useState(false),
     [loading, setLoading] = useState(true),
-    [fit, setFit] = useState<PdfFitMode>("page"),
-    [layout, setLayout] = useState<"single" | "continuous">("single"),
-    [zoom, setZoom] = useState(1),
+    [docProgress, setDocProgress] = useState<{
+      loaded: number;
+      total: number;
+    } | null>(null),
+    [initialSettings] = useState(loadPdfSettings),
+    [fit, setFit] = useState<PdfFitMode>(initialSettings.fit),
+    [layout, setLayout] = useState<"single" | "continuous">(
+      initialSettings.layout,
+    ),
+    [zoom, setZoom] = useState(initialSettings.zoom),
     [viewport, setViewport] = useState({ width: 880, height: 560 }),
     [pageDims, setPageDims] = useState<
       Record<number, { width: number; height: number }>
@@ -489,10 +518,13 @@ export function PdfBook({
     >(null),
     [searchIndex, setSearchIndex] = useState(0),
     [searching, setSearching] = useState(false),
-    [autoCrop, setAutoCrop] = useState(false),
-    [night, setNight] = useState(false),
+    [autoCrop, setAutoCrop] = useState(initialSettings.autoCrop),
+    [night, setNight] = useState(initialSettings.night),
     [outline, setOutline] = useState<PdfOutlineNode[]>([]),
     [outlineOpen, setOutlineOpen] = useState(false);
+  useEffect(() => {
+    savePdfSettings({ fit, layout, zoom, autoCrop, night });
+  }, [fit, layout, zoom, autoCrop, night]);
   const [portal, setPortal] = useState<{
     reference: PdfReference;
     loading: boolean;
@@ -535,6 +567,7 @@ export function PdfBook({
     setPdfjs(null);
     setError("");
     setLoading(true);
+    setDocProgress(null);
     setText("");
     setTextLoading(false);
     setPageDims({});
@@ -570,11 +603,22 @@ export function PdfBook({
           disableAutoFetch: true,
           rangeChunkSize: 65536,
         });
+        try {
+          task.onProgress = (progress: { loaded: number; total: number }) => {
+            if (!active) return;
+            if (progress.total > 0)
+              setDocProgress({
+                loaded: progress.loaded,
+                total: progress.total,
+              });
+          };
+        } catch {}
         const d = await task.promise;
         if (!active) {
           await task.destroy();
           return;
         }
+        setDocProgress(null);
         setPdfjs(pdf);
         setDoc(d);
         setPortal(null);
@@ -794,6 +838,62 @@ export function PdfBook({
     typeof devicePixelRatio === "number" ? devicePixelRatio || 1 : 1,
     3,
   );
+  const autoPdfNextRef = useRef<number | null>(null);
+  const tts = useReaderTts({
+    lang: "en",
+    autoAdvance: () => {
+      if (doc && safePage + 1 < doc.numPages) {
+        autoPdfNextRef.current = safePage + 1;
+        onPage(safePage + 1);
+      }
+    },
+  });
+  const ttsStateRef = useRef(tts.state);
+  ttsStateRef.current = tts.state;
+  const ttsSpeakRef = useRef(tts.speak);
+  ttsSpeakRef.current = tts.speak;
+  const ttsStopRef = useRef(tts.stop);
+  ttsStopRef.current = tts.stop;
+  const startPdfSpeech = useCallback(
+    async (index: number) => {
+      if (!doc) return;
+      try {
+        const value = await pageText(doc, index);
+        if (value.trim()) ttsSpeakRef.current(value, { lang: "en" });
+      } catch {
+        // A page with no extractable text simply stays silent.
+      }
+    },
+    [doc, pageText],
+  );
+  useEffect(() => {
+    if (autoPdfNextRef.current === safePage) {
+      autoPdfNextRef.current = null;
+      void startPdfSpeech(safePage);
+      return;
+    }
+    if (ttsStateRef.current === "playing" || ttsStateRef.current === "paused")
+      ttsStopRef.current();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [safePage, doc]);
+  async function togglePdfSpeech() {
+    if (!tts.supported) return;
+    if (tts.state === "playing") {
+      tts.pause();
+      return;
+    }
+    if (tts.state === "paused") {
+      tts.resume();
+      return;
+    }
+    if (!doc) return;
+    try {
+      const value = await pageText(doc, safePage);
+      if (value.trim()) tts.speak(value, { lang: "en" });
+    } catch {
+      // Nothing readable on this page.
+    }
+  }
 
   useEffect(() => {
     if (!doc) return;
@@ -1153,12 +1253,7 @@ export function PdfBook({
   // native vertical scrolling untouched, and selections/controls are ignored.
   const onPagePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (layout !== "single" || event.pointerType === "mouse") return;
-    if (
-      event.target instanceof Element &&
-      event.target.closest(
-        "a,button,input,select,textarea,label,.pdf-link-annotation",
-      )
-    ) {
+    if (isInteractiveTarget(event.target)) {
       pointerStart.current = null;
       return;
     }
@@ -1175,19 +1270,20 @@ export function PdfBook({
     if (!start || start.id !== event.pointerId) return;
     pointerStart.current = null;
     if (layout !== "single" || event.pointerType === "mouse") return;
-    if (window.getSelection()?.toString().trim()) return;
+    if (hasActiveSelection(window.getSelection())) return;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
     const elapsed = performance.now() - start.time;
-    if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-      stepPage(dx < 0 ? 1 : -1);
+    const swipe = swipeStep({ dx, dy, elapsedMs: elapsed, direction: "ltr" });
+    if (swipe) {
+      stepPage(swipe);
       return;
     }
-    if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && elapsed < 450) {
+    if (isTapGesture({ dx, dy, elapsedMs: elapsed })) {
       const rect = event.currentTarget.getBoundingClientRect();
       const ratio = (event.clientX - rect.left) / Math.max(1, rect.width);
-      if (ratio < 0.22) stepPage(-1);
-      else if (ratio > 0.78) stepPage(1);
+      const step = tapZoneStep({ xRatio: ratio, direction: "ltr" });
+      if (step) stepPage(step);
     }
   };
 
@@ -1376,6 +1472,91 @@ export function PdfBook({
             </button>
           )}
         </div>
+        {tts.supported ? (
+          <div
+            className="tts-controls pdf-tts-controls"
+            role="group"
+            aria-label="PDF read aloud controls"
+          >
+            <button
+              className="button"
+              aria-label={
+                tts.state === "playing"
+                  ? "Pause reading aloud"
+                  : tts.state === "paused"
+                    ? "Resume reading aloud"
+                    : "Read PDF page aloud"
+              }
+              disabled={!doc || searching}
+              onClick={() => void togglePdfSpeech()}
+            >
+              {tts.state === "playing"
+                ? "Pause"
+                : tts.state === "paused"
+                  ? "Resume"
+                  : "Read aloud"}
+            </button>
+            {tts.state !== "idle" && (
+              <button
+                className="button"
+                aria-label="Stop reading aloud"
+                onClick={() => tts.stop()}
+              >
+                Stop
+              </button>
+            )}
+            <label className="tts-field">
+              <span>Voice</span>
+              <select
+                aria-label="PDF reading voice"
+                value={tts.settings.voiceURI}
+                onChange={(e) => tts.update({ voiceURI: e.target.value })}
+              >
+                <option value="">Device default</option>
+                {tts.voices.map((voice) => (
+                  <option key={voice.voiceURI} value={voice.voiceURI}>
+                    {voice.name}
+                    {voice.lang ? " · " + voice.lang : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="tts-field">
+              <span>Speed</span>
+              <select
+                aria-label="PDF reading speed"
+                value={tts.settings.rate}
+                onChange={(e) => tts.update({ rate: Number(e.target.value) })}
+              >
+                {TTS_RATES.map((rate) => (
+                  <option key={rate} value={rate}>
+                    {rate}×
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="tts-auto">
+              <input
+                type="checkbox"
+                aria-label="Auto-advance PDF pages"
+                checked={tts.settings.autoAdvance}
+                onChange={(e) =>
+                  tts.update({ autoAdvance: e.target.checked })
+                }
+              />
+              <span>Auto-advance pages</span>
+            </label>
+          </div>
+        ) : (
+          <span className="tts-unsupported" role="status">
+            Read aloud isn’t supported in this browser.
+          </span>
+        )}
+        {tts.error && (
+          <span className="tts-error" role="alert">
+            {tts.error}
+          </span>
+        )}
       </div>
       {references.length > 0 && (
         <div className="pdf-reference-bar" aria-label="Page references">
@@ -1450,7 +1631,15 @@ export function PdfBook({
       )}
       {loading && !error && (
         <p className="pdf-loading" role="status">
-          Preparing paper…
+          Preparing paper
+          {docProgress && docProgress.total > 0
+            ? "… " +
+              Math.round(
+                Math.max(0, Math.min(1, docProgress.loaded / docProgress.total)) *
+                  100,
+              ) +
+              "%"
+            : "…"}
         </p>
       )}
       {error && (
