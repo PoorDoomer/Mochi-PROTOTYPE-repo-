@@ -31,6 +31,7 @@ import {
   type ChapterOrder,
 } from "../core/chapterOrder";
 import { useApp } from "../core/Store";
+import { translator } from "../core/i18n";
 import { useFocusScope } from "../core/focus";
 import { MediaComments } from "../components/MediaComments";
 import { chapterScope } from "../../shared/media-identity";
@@ -296,10 +297,12 @@ const PageImage = memo(function PageImage({
   onAnalysis,
   retryToken,
   onFailure,
+  language,
 }: {
   url: string;
   index: number;
   active: boolean;
+  language: string;
   priority?: boolean;
   aspect?: number;
   onRatio?: (index: number, ratio: number) => void;
@@ -322,6 +325,7 @@ const PageImage = memo(function PageImage({
     [attempt, setAttempt] = useState(0),
     [ratio, setRatio] = useState(aspect || 0.7);
   const imgRef = useRef<HTMLImageElement>(null);
+  const t = translator(language);
   useLayoutEffect(() => {
     const image = imgRef.current;
     if (!image || state !== "loading") return;
@@ -410,7 +414,7 @@ const PageImage = memo(function PageImage({
                   ? (url.includes("?") ? "&" : "?") + "retry=" + attempt
                   : "")
               }
-              alt={"Manga page " + (index + 1)}
+              alt={t("Manga page {number}", { number: index + 1 })}
               loading="eager"
               decoding="async"
               fetchPriority={priority ? "high" : "low"}
@@ -454,15 +458,17 @@ const PageImage = memo(function PageImage({
               )}
               <span className="page-skeleton" aria-hidden="true" />
               <span className="page-placeholder-label">
-                Preparing page {index + 1}…
+                {t("Preparing page {number}…", { number: index + 1 })}
               </span>
             </div>
           )}
           {state === "error" && (
             <div className="page-placeholder" role="alert">
               <BookOpen size={30} />
-              <strong>Page {index + 1} couldn’t load</strong>
-              <p>The source may be unavailable.</p>
+              <strong>
+                {t("Page {number} couldn’t load", { number: index + 1 })}
+              </strong>
+              <p>{t("The source may be unavailable.")}</p>
               <button
                 className="button"
                 onClick={() => {
@@ -470,7 +476,7 @@ const PageImage = memo(function PageImage({
                   setAttempt((v) => v + 1);
                 }}
               >
-                Retry page {index + 1}
+                {t("Retry page {number}", { number: index + 1 })}
               </button>
             </div>
           )}
@@ -526,12 +532,14 @@ function PagedSpread({
   onAnalysis,
   retryToken,
   onFailure,
+  language,
 }: {
   chapter: string;
   page: number;
   step: number;
   urls: string[];
   direction: "rtl" | "ltr";
+  language: string;
   ratioFor: (index: number) => number | undefined;
   onRatio: (index: number, ratio: number) => void;
   zoom: number;
@@ -545,6 +553,7 @@ function PagedSpread({
   onFailure?: (index: number, failed: boolean) => void;
 }) {
   const [shown, setShown] = useState({ page, step });
+  const t = translator(language);
   const incomingKey = page + ":" + step;
   const [settled, setSettled] = useState({ key: "", indexes: [] as number[] });
   const [loaderVisible, setLoaderVisible] = useState(false);
@@ -610,6 +619,7 @@ function PagedSpread({
             url={urls[index]}
             index={index}
             active
+            language={language}
             priority={position === 0}
             aspect={ratioFor(index)}
             onRatio={onRatio}
@@ -640,11 +650,14 @@ function PagedSpread({
         >
           <span className="reader-spinner" aria-hidden="true" />
           <span>
-            Loading page {page + 1}
-            {step === 2 && page + 1 < urls.length
-              ? "–" + Math.min(page + 2, urls.length)
-              : ""}
-            …
+            {t("Loading page {pages}…", {
+              pages:
+                page +
+                1 +
+                (step === 2 && page + 1 < urls.length
+                  ? "–" + Math.min(page + 2, urls.length)
+                  : ""),
+            })}
           </span>
         </div>
       )}
@@ -662,6 +675,8 @@ export function MangaReader({
   chapter: string;
 }) {
   const app = useApp();
+  const t = translator(app.prefs.language);
+  const rtlUi = app.prefs.language === "ar";
   const entriesRef = useRef(app.entries);
   entriesRef.current = app.entries;
   const historyRef = useRef(app.history);
@@ -1600,7 +1615,9 @@ export function MangaReader({
         }
         if (!navigator.onLine && source !== "mochi")
           throw new Error(
-            "This chapter isn’t downloaded on this device. Open a saved chapter from its chapter list.",
+            t(
+              "This chapter isn’t downloaded on this device. Open a saved chapter from its chapter list.",
+            ),
           );
         const d = await mangaPages(
           source,
@@ -1610,7 +1627,9 @@ export function MangaReader({
         );
         if (!d.pages.length)
           throw new Error(
-            "This edition has no readable pages. Choose another chapter or source.",
+            t(
+              "This edition has no readable pages. Choose another chapter or source.",
+            ),
           );
         if (c.signal.aborted) return;
         const startPage = await resolveStartPage(d.pages);
@@ -2160,7 +2179,9 @@ export function MangaReader({
       void reader.current.requestFullscreen().catch(() => {
         releaseFullscreen();
         app.toast(
-          "Immersive mode is on. Tap the center or press Escape to show controls.",
+          t(
+            "Immersive mode is on. Tap the center or press Escape to show controls.",
+          ),
         );
       });
     }
@@ -2614,7 +2635,7 @@ export function MangaReader({
         source,
         displayChapter,
         pages,
-        media?.title || "Manga",
+        media?.title || t("Manga"),
         setDownloaded,
         c.signal,
         media?.id || source + ":" + id,
@@ -2623,14 +2644,14 @@ export function MangaReader({
         chapters.find((item) => item.id === displayChapter) || current,
       );
       recordChapterDownload(
-        media ?? ({ id: source + ":" + id, title: "Manga" } as Media),
+        media ?? ({ id: source + ":" + id, title: t("Manga") } as Media),
         source,
         displayChapter,
         pages,
       );
       setSaved(true);
       if (media) app.update(media.id, { offline: true });
-      app.toast("Chapter saved for offline reading ♡");
+      app.toast(t("Chapter saved for offline reading ♡"));
     } catch (e) {
       if (!c.signal.aborted) app.toast((e as Error).message);
     } finally {
@@ -2733,11 +2754,11 @@ export function MangaReader({
     return entry?.chapterProgress || {};
   }, [app.entries, source, id]);
   const chapterMarker = (chapterId: string) => {
-    if (chapterId === chapter) return "Now reading";
+    if (chapterId === chapter) return t("Now reading");
     const saved = chapterSaved[chapterId];
     if (!saved) return "";
-    if (saved.completed) return "Read";
-    if (saved.page > 0) return "Page " + (saved.page + 1);
+    if (saved.completed) return t("Read");
+    if (saved.page > 0) return t("Page {page}", { page: saved.page + 1 });
     return "";
   };
   const guidedActive =
@@ -2844,7 +2865,7 @@ export function MangaReader({
       >
         <button
           className="icon-button"
-          aria-label="Back to chapters"
+          aria-label={t("Back to chapters")}
           onClick={back}
         >
           <ArrowLeft size={21} />
@@ -2854,13 +2875,15 @@ export function MangaReader({
           dir={rtlText ? "rtl" : undefined}
           lang={chapterLanguage || undefined}
         >
-          <h1>{media?.title || (loading ? "Loading manga…" : "Manga reader")}</h1>
+          <h1>
+            {media?.title ||
+              (loading ? t("Loading manga…") : t("Manga reader"))}
+          </h1>
           <span>
             {current
-              ? "Chapter " +
-                current.number +
+              ? t("Chapter {number}", { number: current.number }) +
                 (current.title ? " · " + current.title : "")
-              : "Manga reader"}{" "}
+              : t("Manga reader")}{" "}
             ·{" "}
             <bdi dir="ltr">
               {page + 1} / {pages.length || "…"}
@@ -2870,7 +2893,7 @@ export function MangaReader({
         <div
           className="layout-quick"
           role="group"
-          aria-label="Quick reading layout"
+          aria-label={t("Quick reading layout")}
         >
           <button
             aria-pressed={prefs.mode === "paged"}
@@ -2884,7 +2907,7 @@ export function MangaReader({
             }
           >
             <BookOpen size={17} />
-            Pages
+            {t("Pages")}
           </button>
           <button
             aria-pressed={prefs.mode === "webtoon"}
@@ -2898,12 +2921,12 @@ export function MangaReader({
             }
           >
             <ScrollText size={17} />
-            Long strip
+            {t("Long strip")}
           </button>
         </div>
         <select
           className="chapter-select"
-          aria-label="Choose chapter"
+          aria-label={t("Choose chapter")}
           value={chapter}
           onChange={(e) =>
             app.navigate(chapterPath(source, id, e.target.value), {
@@ -2911,7 +2934,9 @@ export function MangaReader({
             })
           }
         >
-          {!current && <option value={chapter}>Current chapter</option>}
+          {!current && (
+            <option value={chapter}>{t("Current chapter")}</option>
+          )}
           {selectChapters.map((c) => {
             const marker = chapterMarker(c.id);
             const label = [c.group, c.title, c.language]
@@ -2919,7 +2944,10 @@ export function MangaReader({
               .join(" - ");
             return (
               <option key={c.id} value={c.id}>
-                {c.volume ? "Vol. " + c.volume + " " : ""}Chapter {c.number}
+                {c.volume
+                  ? t("Vol. {volume}", { volume: c.volume }) + " "
+                  : ""}
+                {t("Chapter {number}", { number: c.number })}
                 {label ? " - " + label : ""}
                 {marker ? " (" + marker + ")" : ""}
               </option>
@@ -2928,7 +2956,7 @@ export function MangaReader({
         </select>
         <button
           className="icon-button manga-comments-button"
-          aria-label="Chapter comments"
+          aria-label={t("Chapter comments")}
           aria-expanded={commentsOpen}
           disabled={!media || !current}
           onClick={() => {
@@ -2941,7 +2969,7 @@ export function MangaReader({
         <button
           ref={settingsButton}
           className="icon-button"
-          aria-label="Reader settings"
+          aria-label={t("Reader settings")}
           aria-expanded={settings}
           aria-haspopup="dialog"
           onClick={() => setSettings((v) => !v)}
@@ -2951,7 +2979,7 @@ export function MangaReader({
         <button
           ref={fullscreenButton}
           className="icon-button fullscreen-button"
-          aria-label="Fullscreen reader"
+          aria-label={t("Fullscreen reader")}
           onClick={toggleFullscreen}
         >
           <Maximize size={20} />
@@ -2972,17 +3000,17 @@ export function MangaReader({
             className="manga-settings"
             role="dialog"
             aria-modal="true"
-            aria-label="Reader settings panel"
+            aria-label={t("Reader settings panel")}
             tabIndex={-1}
           >
             <div className="sheet-head">
               <div>
-                <h2>Reader settings</h2>
-                <p>Make this corner yours</p>
+                <h2>{t("Reader settings")}</h2>
+                <p>{t("Make this corner yours")}</p>
               </div>
               <button
                 className="icon-button"
-                aria-label="Close reader settings"
+                aria-label={t("Close reader settings")}
                 onClick={() => setSettings(false)}
               >
                 <X size={20} />
@@ -2990,12 +3018,12 @@ export function MangaReader({
             </div>
             <div className="sheet-scroll">
               <section className="settings-group">
-                <h3>Layout</h3>
+                <h3>{t("Layout")}</h3>
                 <div className="settings-grid">
                   <label>
-                    Reading mode
+                    {t("Reading mode")}
                     <select
-                      aria-label="Reading mode"
+                      aria-label={t("Reading mode")}
                       value={prefs.autoLayout ? "auto" : prefs.mode}
                       onChange={(e) => {
                         const preset = formatLayoutPreset(media?.format);
@@ -3016,21 +3044,21 @@ export function MangaReader({
                       }}
                     >
                       <option value="auto">
-                        Automatic · pages or strips
+                        {t("Automatic · pages or strips")}
                       </option>
-                      <option value="paged">One page at a time</option>
+                      <option value="paged">{t("One page at a time")}</option>
                       <option value="vertical">
-                        Continuous scroll · spaced
+                        {t("Continuous scroll · spaced")}
                       </option>
                       <option value="webtoon">
-                        Webtoon · seamless long strip
+                        {t("Webtoon · seamless long strip")}
                       </option>
                     </select>
                   </label>
                   <label>
-                    Reading direction
+                    {t("Reading direction")}
                     <select
-                      aria-label="Reading direction"
+                      aria-label={t("Reading direction")}
                       value={prefs.direction}
                       onChange={(e) =>
                         setPrefs((v) => ({
@@ -3040,14 +3068,14 @@ export function MangaReader({
                         }))
                       }
                     >
-                      <option value="rtl">Right to left · manga</option>
-                      <option value="ltr">Left to right · comics</option>
+                      <option value="rtl">{t("Right to left · manga")}</option>
+                      <option value="ltr">{t("Left to right · comics")}</option>
                     </select>
                   </label>
                   <label>
-                    Page fit
+                    {t("Page fit")}
                     <select
-                      aria-label="Page fit"
+                      aria-label={t("Page fit")}
                       value={prefs.fit}
                       onChange={(e) =>
                         setPrefs((v) => ({
@@ -3057,14 +3085,14 @@ export function MangaReader({
                         }))
                       }
                     >
-                      <option value="height">Fit to screen</option>
-                      <option value="width">Fit width</option>
+                      <option value="height">{t("Fit to screen")}</option>
+                      <option value="width">{t("Fit width")}</option>
                     </select>
                   </label>
                   <label>
-                    Reading background
+                    {t("Reading background")}
                     <select
-                      aria-label="Reading background"
+                      aria-label={t("Reading background")}
                       value={prefs.background}
                       onChange={(e) =>
                         setPrefs((v) => ({
@@ -3073,8 +3101,8 @@ export function MangaReader({
                         }))
                       }
                     >
-                      <option value="ink">Ink · dark</option>
-                      <option value="paper">Paper · light</option>
+                      <option value="ink">{t("Ink · dark")}</option>
+                      <option value="paper">{t("Paper · light")}</option>
                     </select>
                   </label>
                 </div>
@@ -3084,13 +3112,13 @@ export function MangaReader({
                     checked={rememberLayout}
                     onChange={(e) => setRememberLayout(e.target.checked)}
                   />
-                  <span>Remember layout for this title</span>
+                  <span>{t("Remember layout for this title")}</span>
                 </label>
                 {editions.length > 1 && (
                   <label className="settings-wide">
-                    Translation group
+                    {t("Translation group")}
                     <select
-                      aria-label="Translation group"
+                      aria-label={t("Translation group")}
                       value={chapter}
                       onChange={(e) =>
                         app.navigate(chapterPath(source, id, e.target.value), {
@@ -3100,7 +3128,7 @@ export function MangaReader({
                     >
                       {editions.map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.group || "Uncredited"} · {c.language}
+                          {c.group || t("Uncredited")} · {c.language}
                         </option>
                       ))}
                     </select>
@@ -3114,7 +3142,7 @@ export function MangaReader({
                       setPrefs((p) => ({ ...p, spread: e.target.checked }))
                     }
                   />
-                  <span>Double-page spreads on wide screens</span>
+                  <span>{t("Double-page spreads on wide screens")}</span>
                 </label>
                 <label className="settings-toggle-row">
                   <input
@@ -3128,11 +3156,11 @@ export function MangaReader({
                       }))
                     }
                   />
-                  <span>Keep first page solo as cover</span>
+                  <span>{t("Keep first page solo as cover")}</span>
                 </label>
                 <label className="settings-range">
                   <span>
-                    Maximum page width
+                    {t("Maximum page width")}
                     <output>{prefs.width}px</output>
                   </span>
                   <input
@@ -3148,11 +3176,11 @@ export function MangaReader({
                 </label>
               </section>
               <section className="settings-group">
-                <h3>Quality</h3>
+                <h3>{t("Quality")}</h3>
                 <label>
-                  Image quality
+                  {t("Image quality")}
                   <select
-                    aria-label="Image quality"
+                    aria-label={t("Image quality")}
                     value={prefs.quality}
                     disabled={saved}
                     onChange={(e) =>
@@ -3162,20 +3190,20 @@ export function MangaReader({
                       }))
                     }
                   >
-                    <option value="auto">Auto (recommended)</option>
-                    <option value="high">High</option>
-                    <option value="original">Original</option>
-                    <option value="saver">Data saver</option>
+                    <option value="auto">{t("Auto (recommended)")}</option>
+                    <option value="high">{t("High")}</option>
+                    <option value="original">{t("Original")}</option>
+                    <option value="saver">{t("Data saver")}</option>
                   </select>
                 </label>
               </section>
               <section className="settings-group">
-                <h3>Reading aids</h3>
+                <h3>{t("Reading aids")}</h3>
                 <div className="settings-grid">
                   <label>
-                    Tap zones
+                    {t("Tap zones")}
                     <select
-                      aria-label="Tap zones"
+                      aria-label={t("Tap zones")}
                       value={prefs.tapZones}
                       onChange={(e) =>
                         setPrefs((v) => ({
@@ -3184,15 +3212,19 @@ export function MangaReader({
                         }))
                       }
                     >
-                      <option value="edges">Standard edges turn pages</option>
-                      <option value="reverse">Swapped edges</option>
-                      <option value="off">Off - tap toggles controls</option>
+                      <option value="edges">
+                        {t("Standard edges turn pages")}
+                      </option>
+                      <option value="reverse">{t("Swapped edges")}</option>
+                      <option value="off">
+                        {t("Off - tap toggles controls")}
+                      </option>
                     </select>
                   </label>
                   <label>
-                    End of chapter
+                    {t("End of chapter")}
                     <select
-                      aria-label="End of chapter behavior"
+                      aria-label={t("End of chapter behavior")}
                       value={prefs.chapterEdge}
                       onChange={(e) =>
                         setPrefs((v) => ({
@@ -3202,15 +3234,15 @@ export function MangaReader({
                         }))
                       }
                     >
-                      <option value="pull">Pull to continue</option>
-                      <option value="button">Button only</option>
-                      <option value="auto">Wheel / swipe advance</option>
+                      <option value="pull">{t("Pull to continue")}</option>
+                      <option value="button">{t("Button only")}</option>
+                      <option value="auto">{t("Wheel / swipe advance")}</option>
                     </select>
                   </label>
                   <label>
-                    Page tone
+                    {t("Page tone")}
                     <select
-                      aria-label="Page tone"
+                      aria-label={t("Page tone")}
                       value={prefs.tone}
                       onChange={(e) =>
                         setPrefs((v) => ({
@@ -3219,17 +3251,17 @@ export function MangaReader({
                         }))
                       }
                     >
-                      <option value="none">Original</option>
-                      <option value="warm">Warm paper</option>
-                      <option value="gray">Grayscale</option>
-                      <option value="contrast">High contrast</option>
-                      <option value="invert">Smart invert</option>
+                      <option value="none">{t("Original")}</option>
+                      <option value="warm">{t("Warm paper")}</option>
+                      <option value="gray">{t("Grayscale")}</option>
+                      <option value="contrast">{t("High contrast")}</option>
+                      <option value="invert">{t("Smart invert")}</option>
                     </select>
                   </label>
                   <label>
-                    Auto-scroll
+                    {t("Auto-scroll")}
                     <select
-                      aria-label="Auto-scroll speed"
+                      aria-label={t("Auto-scroll speed")}
                       value={prefs.autoScroll}
                       onChange={(e) =>
                         setPrefs((v) => ({
@@ -3238,10 +3270,10 @@ export function MangaReader({
                         }))
                       }
                     >
-                      <option value={0}>Off</option>
-                      <option value={30}>Slow</option>
-                      <option value={60}>Medium</option>
-                      <option value={120}>Fast</option>
+                      <option value={0}>{t("Off")}</option>
+                      <option value={30}>{t("Slow")}</option>
+                      <option value={60}>{t("Medium")}</option>
+                      <option value={120}>{t("Fast")}</option>
                     </select>
                   </label>
                 </div>
@@ -3253,7 +3285,7 @@ export function MangaReader({
                       setPrefs((v) => ({ ...v, autoCrop: e.target.checked }))
                     }
                   />
-                  <span>Auto-trim scan borders</span>
+                  <span>{t("Auto-trim scan borders")}</span>
                 </label>
                 <label className="settings-toggle-row">
                   <input
@@ -3275,7 +3307,9 @@ export function MangaReader({
                       if (enabled) setSettings(false);
                     }}
                   />
-                  <span>Guided panel view · camera moves panel to panel</span>
+                  <span>
+                    {t("Guided panel view · camera moves panel to panel")}
+                  </span>
                 </label>
                 <label className="settings-toggle-row">
                   <input
@@ -3283,16 +3317,16 @@ export function MangaReader({
                     checked={hudOpen}
                     onChange={(e) => setHudOpen(e.target.checked)}
                   />
-                  <span>Performance HUD · Shift + D</span>
+                  <span>{t("Performance HUD · Shift + D")}</span>
                 </label>
                 <label className="settings-range">
                   <span>
-                    Brightness
+                    {t("Brightness")}
                     <output>{Math.round(prefs.brightness * 100)}%</output>
                   </span>
                   <input
                     type="range"
-                    aria-label="Page brightness"
+                    aria-label={t("Page brightness")}
                     min="0.5"
                     max="1.25"
                     step="0.05"
@@ -3310,7 +3344,7 @@ export function MangaReader({
                 <section className="settings-group">
                   <details className="page-map">
                     <summary>
-                      Jump to a page ·{" "}
+                      {t("Jump to a page")} ·{" "}
                       <bdi dir="ltr">
                         {page + 1} / {urls.length}
                       </bdi>
@@ -3319,7 +3353,9 @@ export function MangaReader({
                       {urls.map((url, i) => (
                         <button
                           key={i}
-                          aria-label={"Jump to page " + (i + 1)}
+                          aria-label={t("Jump to page {page}", {
+                            page: i + 1,
+                          })}
                           aria-current={i === page ? "page" : undefined}
                           onClick={() => {
                             const n = spreads
@@ -3356,14 +3392,17 @@ export function MangaReader({
                     {saved ? (
                       <>
                         <Check size={16} />
-                        Saved offline
+                        {t("Saved offline")}
                       </>
                     ) : (
                       <>
                         <Download size={16} />
                         {downloading
-                          ? "Saving " + downloaded + " / " + pages.length
-                          : "Download chapter"}
+                          ? t("Saving {downloaded} / {total}", {
+                              downloaded,
+                              total: pages.length,
+                            })
+                          : t("Download chapter")}
                       </>
                     )}
                   </button>
@@ -3372,7 +3411,7 @@ export function MangaReader({
                       className="button"
                       onClick={() => abortDownload.current?.abort()}
                     >
-                      Cancel download
+                      {t("Cancel download")}
                     </button>
                   )}
                 </div>
@@ -3386,7 +3425,7 @@ export function MangaReader({
                       )
                     }
                   >
-                    Find another source / edition
+                    {t("Find another source / edition")}
                   </button>
                   {!saved && (
                     <button
@@ -3396,16 +3435,15 @@ export function MangaReader({
                         setSettings(false);
                       }}
                     >
-                      Refresh chapter image links
+                      {t("Refresh chapter image links")}
                     </button>
                   )}
                 </div>
               </section>
               <p className="settings-hint">
-                Pinch, double-tap or Ctrl+wheel to zoom around the pointer. Drag
-                a zoomed page to pan. Shortcuts: arrows/Space turn pages, F
-                fullscreen, S spreads, M mode, N/P chapters, B background, ?
-                shortcuts.
+                {t(
+                  "Pinch, double-tap or Ctrl+wheel to zoom around the pointer. Drag a zoomed page to pan. Shortcuts: arrows/Space turn pages, F fullscreen, S spreads, M mode, N/P chapters, B background, ? shortcuts.",
+                )}
               </p>
             </div>
           </div>
@@ -3416,23 +3454,23 @@ export function MangaReader({
           <span className="reader-spinner" aria-hidden="true" />
           <span>
             {current
-              ? "Loading chapter " + current.number + "…"
-              : "Loading next chapter…"}
+              ? t("Loading chapter {number}…", { number: current.number })
+              : t("Loading next chapter…")}
           </span>
         </div>
       )}
       {loading && !pages.length && showBootLoader && (
         <div className="reader-loading manga-reader-loading">
           <MediaLoadingScreen
-            media={media ?? { title: "Mochi reader", cover: "" }}
-            label="Preparing this chapter’s pages…"
+            media={media ?? { title: t("Mochi reader"), cover: "" }}
+            label={t("Preparing this chapter’s pages…")}
           />
         </div>
       )}
       {error && (
         <div className="reader-notice manga-error" role="alert">
           <BookOpen size={35} />
-          <h2>A pause between chapters</h2>
+          <h2>{t("A pause between chapters")}</h2>
           <p>{error}</p>
           {errorVerdict && (
             <p className="recovery-health">
@@ -3454,10 +3492,10 @@ export function MangaReader({
                 setRetry((v) => v + 1);
               }}
             >
-              Retry chapter
+              {t("Retry chapter")}
             </button>
             <button className="button" onClick={back}>
-              Choose another chapter
+              {t("Choose another chapter")}
             </button>
             <button
               className="button"
@@ -3467,13 +3505,13 @@ export function MangaReader({
                 )
               }
             >
-              Find another edition
+              {t("Find another edition")}
             </button>
             <button
               className="button"
               onClick={() => app.navigate("/workbench")}
             >
-              Check source health
+              {t("Check source health")}
             </button>
           </div>
         </div>
@@ -3482,11 +3520,16 @@ export function MangaReader({
         <div className="manga-page-recovery" role="status">
           <p>
             <strong>
-              {failedPages.size} page{failedPages.size === 1 ? "" : "s"}{" "}
-              couldn’t load.
+              {failedPages.size === 1
+                ? t("{count} page couldn’t load.", { count: failedPages.size })
+                : t("{count} pages couldn’t load.", {
+                    count: failedPages.size,
+                  })}
             </strong>{" "}
-            {recoverySummary(pageFailureVerdict)} — retry the batch or switch to
-            another edition if the source stays unhealthy.
+            {recoverySummary(pageFailureVerdict)} —{" "}
+            {t(
+              "retry the batch or switch to another edition if the source stays unhealthy.",
+            )}
           </p>
           <div className="row">
             <button
@@ -3496,13 +3539,15 @@ export function MangaReader({
                 setPageRetryToken((value) => value + 1);
               }}
             >
-              Retry failed pages ({failedPages.size})
+              {t("Retry failed pages ({count})", {
+                count: failedPages.size,
+              })}
             </button>
             <button
               className="button"
               onClick={() => app.navigate("/workbench")}
             >
-              Check source health
+              {t("Check source health")}
             </button>
             <button
               className="button"
@@ -3512,7 +3557,7 @@ export function MangaReader({
                 )
               }
             >
-              Find a healthy edition
+              {t("Find a healthy edition")}
             </button>
           </div>
         </div>
@@ -3677,6 +3722,7 @@ export function MangaReader({
                   step={step}
                   urls={urls}
                   direction={prefs.direction}
+                  language={app.prefs.language}
                   ratioFor={ratioFor}
                   onRatio={measuredRatio}
                   zoom={zoom}
@@ -3719,6 +3765,7 @@ export function MangaReader({
                       url={u}
                       index={i}
                       active={Math.abs(page - i) <= adaptive.activeRadius}
+                      language={app.prefs.language}
                       priority={i === page}
                       aspect={ratioFor(i)}
                       onRatio={measuredRatio}
@@ -3746,7 +3793,7 @@ export function MangaReader({
             kind="chapter"
             media={media}
             title={media?.title}
-            heading="A chapter well spent"
+            heading={t("A chapter well spent")}
             completed={end}
             onComplete={() => {
               if (!media) return;
@@ -3769,14 +3816,16 @@ export function MangaReader({
               });
               app.toast(
                 nextChapter
-                  ? "Chapter marked as read."
-                  : "Marked the series as completed ♡",
+                  ? t("Chapter marked as read.")
+                  : t("Marked the series as completed ♡"),
               );
             }}
             primary={
               nextChapter
                 ? {
-                    label: "Continue to chapter " + nextChapter.number,
+                    label: t("Continue to chapter {number}", {
+                      number: nextChapter.number,
+                    }),
                     disabled: !app.online && !nextSaved,
                     onClick: () => navigateChapter(nextChapter),
                   }
@@ -3784,7 +3833,7 @@ export function MangaReader({
             }
             secondary={
               !nextChapter
-                ? { label: "Back to all chapters", onClick: back }
+                ? { label: t("Back to all chapters"), onClick: back }
                 : undefined
             }
             showCommentsHint
@@ -3813,8 +3862,12 @@ export function MangaReader({
             <span className="chapter-pull-ring" />
             <span>
               {pullProgress >= 1
-                ? "Release for chapter " + nextChapter.number
-                : "Keep pulling for chapter " + nextChapter.number}
+                ? t("Release for chapter {number}", {
+                    number: nextChapter.number,
+                  })
+                : t("Keep pulling for chapter {number}", {
+                    number: nextChapter.number,
+                  })}
             </span>
           </div>
         )}
@@ -3825,7 +3878,7 @@ export function MangaReader({
       >
         <button
           className="icon-button chapter-list-button"
-          aria-label="Chapter list"
+          aria-label={t("Chapter list")}
           onClick={() => {
             setSettings(false);
             setChaptersOpen(true);
@@ -3838,13 +3891,13 @@ export function MangaReader({
             className="button previous-chapter"
             onClick={() => navigateChapter(previousChapter)}
           >
-            Previous chapter
+            {t("Previous chapter")}
           </button>
         )}
         <div className="reader-nav">
           <button
             className="icon-button"
-            aria-label="Previous page"
+            aria-label={t("Previous page")}
             disabled={loading || !pages.length || page === 0}
             onClick={() => move(-1)}
           >
@@ -3855,12 +3908,19 @@ export function MangaReader({
             )}
           </button>
                     <label className="reader-page-slider">
-            <span className="reader-page-count-label" dir="ltr">
+            <span
+              className="reader-page-count-label"
+              dir={rtlUi ? "rtl" : "ltr"}
+            >
               <bdi>
-                Page {shownPage + 1}
-                {step === 2 && shownPage + 1 < pages.length
-                  ? "–" + (shownPage + 2)
-                  : ""}
+                {t("Page {page}", {
+                  page:
+                    shownPage +
+                    1 +
+                    (step === 2 && shownPage + 1 < pages.length
+                      ? "–" + (shownPage + 2)
+                      : ""),
+                })}
               </bdi>{" "}
               <small>
                 <bdi>/ {pages.length || "…"}</bdi>
@@ -3877,11 +3937,13 @@ export function MangaReader({
                     fetchPriority="low"
                   />
                 )}
-                <b dir="ltr">Page {scrubPreview + 1}</b>
+                <b dir={rtlUi ? "rtl" : "ltr"}>
+                  {t("Page {page}", { page: scrubPreview + 1 })}
+                </b>
               </span>
             )}
             <input
-              aria-label="Go to manga page"
+              aria-label={t("Go to manga page")}
               type="range"
               min="1"
               step={spreads ? 1 : step}
@@ -3981,7 +4043,7 @@ export function MangaReader({
           </label>
           <button
             className="icon-button"
-            aria-label="Next page"
+            aria-label={t("Next page")}
             disabled={loading || !pages.length || (end && !canContinue)}
             onClick={() => move(1)}
           >
@@ -3995,16 +4057,16 @@ export function MangaReader({
         {nextChapter && (
           <button
             className="button next-chapter"
-            aria-label="Next chapter"
+            aria-label={t("Next chapter")}
             disabled={!app.online && !nextSaved}
             title={
               !app.online && !nextSaved
-                ? "Download this chapter while online to read it offline."
+                ? t("Download this chapter while online to read it offline.")
                 : undefined
             }
             onClick={() => navigateChapter(nextChapter)}
           >
-            <span>Next chapter</span>
+            <span>{t("Next chapter")}</span>
             {prefs.direction === "rtl" ? (
               <ChevronsLeft size={16} />
             ) : (
@@ -4015,8 +4077,8 @@ export function MangaReader({
       </footer>
       {commentsOpen && media && current && chapterCommentScope && (
         <ReaderDrawer
-          title={"Chapter " + current.number + " comments"}
-          label="Chapter comments"
+          title={t("Chapter {number} comments", { number: current.number })}
+          label={t("Chapter comments")}
           onClose={() => setCommentsOpen(false)}
           className="comments-drawer"
         >
@@ -4030,8 +4092,8 @@ export function MangaReader({
       )}
       {chaptersOpen && (
         <ReaderDrawer
-          title="Chapters"
-          label="Chapter list"
+          title={t("Chapters")}
+          label={t("Chapter list")}
           onClose={() => {
             setChaptersOpen(false);
             setChapterFilter("");
@@ -4041,23 +4103,23 @@ export function MangaReader({
           <input
             className="chapter-search"
             type="search"
-            aria-label="Search chapters"
-            placeholder="Search chapters, groups, languages…"
+            aria-label={t("Search chapters")}
+            placeholder={t("Search chapters, groups, languages…")}
             value={chapterFilter}
             maxLength={100}
             onChange={(e) => setChapterFilter(e.target.value)}
           />
           <label className="chapter-drawer-order">
-            Order{" "}
+            {t("Order")}{" "}
             <select
-              aria-label="Chapter order"
+              aria-label={t("Chapter order")}
               value={chapterOrder}
               onChange={(e) =>
                 changeChapterOrder(e.target.value === "asc" ? "asc" : "desc")
               }
             >
-              <option value="desc">Latest first</option>
-              <option value="asc">Oldest first</option>
+              <option value="desc">{t("Latest first")}</option>
+              <option value="asc">{t("Oldest first")}</option>
             </select>
           </label>
           <div className="chapter-drawer-list">
@@ -4079,13 +4141,15 @@ export function MangaReader({
                 >
                   <span>
                     <strong>
-                      {c.volume ? "Vol. " + c.volume + " · " : ""}
-                      Chapter {c.number}
+                      {c.volume
+                        ? t("Vol. {volume}", { volume: c.volume }) + " · "
+                        : ""}
+                      {t("Chapter {number}", { number: c.number })}
                     </strong>
                     <small>
                       {[c.title, c.group, c.language]
                         .filter(Boolean)
-                        .join(" · ") || "Untitled"}
+                        .join(" · ") || t("Untitled")}
                     </small>
                   </span>
                   {(() => {
@@ -4098,7 +4162,7 @@ export function MangaReader({
               );
             })}
             {!filteredChapters.length && (
-              <p className="quiet-note">No chapters match that search.</p>
+              <p className="quiet-note">{t("No chapters match that search.")}</p>
             )}
           </div>
           {previousChapter && (
@@ -4109,7 +4173,7 @@ export function MangaReader({
                 navigateChapter(previousChapter);
               }}
             >
-              Previous chapter
+              {t("Previous chapter")}
             </button>
           )}
         </ReaderDrawer>
@@ -4123,16 +4187,26 @@ export function MangaReader({
               onClose={() => setHudOpen(false)}
               info={{
                 mode:
-                  prefs.mode +
-                  (prefs.spread && wide ? " · spread" : "") +
-                  (prefs.autoCrop ? " · crop" : ""),
+                  (prefs.mode === "paged"
+                    ? t("paged")
+                    : prefs.mode === "vertical"
+                      ? t("vertical")
+                      : t("webtoon")) +
+                  (prefs.spread && wide ? " · " + t("spread") : "") +
+                  (prefs.autoCrop ? " · " + t("crop") : ""),
                 page: page + 1 + " / " + urls.length,
-                chapter: current ? "Ch. " + current.number : undefined,
+                chapter: current
+                  ? t("Ch. {number}", { number: current.number })
+                  : undefined,
                 brain:
                   plan.mode +
-                  " · ahead " +
+                  " · " +
+                  t("ahead") +
+                  " " +
                   plan.ahead +
-                  " · dwell " +
+                  " · " +
+                  t("dwell") +
+                  " " +
                   brain.dwellEma +
                   "ms",
               }}
@@ -4149,16 +4223,16 @@ export function MangaReader({
             className="reader-shortcuts-card"
             role="dialog"
             aria-modal="true"
-            aria-label="Reader keyboard shortcuts"
+            aria-label={t("Reader keyboard shortcuts")}
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
           >
             <header>
-              <h2>Keyboard shortcuts</h2>
+              <h2>{t("Keyboard shortcuts")}</h2>
               <button
                 type="button"
                 className="icon-button"
-                aria-label="Close keyboard shortcuts"
+                aria-label={t("Close keyboard shortcuts")}
                 data-initial-focus
                 onClick={() => setShortcutsOpen(false)}
               >
@@ -4167,23 +4241,23 @@ export function MangaReader({
             </header>
             <dl>
               <dt>← / → / Space / PageUp / PageDown</dt>
-              <dd>Turn pages or scroll</dd>
+              <dd>{t("Turn pages or scroll")}</dd>
               <dt>F</dt>
-              <dd>Fullscreen / immersive mode</dd>
+              <dd>{t("Fullscreen / immersive mode")}</dd>
               <dt>S</dt>
-              <dd>Toggle double-page spreads</dd>
+              <dd>{t("Toggle double-page spreads")}</dd>
               <dt>M</dt>
-              <dd>Cycle paged / vertical / webtoon</dd>
+              <dd>{t("Cycle paged / vertical / webtoon")}</dd>
               <dt>N / P</dt>
-              <dd>Next / previous chapter</dd>
+              <dd>{t("Next / previous chapter")}</dd>
               <dt>B</dt>
-              <dd>Switch ink / paper background</dd>
+              <dd>{t("Switch ink / paper background")}</dd>
               <dt>Ctrl + wheel / pinch / double-tap</dt>
-              <dd>Zoom around pointer</dd>
+              <dd>{t("Zoom around pointer")}</dd>
               <dt>Shift + D</dt>
-              <dd>Toggle Stats for nerds performance HUD</dd>
+              <dd>{t("Toggle Stats for nerds performance HUD")}</dd>
               <dt>?</dt>
-              <dd>Toggle this shortcut sheet</dd>
+              <dd>{t("Toggle this shortcut sheet")}</dd>
             </dl>
           </div>
         </div>
@@ -4193,7 +4267,7 @@ export function MangaReader({
           className={
             "reader-show-controls" + (cleanMode ? " reader-focus-controls" : "")
           }
-          aria-label="Show reader controls"
+          aria-label={t("Show reader controls")}
           onClick={() => {
             if (nativeImmersiveActiveRef.current) applyNativeImmersive(false);
             setChrome(true);
