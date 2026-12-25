@@ -12,6 +12,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useApp } from "../core/Store";
+import { translator } from "../core/i18n";
 import type { Preferences } from "../core/types";
 import type { PlaybackQuality } from "../core/playback";
 import type { PlaybackState } from "./PlaybackSession";
@@ -31,7 +32,6 @@ import {
 } from "../core/player/video-shaders";
 import {
   describeSubtitleSync,
-  subtitleSyncStageLabel,
   type SubtitleSyncProgress,
   type SubtitleSyncResult,
 } from "../core/desktopBridge";
@@ -135,6 +135,47 @@ export function PlayerOptions({
   setDiagnostics,
 }: OptionsProps) {
   const app = useApp();
+  const t = translator(app.prefs.language);
+  const syncStageLabel = (update: SubtitleSyncProgress | null) => {
+    if (!update) return t("Preparing subtitle sync…");
+    const percent =
+      typeof update.progress === "number" && Number.isFinite(update.progress)
+        ? " " + Math.round(Math.max(0, Math.min(1, update.progress)) * 100) + "%"
+        : "";
+    switch (update.stage) {
+      case "preparing":
+        return (
+          (update.detail ? t(update.detail) : t("Preparing video")) +
+          "…" +
+          percent
+        );
+      case "listening":
+        return t("Listening for speech…") + percent;
+      case "uploading":
+        return t("Sending to OpenSubtitles…");
+      case "matching":
+        return t("Matching subtitle timing…") + percent;
+      case "finishing":
+        return t("Finishing synced subtitle…");
+      default:
+        return t("Syncing subtitles…");
+    }
+  };
+  const syncShiftLabel = (result: SubtitleSyncResult) => {
+    const shiftMs = Math.round(Number(result.shiftMs) || 0);
+    const seconds = (Math.abs(shiftMs) / 1000).toFixed(
+      Math.abs(shiftMs) < 10000 ? 1 : 0,
+    );
+    const scale = Number(result.transform?.scale ?? 1) || 1;
+    const stretch =
+      Math.abs(scale - 1) > 0.001
+        ? t(", {scale}× timing rate", { scale: scale.toFixed(3) })
+        : "";
+    return Math.abs(shiftMs) < 50
+      ? t("Timing already aligned")
+      : `${shiftMs > 0 ? "+" : "−"}${t("{seconds}s shift", { seconds })}` +
+          stretch;
+  };
   return (
     <section
       id="player-options"
@@ -143,10 +184,10 @@ export function PlayerOptions({
       role="dialog"
       aria-label={
         panel === "audio"
-          ? "Audio options"
+          ? t("Audio options")
           : panel === "subtitles"
-            ? "Subtitle options"
-            : "Player settings"
+            ? t("Subtitle options")
+            : t("Player settings")
       }
       onKeyDown={(e) => {
         if (
@@ -178,22 +219,22 @@ export function PlayerOptions({
         <div>
           <span className="player-eyebrow">
             {panel === "audio"
-              ? audio.length + " selectable tracks"
+              ? t("{count} selectable tracks", { count: audio.length })
               : panel === "subtitles"
-                ? embeddedTracks.length +
-                  subtitleTracks.length +
-                  " available tracks"
-                : "Speed · quality · player"}
+                ? t("{count} available tracks", {
+                    count: embeddedTracks.length + subtitleTracks.length,
+                  })
+                : t("Speed · quality · player")}
           </span>
           <h3>
             {panel === "audio"
-              ? "Audio"
+              ? t("Audio")
               : panel === "subtitles"
-                ? "Subtitles"
-                : "Playback settings"}
+                ? t("Subtitles")
+                : t("Playback settings")}
           </h3>
         </div>
-        <button aria-label="Close player options" onClick={closePanel}>
+        <button aria-label={t("Close player options")} onClick={closePanel}>
           <X size={20} />
         </button>
       </header>
@@ -201,35 +242,35 @@ export function PlayerOptions({
         {panel === "audio" && (
           <>
             {audio.length > 0 ? (
-              <div role="radiogroup" aria-label="Audio track">
-                {audio.map((t) => (
+              <div role="radiogroup" aria-label={t("Audio track")}>
+                {audio.map((track) => (
                   <button
-                    key={t.id}
+                    key={track.id}
                     role="radio"
-                    aria-checked={t.id === audioId}
+                    aria-checked={track.id === audioId}
                     className="player-choice"
-                    onClick={() => chooseAudio(t.id)}
+                    onClick={() => chooseAudio(track.id)}
                   >
                     <span>
                       <strong>
-                        {languageName(t.language) ||
-                          t.name ||
-                          `Track ${t.id + 1}`}
+                        {languageName(track.language) ||
+                          track.name ||
+                          t("Track {number}", { number: track.id + 1 })}
                       </strong>
                       <small>
                         {[
-                          t.name &&
-                          t.name !== t.language &&
-                          t.name !== languageName(t.language)
-                            ? t.name
+                          track.name &&
+                          track.name !== track.language &&
+                          track.name !== languageName(track.language)
+                            ? track.name
                             : "",
-                          t.codec?.toUpperCase() || "",
+                          track.codec?.toUpperCase() || "",
                         ]
                           .filter(Boolean)
-                          .join(" · ") || "Original audio"}
+                          .join(" · ") || t("Original audio")}
                       </small>
                     </span>
-                    {t.id === audioId && <Check size={19} />}
+                    {track.id === audioId && <Check size={19} />}
                   </button>
                 ))}
               </div>
@@ -239,48 +280,54 @@ export function PlayerOptions({
                 <strong>
                   {native.enabled
                     ? native.info
-                      ? "This file has no audio track"
+                      ? t("This file has no audio track")
                       : native.loading
-                        ? "Finding audio…"
-                        : "Audio unavailable"
-                    : "Stream audio"}
+                        ? t("Finding audio…")
+                        : t("Audio unavailable")
+                    : t("Stream audio")}
                 </strong>
                 <p>
                   {native.enabled
                     ? native.info
-                      ? "Choose another file or source for sound."
-                      : "Audio could not be inspected yet. Retry playback or choose another player."
-                    : "Sound uses the stream’s default track. This stream does not expose selectable audio languages to this browser."}
+                      ? t("Choose another file or source for sound.")
+                      : t(
+                          "Audio could not be inspected yet. Retry playback or choose another player.",
+                        )
+                    : t(
+                        "Sound uses the stream’s default track. This stream does not expose selectable audio languages to this browser.",
+                      )}
                 </p>
               </div>
             )}
             {native.loading && (
               <p role="status" className="player-panel-note">
-                Preparing your audio…
+                {t("Preparing your audio…")}
               </p>
             )}
             {native.info?.converted && (
               <p className="player-panel-note">
-                Audio converted on your device. Original video quality is
-                preserved.
+                {t(
+                  "Audio converted on your device. Original video quality is preserved.",
+                )}
               </p>
             )}
             <div className="player-panel-divider" />
             <p className="player-panel-note">
-              No sound? Unmute and check your device volume. For unsupported
-              surround formats, try VLC or mpv.
+              {t(
+                "No sound? Unmute and check your device volume. For unsupported surround formats, try VLC or mpv.",
+              )}
             </p>
             <button
               className="player-link"
               onClick={() => setPanel("settings")}
             >
-              Choose another player <ChevronRight size={16} />
+              {t("Choose another player")} <ChevronRight size={16} />
             </button>
           </>
         )}
         {panel === "subtitles" && (
           <>
-            <div role="radiogroup" aria-label="Subtitle track">
+            <div role="radiogroup" aria-label={t("Subtitle track")}>
               <button
                 role="radio"
                 aria-checked={!selectedSubtitle && embeddedSubtitle === -1}
@@ -288,56 +335,60 @@ export function PlayerOptions({
                 onClick={() => chooseEmbedded(-1)}
               >
                 <span>
-                  <strong>Off</strong>
-                  <small>Just the picture</small>
+                  <strong>{t("Off")}</strong>
+                  <small>{t("Just the picture")}</small>
                 </span>
                 {!selectedSubtitle && embeddedSubtitle === -1 && (
                   <Check size={19} />
                 )}
               </button>
-              {embeddedTracks.map((t) => (
+              {embeddedTracks.map((track) => (
                 <button
-                  key={t.id}
+                  key={track.id}
                   role="radio"
-                  aria-checked={embeddedSubtitle === t.id && !selectedSubtitle}
+                  aria-checked={
+                    embeddedSubtitle === track.id && !selectedSubtitle
+                  }
                   className="player-choice"
-                  onClick={() => chooseEmbedded(t.id)}
+                  onClick={() => chooseEmbedded(track.id)}
                 >
                   <span>
-                    <strong>{t.name}</strong>
-                    <small>Included with this stream</small>
+                    <strong>{track.name}</strong>
+                    <small>{t("Included with this stream")}</small>
                   </span>
-                  {embeddedSubtitle === t.id && !selectedSubtitle && (
+                  {embeddedSubtitle === track.id && !selectedSubtitle && (
                     <Check size={19} />
                   )}
                 </button>
               ))}
-              {subtitleTracks.map((t, i) => (
+              {subtitleTracks.map((track, i) => (
                 <button
-                  key={t.url + i}
+                  key={track.url + i}
                   role="radio"
-                  aria-checked={selectedSubtitle === t.url}
+                  aria-checked={selectedSubtitle === track.url}
                   className="player-choice"
                   onClick={() => {
                     chooseEmbedded(-1);
-                    onSubtitle?.(t.url);
+                    onSubtitle?.(track.url);
                   }}
                 >
                   <span>
                     <strong>
-                      {languageName(t.lang || "") ||
-                        t.label ||
-                        `Track ${i + 1}`}
+                      {languageName(track.lang || "") ||
+                        track.label ||
+                        t("Track {number}", { number: i + 1 })}
                     </strong>
-                    <small>{t.label || "From your subtitle addons"}</small>
+                    <small>
+                      {track.label || t("From your subtitle addons")}
+                    </small>
                   </span>
-                  {selectedSubtitle === t.url && <Check size={19} />}
+                  {selectedSubtitle === track.url && <Check size={19} />}
                 </button>
               ))}
             </div>
             {subtitleLoading && (
               <p role="status" className="player-panel-note">
-                Loading subtitles…
+                {t("Loading subtitles…")}
               </p>
             )}
             {subtitleError && (
@@ -347,20 +398,20 @@ export function PlayerOptions({
                   className="player-link"
                   onClick={() => onSubtitle?.(selectedSubtitle)}
                 >
-                  Retry subtitles
+                  {t("Retry subtitles")}
                 </button>
               </p>
             )}
             {subtitleScan === "looking" && (
               <p role="status" className="player-panel-note">
-                Checking subtitle sources…
+                {t("Checking subtitle sources…")}
               </p>
             )}
             {subtitleScan === "failed" && (
               <p role="status" className="player-panel-note">
-                Some subtitle sources didn’t respond.{" "}
+                {t("Some subtitle sources didn’t respond.")}{" "}
                 <button className="player-link" onClick={retrySubtitleScan}>
-                  Try again
+                  {t("Try again")}
                 </button>
               </p>
             )}
@@ -368,17 +419,21 @@ export function PlayerOptions({
               !subtitleTracks.length &&
               !embeddedTracks.length && (
                 <p className="player-panel-note">
-                  No subtitles supplied for this title yet. Add a subtitle addon
-                  in Sources to find more languages.
+                  {t(
+                    "No subtitles supplied for this title yet. Add a subtitle addon in Sources to find more languages.",
+                  )}
                 </p>
               )}
             {syncAvailable && (
-              <div className="subtitle-sync" aria-label="OpenSubtitles Sync">
+              <div
+                className="subtitle-sync"
+                aria-label={t("OpenSubtitles Sync")}
+              >
                 <div className="subtitle-sync-head">
                   <span className="subtitle-sync-title">
-                    <Sparkles size={15} /> OpenSubtitles Sync
+                    <Sparkles size={15} /> {t("OpenSubtitles Sync")}
                   </span>
-                  <small>Automatic timing</small>
+                  <small>{t("Automatic timing")}</small>
                 </div>
                 {syncingSubtitle ? (
                   <div className="subtitle-sync-status" role="status">
@@ -386,14 +441,14 @@ export function PlayerOptions({
                       className="media-loading-spinner"
                       aria-hidden="true"
                     />
-                    <span>{subtitleSyncStageLabel(syncProgress)}</span>
+                    <span>{syncStageLabel(syncProgress)}</span>
                     {onCancelSync && (
                       <button
                         type="button"
                         className="player-link"
                         onClick={onCancelSync}
                       >
-                        Cancel
+                        {t("Cancel")}
                       </button>
                     )}
                   </div>
@@ -413,10 +468,12 @@ export function PlayerOptions({
                         >
                           <Check size={16} />
                           <span>
-                            <strong>Synced with OpenSubtitles</strong>
+                            <strong>{t("Synced with OpenSubtitles")}</strong>
                             <small>
-                              {summary.shiftLabel} · {summary.confidence}%
-                              match
+                              {t("{shift} · {confidence}% match", {
+                                shift: syncShiftLabel(syncedSubtitle),
+                                confidence: summary.confidence,
+                              })}
                             </small>
                           </span>
                         </p>
@@ -429,7 +486,9 @@ export function PlayerOptions({
                               ? warnings
                                   .map((warning) => warning.message)
                                   .join(" ")
-                              : "Low confidence — check that the subtitles line up with the dialogue."}
+                              : t(
+                                  "Low confidence — check that the subtitles line up with the dialogue.",
+                                )}
                           </p>
                         )}
                         {onRevertSubtitleSync && (
@@ -438,7 +497,7 @@ export function PlayerOptions({
                             className="player-link"
                             onClick={onRevertSubtitleSync}
                           >
-                            Revert to original timing
+                            {t("Revert to original timing")}
                           </button>
                         )}
                       </>
@@ -448,12 +507,20 @@ export function PlayerOptions({
                   <>
                     <p className="player-panel-note subtitle-sync-note">
                       {canSyncSubtitle
-                        ? "Match this subtitle's timing to the video audio automatically."
+                        ? t(
+                            "Match this subtitle's timing to the video audio automatically.",
+                          )
                         : selectedSubtitle
-                          ? "Wait for the subtitle to finish loading to sync its timing."
+                          ? t(
+                              "Wait for the subtitle to finish loading to sync its timing.",
+                            )
                           : embeddedTracks.length
-                            ? "Choose a downloadable subtitle track to sync timing."
-                            : "Choose a subtitle track above to sync its timing."}
+                            ? t(
+                                "Choose a downloadable subtitle track to sync timing.",
+                              )
+                            : t(
+                                "Choose a subtitle track above to sync its timing.",
+                              )}
                     </p>
                     {canSyncSubtitle && onSyncSubtitle && (
                       <button
@@ -461,7 +528,7 @@ export function PlayerOptions({
                         className="player-action subtitle-sync-button"
                         onClick={onSyncSubtitle}
                       >
-                        <Sparkles size={15} /> Sync with OpenSubtitles
+                        <Sparkles size={15} /> {t("Sync with OpenSubtitles")}
                       </button>
                     )}
                   </>
@@ -478,7 +545,7 @@ export function PlayerOptions({
                         className="player-link"
                         onClick={onSyncSubtitle}
                       >
-                        <RefreshCw size={13} /> Try again
+                        <RefreshCw size={13} /> {t("Try again")}
                       </button>
                     )}
                   </p>
@@ -488,32 +555,32 @@ export function PlayerOptions({
             <div className="player-panel-divider" />
             {onSecondarySubtitleChange && subtitleTracks.length > 0 && (
               <label className="player-setting">
-                Secondary subtitle (dual subtitles)
+                {t("Secondary subtitle (dual subtitles)")}
                 <select
-                  aria-label="Secondary subtitle"
+                  aria-label={t("Secondary subtitle")}
                   value={secondarySubtitle}
                   onChange={(event) =>
                     onSecondarySubtitleChange(event.target.value)
                   }
                 >
-                  <option value="">Off</option>
+                  <option value="">{t("Off")}</option>
                   {subtitleTracks.map((track, index) => (
                     <option key={track.url} value={track.url}>
                       {languageName(track.lang || "") ||
                         track.label ||
-                        `Track ${index + 1}`}
+                        t("Track {number}", { number: index + 1 })}
                     </option>
                   ))}
                 </select>
               </label>
             )}
             <label className="player-setting-label" htmlFor="subtitle-offset">
-              Subtitle timing{" "}
-              <small>Positive values show subtitles later.</small>
+              {t("Subtitle timing")}{" "}
+              <small>{t("Positive values show subtitles later.")}</small>
             </label>
             <div className="player-offset">
               <button
-                aria-label="Show subtitles half a second earlier"
+                aria-label={t("Show subtitles half a second earlier")}
                 onClick={() =>
                   app.setPrefs({
                     subtitleOffset: Math.max(
@@ -527,7 +594,7 @@ export function PlayerOptions({
               </button>
               <input
                 id="subtitle-offset"
-                aria-label="Subtitle timing offset"
+                aria-label={t("Subtitle timing offset")}
                 type="number"
                 min="-60"
                 max="60"
@@ -542,9 +609,9 @@ export function PlayerOptions({
                   });
                 }}
               />
-              <span>seconds</span>
+              <span>{t("seconds")}</span>
               <button
-                aria-label="Show subtitles half a second later"
+                aria-label={t("Show subtitles half a second later")}
                 onClick={() =>
                   app.setPrefs({
                     subtitleOffset: Math.min(
@@ -560,20 +627,20 @@ export function PlayerOptions({
                 className="player-link"
                 onClick={() => app.setPrefs({ subtitleOffset: 0 })}
               >
-                Reset
+                {t("Reset")}
               </button>
             </div>
             {subtitleStyle && onSubtitleStyleChange && (
               <div className="subtitle-style-panel">
                 <div className="player-panel-divider" />
                 <label className="player-setting-label">
-                  Subtitle appearance
+                  {t("Subtitle appearance")}
                 </label>
                 <div className="subtitle-style-grid">
                   <label>
-                    Size
+                    {t("Size")}
                     <select
-                      aria-label="Subtitle size"
+                      aria-label={t("Subtitle size")}
                       value={String(subtitleStyle.size)}
                       onChange={(event) =>
                         onSubtitleStyleChange({
@@ -582,16 +649,16 @@ export function PlayerOptions({
                         })
                       }
                     >
-                      <option value="0.8">Small</option>
-                      <option value="1">Default</option>
-                      <option value="1.25">Large</option>
-                      <option value="1.5">Extra large</option>
+                      <option value="0.8">{t("Small")}</option>
+                      <option value="1">{t("Default")}</option>
+                      <option value="1.25">{t("Large")}</option>
+                      <option value="1.5">{t("Extra large")}</option>
                     </select>
                   </label>
                   <label>
-                    Color
+                    {t("Color")}
                     <select
-                      aria-label="Subtitle color"
+                      aria-label={t("Subtitle color")}
                       value={subtitleStyle.color}
                       onChange={(event) =>
                         onSubtitleStyleChange({
@@ -602,15 +669,15 @@ export function PlayerOptions({
                     >
                       {SUBTITLE_COLORS.map((color) => (
                         <option key={color.value} value={color.value}>
-                          {color.label}
+                          {t(color.label)}
                         </option>
                       ))}
                     </select>
                   </label>
                   <label>
-                    Position
+                    {t("Position")}
                     <select
-                      aria-label="Subtitle position"
+                      aria-label={t("Subtitle position")}
                       value={String(subtitleStyle.position)}
                       onChange={(event) =>
                         onSubtitleStyleChange({
@@ -619,15 +686,15 @@ export function PlayerOptions({
                         })
                       }
                     >
-                      <option value="4">Low</option>
-                      <option value="10">Standard</option>
-                      <option value="20">High</option>
+                      <option value="4">{t("Low")}</option>
+                      <option value="10">{t("Standard")}</option>
+                      <option value="20">{t("High")}</option>
                     </select>
                   </label>
                   <label>
-                    Outline
+                    {t("Outline")}
                     <select
-                      aria-label="Subtitle outline"
+                      aria-label={t("Subtitle outline")}
                       value={
                         subtitleStyle.outline === "none"
                           ? "none"
@@ -648,15 +715,15 @@ export function PlayerOptions({
                         });
                       }}
                     >
-                      <option value="strong">Strong</option>
-                      <option value="soft">Soft</option>
-                      <option value="none">None</option>
+                      <option value="strong">{t("Strong")}</option>
+                      <option value="soft">{t("Soft")}</option>
+                      <option value="none">{t("None")}</option>
                     </select>
                   </label>
                   <label>
-                    Background
+                    {t("Background")}
                     <select
-                      aria-label="Subtitle background"
+                      aria-label={t("Subtitle background")}
                       value={subtitleStyle.background}
                       onChange={(event) =>
                         onSubtitleStyleChange({
@@ -665,9 +732,13 @@ export function PlayerOptions({
                         })
                       }
                     >
-                      <option value="rgba(8, 6, 12, 0)">None</option>
-                      <option value="rgba(8, 6, 12, 0.55)">Soft box</option>
-                      <option value="rgba(0, 0, 0, 0.86)">Solid box</option>
+                      <option value="rgba(8, 6, 12, 0)">{t("None")}</option>
+                      <option value="rgba(8, 6, 12, 0.55)">
+                        {t("Soft box")}
+                      </option>
+                      <option value="rgba(0, 0, 0, 0.86)">
+                        {t("Solid box")}
+                      </option>
                     </select>
                   </label>
                 </div>
@@ -678,9 +749,9 @@ export function PlayerOptions({
         {panel === "settings" && (
           <>
             <label className="player-setting">
-              Playback speed
+              {t("Playback speed")}
               <select
-                aria-label="Playback speed"
+                aria-label={t("Playback speed")}
                 value={speed}
                 onChange={(e) => {
                   const value = Number(e.target.value);
@@ -691,16 +762,16 @@ export function PlayerOptions({
               >
                 {[0.5, 0.75, 1, 1.25, 1.5, 2].map((s) => (
                   <option value={s} key={s}>
-                    {s === 1 ? "Normal · 1×" : `${s}×`}
+                    {s === 1 ? t("Normal · 1×") : `${s}×`}
                   </option>
                 ))}
               </select>
             </label>
             {onAudioEnhancementChange && (
               <label className="player-setting">
-                Audio enhancement
+                {t("Audio enhancement")}
                 <select
-                  aria-label="Audio enhancement"
+                  aria-label={t("Audio enhancement")}
                   value={audioEnhancement}
                   onChange={(event) =>
                     onAudioEnhancementChange(
@@ -711,7 +782,7 @@ export function PlayerOptions({
                   {(Object.keys(AUDIO_ENHANCEMENTS) as AudioEnhancement[]).map(
                     (key) => (
                       <option key={key} value={key}>
-                        {AUDIO_ENHANCEMENTS[key].label}
+                        {t(AUDIO_ENHANCEMENTS[key].label)}
                       </option>
                     ),
                   )}
@@ -720,14 +791,14 @@ export function PlayerOptions({
             )}
             {audioEnhancement !== "off" && (
               <p className="player-panel-note">
-                {AUDIO_ENHANCEMENTS[audioEnhancement].description}
+                {t(AUDIO_ENHANCEMENTS[audioEnhancement].description)}
               </p>
             )}
             {onVideoShaderChange && (
               <label className="player-setting">
-                Video effect
+                {t("Video effect")}
                 <select
-                  aria-label="Video effect"
+                  aria-label={t("Video effect")}
                   value={videoShader}
                   onChange={(event) =>
                     onVideoShaderChange(
@@ -738,7 +809,7 @@ export function PlayerOptions({
                   {(Object.keys(VIDEO_SHADERS) as VideoShaderPreset[]).map(
                     (key) => (
                       <option key={key} value={key}>
-                        {VIDEO_SHADERS[key].label}
+                        {t(VIDEO_SHADERS[key].label)}
                       </option>
                     ),
                   )}
@@ -747,13 +818,13 @@ export function PlayerOptions({
             )}
             {videoShader !== "off" && (
               <p className="player-panel-note">
-                {VIDEO_SHADERS[videoShader].description}
+                {t(VIDEO_SHADERS[videoShader].description)}
               </p>
             )}
             <label className="player-setting">
-              Quality
+              {t("Quality")}
               <select
-                aria-label="Video quality limit"
+                aria-label={t("Video quality limit")}
                 value={quality}
                 disabled={
                   playback.phase === "error" ||
@@ -766,24 +837,29 @@ export function PlayerOptions({
                   })
                 }
               >
-                <option value="auto">Auto · fit this device</option>
-                <option value="data-saver">Save data · up to 360p</option>
-                <option value="stable">Smoothness · larger buffer</option>
-                <option value="720p">Up to 720p</option>
-                <option value="1080p">Up to 1080p</option>
+                <option value="auto">{t("Auto · fit this device")}</option>
+                <option value="data-saver">
+                  {t("Save data · up to 360p")}
+                </option>
+                <option value="stable">
+                  {t("Smoothness · larger buffer")}
+                </option>
+                <option value="720p">{t("Up to 720p")}</option>
+                <option value="1080p">{t("Up to 1080p")}</option>
               </select>
             </label>
             {!adaptiveService &&
               !["hls.js", "Shaka DASH"].includes(playback.engine) && (
                 <p className="player-panel-note">
-                  Original source quality. Choose another stream to change
-                  resolution.
+                  {t(
+                    "Original source quality. Choose another stream to change resolution.",
+                  )}
                 </p>
               )}
             <label className="player-setting">
-              Watch with
+              {t("Watch with")}
               <select
-                aria-label="Video player"
+                aria-label={t("Video player")}
                 value={player}
                 onChange={(e) => {
                   const value = e.target.value as typeof player;
@@ -791,10 +867,10 @@ export function PlayerOptions({
                   app.setPrefs({ player: value });
                 }}
               >
-                <option value="mochi">Mochi Player</option>
-                <option value="native">Browser controls</option>
-                <option value="mpv">mpv · desktop</option>
-                <option value="vlc">VLC · desktop</option>
+                <option value="mochi">{t("Mochi Player")}</option>
+                <option value="native">{t("Browser controls")}</option>
+                <option value="mpv">{t("mpv · desktop")}</option>
+                <option value="vlc">{t("VLC · desktop")}</option>
               </select>
             </label>
             {(player === "mpv" || player === "vlc") && (
@@ -804,25 +880,27 @@ export function PlayerOptions({
                   external().catch((e) => setExternalError(e.message))
                 }
               >
-                <ExternalLink size={16} /> Open {player}
+                <ExternalLink size={16} /> {t("Open {player}", { player })}
               </button>
             )}
             <div className="player-panel-divider" />
             <button
               className="player-link"
-              aria-label="Playback diagnostics"
+              aria-label={t("Playback diagnostics")}
               aria-expanded={diagnostics}
               onClick={() => {
                 setDiagnostics(!diagnostics);
                 closePanel();
               }}
             >
-              <Activity size={16} /> Playback health <ChevronRight size={16} />
+              <Activity size={16} /> {t("Playback health")}{" "}
+              <ChevronRight size={16} />
             </button>
             <p className="player-panel-note player-shortcuts">
-              Space / K · Play or pause
-              <br />← / → · Seek 10 seconds &nbsp; M · Mute &nbsp; F ·
-              Fullscreen
+              {t("Space / K · Play or pause")}
+              <br />
+              {t("← / → · Seek 10 seconds")} &nbsp; {t("M · Mute")} &nbsp;{" "}
+              {t("F · Fullscreen")}
             </p>
           </>
         )}

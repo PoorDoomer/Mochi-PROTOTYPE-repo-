@@ -24,6 +24,7 @@ import { SubtitleOverlay } from "../components/SubtitleOverlay";
 import { VideoShaderCanvas } from "../components/VideoShaderCanvas";
 import type { ArtworkMedia } from "../core/artwork";
 import { useApp } from "../core/Store";
+import { translator } from "../core/i18n";
 import { PlaybackSession, emptyPlayback } from "./PlaybackSession";
 import type { PlaybackQuality, PlaybackMetrics } from "../core/playback";
 import {
@@ -131,6 +132,10 @@ export function VideoPlayer({
   skipSegments?: import("../player-core/index.ts").PlaybackSegment[];
 }) {
   const app = useApp();
+  const t = translator(app.prefs.language);
+  const localSubtitleTrackLabel = t("Local subtitle");
+  const addonSubtitleTrackLabel = t("Addon subtitles");
+  const secondarySubtitleTrackLabel = t("Secondary subtitles");
   const native = useDesktopMedia(
     originalSource,
     resumeSeconds,
@@ -213,7 +218,7 @@ export function VideoPlayer({
     try {
       const response = await fetch(subtitle);
       if (!response.ok)
-        throw Error("The subtitle could not be prepared for syncing.");
+        throw Error(t("The subtitle could not be prepared for syncing."));
       const subtitleText = await response.text();
       if (state.cancelled) return;
       let options: {
@@ -228,12 +233,12 @@ export function VideoPlayer({
           !bridge.writeSubtitleMedia ||
           !bridge.endSubtitleMedia
         )
-          throw Error("Subtitle sync is unavailable in this build.");
+          throw Error(t("Subtitle sync is unavailable in this build."));
         const { uploadId } = await bridge.beginSubtitleMedia();
         state.uploadId = uploadId;
         const media = await fetch(originalSource);
         if (!media.ok || !media.body)
-          throw Error("The local video could not be read for syncing.");
+          throw Error(t("The local video could not be read for syncing."));
         const total = Number(media.headers.get("content-length")) || 0;
         let written = 0;
         const reader = media.body.getReader();
@@ -256,7 +261,7 @@ export function VideoPlayer({
               requestId,
               stage: "preparing",
               progress: Math.min(0.4, (written / total) * 0.4),
-              detail: "Preparing local video",
+              detail: t("Preparing local video"),
             });
           }
         };
@@ -286,7 +291,7 @@ export function VideoPlayer({
       const result = await bridge.syncSubtitles(options);
       if (state.cancelled || syncRequest.current?.id !== requestId) return;
       if (!result?.text?.trim())
-        throw Error("OpenSubtitles Sync returned an empty subtitle.");
+        throw Error(t("OpenSubtitles Sync returned an empty subtitle."));
       const url = URL.createObjectURL(
         new Blob([result.text], { type: "text/vtt" }),
       );
@@ -299,7 +304,7 @@ export function VideoPlayer({
     } catch (error) {
       if (!state.cancelled && syncRequest.current?.id === requestId) {
         setSyncError(
-          (error as Error).message || "Subtitle sync failed. Try again.",
+          (error as Error).message || t("Subtitle sync failed. Try again."),
         );
         setSyncProgress(null);
         setSyncState("idle");
@@ -540,14 +545,14 @@ export function VideoPlayer({
     ) || native.loading;
   const initialWaiting = native.loading || playback.phase === "loading";
   const loadingLabel = native.loading
-    ? "Preparing audio & playback…"
+    ? t("Preparing audio & playback…")
     : playback.phase === "recovering"
       ? playback.message
       : playback.phase === "seeking"
-        ? "Finding your frame…"
+        ? t("Finding your frame…")
         : playback.phase === "buffering"
-          ? "Buffering…"
-          : "Preparing playback…";
+          ? t("Buffering…")
+          : t("Preparing playback…");
   const audio = native.enabled ? native.info?.audio || [] : playback.audio,
     audioId = native.enabled ? (native.info?.audioId ?? -1) : playback.audioId;
   const selectedAudio = audio.find((track) => track.id === audioId);
@@ -558,15 +563,17 @@ export function VideoPlayer({
     ? languageName(selectedAudio.language) || selectedAudio.name
     : "";
   const subtitleLabel = subtitleLoading
-    ? "Loading…"
+    ? t("Loading…")
     : subtitleError
-      ? "Retry"
+      ? t("Retry")
       : localSubtitle
         ? localSubtitle.label
         : syncedActive
         ? (selectedTrack
             ? languageName(selectedTrack.lang || "") || selectedTrack.label
-            : "Synced") + " · Synced"
+            : t("Synced")) +
+          " · " +
+          t("Synced")
         : selectedTrack
           ? languageName(selectedTrack.lang || "") || selectedTrack.label
           : embeddedTracks.find((t) => t.id === embeddedSubtitle)?.name;
@@ -615,9 +622,10 @@ export function VideoPlayer({
     const tracks = videoRef.current?.textTracks;
     if (!tracks) return;
     for (const track of Array.from(tracks)) {
-      track.mode = track.label === "Local subtitle" ? "hidden" : "disabled";
+      track.mode =
+        track.label === localSubtitleTrackLabel ? "hidden" : "disabled";
     }
-  }, [localSubtitle]);
+  }, [localSubtitle, localSubtitleTrackLabel]);
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -682,7 +690,7 @@ export function VideoPlayer({
           })
           .catch(() => {
             if (!cancelled && session.current === active)
-              setExternalError("Press Play to continue.");
+              setExternalError(t("Press Play to continue."));
           });
       });
     return () => {
@@ -765,7 +773,7 @@ export function VideoPlayer({
             if (session.current !== current || error?.name === "AbortError")
               return;
             setExternalError(
-              "Press Play to allow playback, or choose another stream.",
+              t("Press Play to allow playback, or choose another stream."),
             );
           })
         : current.pause();
@@ -827,7 +835,7 @@ export function VideoPlayer({
     if (tracks)
       for (let i = 0; i < tracks.length; i++) {
         const track = tracks[i];
-        if (track.label === "Secondary subtitles") {
+        if (track.label === secondarySubtitleTrackLabel) {
           track.mode = secondarySubtitle ? "hidden" : "disabled";
           continue;
         }
@@ -837,16 +845,16 @@ export function VideoPlayer({
   async function loadLocalSubtitle(file: File) {
     const extension = file.name.toLowerCase().split(".").pop() || "";
     if (!["srt", "vtt", "ass", "ssa"].includes(extension)) {
-      setExternalError("Drop an .srt, .vtt, .ass or .ssa subtitle file.");
+      setExternalError(t("Drop an .srt, .vtt, .ass or .ssa subtitle file."));
       return;
     }
     if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
-      setExternalError("Subtitle files must be smaller than 5 MB.");
+      setExternalError(t("Subtitle files must be smaller than 5 MB."));
       return;
     }
     try {
       const cues = parseSubtitles(new Uint8Array(await file.arrayBuffer()));
-      if (!cues.length) throw Error("No timed subtitle cues were found.");
+      if (!cues.length) throw Error(t("No timed subtitle cues were found."));
       const url = URL.createObjectURL(
         new Blob([toVtt(cues)], { type: "text/vtt;charset=utf-8" }),
       );
@@ -856,7 +864,7 @@ export function VideoPlayer({
       setLocalSubtitle({ url, label: file.name.slice(0, 120) });
     } catch (error) {
       setExternalError(
-        (error as Error).message || "The subtitle file could not be loaded.",
+        (error as Error).message || t("The subtitle file could not be loaded."),
       );
     }
   }
@@ -872,14 +880,17 @@ export function VideoPlayer({
     if (!tracks) return;
     const read = () =>
       setEmbeddedTracks(
-        Array.from(tracks).flatMap((t, id) =>
-          t.label === "Addon subtitles" || t.label === "Secondary subtitles"
+        Array.from(tracks).flatMap((track, id) =>
+          track.label === addonSubtitleTrackLabel ||
+          track.label === secondarySubtitleTrackLabel
             ? []
             : [
                 {
                   id,
                   name:
-                    t.label || languageName(t.language) || `Track ${id + 1}`,
+                    track.label ||
+                    languageName(track.language) ||
+                    t("Track {number}", { number: id + 1 }),
                 },
               ],
         ),
@@ -891,13 +902,20 @@ export function VideoPlayer({
       tracks.removeEventListener("addtrack", read);
       tracks.removeEventListener("removetrack", read);
     };
-  }, [source, nativeSubtitleKey]);
+  }, [
+    source,
+    nativeSubtitleKey,
+    addonSubtitleTrackLabel,
+    secondarySubtitleTrackLabel,
+  ]);
   async function external() {
     setExternalError("");
     const bridge = window.mochiDesktop;
     if (!bridge) {
       setExternalError(
-        "Install Mochi Desktop to launch mpv or VLC. You can also copy this stream URL into your preferred player.",
+        t(
+          "Install Mochi Desktop to launch mpv or VLC. You can also copy this stream URL into your preferred player.",
+        ),
       );
       return;
     }
@@ -919,9 +937,9 @@ export function VideoPlayer({
           fullscreen: !!document.fullscreenElement,
         });
         if (!result.ok)
-          setExternalError(result.error || "mpv could not start.");
+          setExternalError(result.error || t("mpv could not start."));
       } catch (error) {
-        setExternalError((error as Error).message || "mpv could not start.");
+        setExternalError((error as Error).message || t("mpv could not start."));
       }
       return;
     }
@@ -932,13 +950,15 @@ export function VideoPlayer({
       if (Number(response.headers.get("content-length")) > budget) {
         await response.body?.cancel();
         throw Error(
-          "This imported file is too large to hand to another player. Open the original file directly in " +
-            player +
-            ".",
+          t(
+            "This imported file is too large to hand to another player. Open the original file directly in {player}.",
+            { player },
+          ),
         );
       }
       const reader = response.body?.getReader();
-      if (!reader) throw Error("The imported file could not be read.");
+      if (!reader)
+        throw Error(t("The imported file could not be read."));
       const chunks: Uint8Array[] = [];
       let size = 0;
       try {
@@ -948,7 +968,9 @@ export function VideoPlayer({
           size += chunk.value.length;
           if (size > budget)
             throw Error(
-              "Open this large original file directly in " + player + ".",
+              t("Open this large original file directly in {player}.", {
+                player,
+              }),
             );
           chunks.push(chunk.value);
         }
@@ -966,7 +988,7 @@ export function VideoPlayer({
     } else result = await bridge.playExternal({ player, url: originalSource });
     if (!result.ok)
       setExternalError(
-        result.error || "Install the selected player and try again.",
+        result.error || t("Install the selected player and try again."),
       );
   }
   const full = async () => {
@@ -982,10 +1004,10 @@ export function VideoPlayer({
       else if (document.fullscreenEnabled && box.current?.requestFullscreen)
         await box.current.requestFullscreen();
       else if (v?.webkitEnterFullscreen) v.webkitEnterFullscreen();
-      else setExternalError("Fullscreen is unavailable in this browser.");
+      else setExternalError(t("Fullscreen is unavailable in this browser."));
     } catch {
       setExternalError(
-        "Fullscreen could not open. Playback is still available.",
+        t("Fullscreen could not open. Playback is still available."),
       );
     }
   };
@@ -998,12 +1020,16 @@ export function VideoPlayer({
     if (document.pictureInPictureElement)
       void document
         .exitPictureInPicture()
-        .catch(() => setExternalError("Picture in picture could not close."));
+        .catch(() =>
+          setExternalError(t("Picture in picture could not close.")),
+        );
     else if (document.pictureInPictureEnabled && v?.requestPictureInPicture)
       void v
         .requestPictureInPicture()
         .catch(() =>
-          setExternalError("Picture in picture is unavailable for this media."),
+          setExternalError(
+            t("Picture in picture is unavailable for this media."),
+          ),
         );
     else if (v?.webkitSetPresentationMode)
       v.webkitSetPresentationMode("picture-in-picture");
@@ -1016,7 +1042,9 @@ export function VideoPlayer({
     const video = videoRef.current;
     if (next !== "off" && video && !canProcessAudio(video)) {
       setExternalError(
-        "Audio enhancement is unavailable for this cross-origin stream. Try the native player or a same-origin stream.",
+        t(
+          "Audio enhancement is unavailable for this cross-origin stream. Try the native player or a same-origin stream.",
+        ),
       );
       return;
     }
@@ -1043,7 +1071,9 @@ export function VideoPlayer({
     const video = videoRef.current;
     if (next !== "off" && video && !canProcessVideo(video)) {
       setExternalError(
-        "Video effects are unavailable for this cross-origin stream. Try the native player or mpv.",
+        t(
+          "Video effects are unavailable for this cross-origin stream. Try the native player or mpv.",
+        ),
       );
       return;
     }
@@ -1314,7 +1344,7 @@ export function VideoPlayer({
       ref={box}
       tabIndex={0}
       role="group"
-      aria-label="Mochi video player"
+      aria-label={t("Mochi video player")}
       data-engine={playback.engine}
       onKeyDown={handleKeyDown}
       onDragOver={(event) => {
@@ -1333,7 +1363,7 @@ export function VideoPlayer({
           /\.(?:srt|vtt|ass|ssa)$/i.test(entry.name),
         );
         if (file) void loadLocalSubtitle(file);
-        else setExternalError("Drop an .srt, .vtt, .ass or .ssa subtitle file.");
+        else setExternalError(t("Drop an .srt, .vtt, .ass or .ssa subtitle file."));
       }}
     >
       <div className="player-stage">
@@ -1374,7 +1404,7 @@ export function VideoPlayer({
               ref={activateSubtitle}
               default
               kind="subtitles"
-              label="Addon subtitles"
+              label={addonSubtitleTrackLabel}
               srcLang="en"
               src={activeSubtitle}
               onLoad={adjustCues}
@@ -1384,7 +1414,7 @@ export function VideoPlayer({
             <track
               key={`secondary-${secondarySubtitle}`}
               kind="subtitles"
-              label="Secondary subtitles"
+              label={secondarySubtitleTrackLabel}
               srcLang="und"
               src={secondarySubtitle}
               onLoad={(event) => {
@@ -1407,7 +1437,7 @@ export function VideoPlayer({
             <track
               key={localSubtitle.url}
               kind="subtitles"
-              label="Local subtitle"
+              label={localSubtitleTrackLabel}
               srcLang="und"
               src={localSubtitle.url}
               onLoad={(event) => {
@@ -1419,7 +1449,7 @@ export function VideoPlayer({
         </video>
         {dropActive && (
           <div className="player-drop-zone" role="status">
-            Drop subtitle file to add it locally
+            {t("Drop subtitle file to add it locally")}
           </div>
         )}
         <VideoShaderCanvas
@@ -1470,15 +1500,15 @@ export function VideoPlayer({
             stage: "media-inspection",
             code: playbackFailureCode(native.error, "media-inspection"),
             elapsed: native.elapsed,
-          }).catch(() => app.toast("Could not copy the playback report."))}>Copy playback report</button>
+          }).catch(() => app.toast(t("Could not copy the playback report.")))}>{t("Copy playback report")}</button>
           <button className="button" onClick={() => void native.retry()}>
-            <RefreshCw size={14} /> Retry playback
+            <RefreshCw size={14} /> {t("Retry playback")}
           </button>
           <button
             className="button"
             onClick={(e) => openPanel("settings", e.currentTarget)}
           >
-            Choose another player
+            {t("Choose another player")}
           </button>
         </div>
       )}
@@ -1497,13 +1527,13 @@ export function VideoPlayer({
               } else setRetryVersion((v) => v + 1);
             }}
           >
-            <RefreshCw size={14} /> Retry playback
+            <RefreshCw size={14} /> {t("Retry playback")}
           </button>
         </div>
       )}
         {boosted && (
           <span className="player-boost-pill" role="status">
-            2× » fast forward
+            {t("2× » fast forward")}
           </span>
         )}
         {skipSegment && skipDismissed !== skipKey && (
@@ -1519,7 +1549,10 @@ export function VideoPlayer({
         {showNext && nextEpisode && (
           <div className="player-next-card" role="status" aria-live="polite">
             <span className="player-next-eyebrow">
-              Up next {nextCountdown ? `· ${nextCountdown}s` : ""}
+              {t("Up next")}{" "}
+              {nextCountdown
+                ? t("· {seconds}s", { seconds: nextCountdown })
+                : ""}
             </span>
             <strong>{nextEpisode.title}</strong>
             <div className="player-next-actions">
@@ -1528,14 +1561,14 @@ export function VideoPlayer({
                 className="player-next-play"
                 onClick={() => nextEpisode.onPlay()}
               >
-                <Play size={14} /> Play now
+                <Play size={14} /> {t("Play now")}
               </button>
               <button
                 type="button"
                 className="player-next-dismiss"
                 onClick={() => setNextDismissed(true)}
               >
-                Cancel
+                {t("Cancel")}
               </button>
             </div>
           </div>
@@ -1587,8 +1620,11 @@ export function VideoPlayer({
                   "--played": `${playedPct}%`,
                 } as React.CSSProperties
               }
-              aria-label="Video position"
-              aria-valuetext={`${clock(seekPreview ?? time)} of ${clock(duration)}`}
+              aria-label={t("Video position")}
+              aria-valuetext={t("{current} of {duration}", {
+                current: clock(seekPreview ?? time),
+                duration: clock(duration),
+              })}
               type="range"
               min="0"
               max={Number.isFinite(duration) && duration > 0 ? duration : 1}
@@ -1659,8 +1695,8 @@ export function VideoPlayer({
           {player !== "native" && (
             <>
               <button
-                aria-label={playing ? "Pause video" : "Play video"}
-                title={playing ? "Pause (K)" : "Play (K)"}
+                aria-label={playing ? t("Pause video") : t("Play video")}
+                title={playing ? t("Pause (K)") : t("Play (K)")}
                 disabled={!source}
                 onClick={toggle}
               >
@@ -1668,8 +1704,8 @@ export function VideoPlayer({
               </button>
               <button
                 className="player-skip"
-                aria-label="Rewind 10 seconds"
-                title="Back 10 seconds"
+                aria-label={t("Rewind 10 seconds")}
+                title={t("Back 10 seconds")}
                 onClick={() => seek(-10)}
               >
                 <RotateCcw size={20} />
@@ -1677,8 +1713,8 @@ export function VideoPlayer({
               </button>
               <button
                 className="player-skip"
-                aria-label="Forward 10 seconds"
-                title="Forward 10 seconds"
+                aria-label={t("Forward 10 seconds")}
+                title={t("Forward 10 seconds")}
                 onClick={() => seek(10)}
               >
                 <RotateCw size={20} />
@@ -1690,9 +1726,13 @@ export function VideoPlayer({
               <div className="player-volume-group">
                 <button
                   aria-label={
-                    muted || volume === 0 ? "Unmute video" : "Mute video"
+                    muted || volume === 0
+                      ? t("Unmute video")
+                      : t("Mute video")
                   }
-                  title={muted || volume === 0 ? "Unmute (M)" : "Mute (M)"}
+                  title={
+                    muted || volume === 0 ? t("Unmute (M)") : t("Mute (M)")
+                  }
                   onClick={toggleSound}
                 >
                   {muted || volume === 0 ? (
@@ -1702,7 +1742,7 @@ export function VideoPlayer({
                   )}
                 </button>
                 <input
-                  aria-label="Video volume"
+                  aria-label={t("Video volume")}
                   className="player-volume"
                   type="range"
                   min="0"
@@ -1722,22 +1762,23 @@ export function VideoPlayer({
           <div className="player-tools">
             <button
               data-player-panel
-              aria-label="Audio"
-              title="Audio languages"
+              aria-label={t("Audio")}
+              title={t("Audio languages")}
               aria-expanded={panel === "audio"}
               aria-controls="player-options"
               onClick={(e) => openPanel("audio", e.currentTarget)}
             >
               <Headphones size={20} />
               <span>
-                Audio{audio.length > 1 ? " · " + audio.length : ""}
+                {t("Audio")}
+                {audio.length > 1 ? " · " + audio.length : ""}
                 {audioLabel && <small>{audioLabel}</small>}
               </span>
             </button>
             <button
               data-player-panel
-              aria-label="Subtitles"
-              title="Subtitles"
+              aria-label={t("Subtitles")}
+              title={t("Subtitles")}
               aria-expanded={panel === "subtitles"}
               aria-controls="player-options"
               className={
@@ -1747,26 +1788,28 @@ export function VideoPlayer({
             >
               <Captions size={20} />
               <span>
-                Subtitles<small>{subtitleLabel || "Off"}</small>
+                {t("Subtitles")}
+                <small>{subtitleLabel || t("Off")}</small>
               </span>
             </button>
             <button
               data-player-panel
-              aria-label="Player settings"
-              title="Player settings"
+              aria-label={t("Player settings")}
+              title={t("Player settings")}
               aria-expanded={panel === "settings"}
               aria-controls="player-options"
               onClick={(e) => openPanel("settings", e.currentTarget)}
             >
               <Settings2 size={20} />
               <span>
-                Settings<small>{speed}× speed</small>
+                {t("Settings")}
+                <small>{t("{speed}× speed", { speed })}</small>
               </span>
             </button>
             <button
               className="player-pip"
-              aria-label="Picture in picture"
-              title="Picture in picture"
+              aria-label={t("Picture in picture")}
+              title={t("Picture in picture")}
               onClick={pip}
               disabled={
                 !(
@@ -1779,8 +1822,8 @@ export function VideoPlayer({
               <PictureInPicture2 size={20} />
             </button>
             <button
-              aria-label="Fullscreen video"
-              title="Fullscreen (F)"
+              aria-label={t("Fullscreen video")}
+              title={t("Fullscreen (F)")}
               onClick={full}
             >
               <Maximize size={20} />
@@ -1792,13 +1835,13 @@ export function VideoPlayer({
         <section
           className="player-shortcuts-sheet"
           role="dialog"
-          aria-label="Keyboard shortcuts"
+          aria-label={t("Keyboard shortcuts")}
         >
           <header>
-            <strong>Keyboard shortcuts</strong>
+            <strong>{t("Keyboard shortcuts")}</strong>
             <button
               type="button"
-              aria-label="Close keyboard shortcuts"
+              aria-label={t("Close keyboard shortcuts")}
               onClick={() => setShortcutsOpen(false)}
             >
               ×
@@ -1806,33 +1849,33 @@ export function VideoPlayer({
           </header>
           <dl>
             <dt>Space / K</dt>
-            <dd>Play or pause</dd>
+            <dd>{t("Play or pause")}</dd>
             <dt>J / L · ← / →</dt>
-            <dd>Back / forward 10 seconds</dd>
-            <dt>↑ / ↓ or wheel</dt>
-            <dd>Volume</dd>
-            <dt>Double click</dt>
-            <dd>Fullscreen</dd>
-            <dt>Hold click</dt>
-            <dd>2× fast forward</dd>
+            <dd>{t("Back / forward 10 seconds")}</dd>
+            <dt>{t("↑ / ↓ or wheel")}</dt>
+            <dd>{t("Volume")}</dd>
+            <dt>{t("Double click")}</dt>
+            <dd>{t("Fullscreen")}</dd>
+            <dt>{t("Hold click")}</dt>
+            <dd>{t("2× fast forward")}</dd>
             <dt>0–9</dt>
-            <dd>Jump to 0–90%</dd>
+            <dd>{t("Jump to 0–90%")}</dd>
             <dt>C · V</dt>
-            <dd>Toggle / cycle subtitles</dd>
+            <dd>{t("Toggle / cycle subtitles")}</dd>
             <dt>G / H</dt>
-            <dd>Subtitle sync ±100 ms</dd>
+            <dd>{t("Subtitle sync ±100 ms")}</dd>
             <dt>B</dt>
-            <dd>Next audio track</dd>
+            <dd>{t("Next audio track")}</dd>
             <dt>A</dt>
-            <dd>Cycle aspect ratio</dd>
+            <dd>{t("Cycle aspect ratio")}</dd>
             <dt>S</dt>
-            <dd>Skip intro / outro</dd>
+            <dd>{t("Skip intro / outro")}</dd>
             <dt>[ / ]</dt>
-            <dd>Playback speed</dd>
+            <dd>{t("Playback speed")}</dd>
             <dt>Shift + N</dt>
-            <dd>Play next episode</dd>
+            <dd>{t("Play next episode")}</dd>
             <dt>M · F · I</dt>
-            <dd>Mute · fullscreen · diagnostics</dd>
+            <dd>{t("Mute · fullscreen · diagnostics")}</dd>
           </dl>
         </section>
       )}
@@ -1898,78 +1941,102 @@ export function VideoPlayer({
       {diagnostics && (
         <section
           className="player-diagnostics"
-          aria-label="Playback diagnostics panel"
+          aria-label={t("Playback diagnostics panel")}
         >
-          <h3>Playback health · {playback.engine}</h3>
+          <h3>
+            {t("Playback health · {engine}", { engine: playback.engine })}
+          </h3>
           <dl>
-            <dt>State</dt>
+            <dt>{t("State")}</dt>
             <dd>{playback.phase}</dd>
-            <dt>Picture</dt>
-            <dd>{playback.resolution || "Waiting for media"}</dd>
-            <dt>Buffer ahead</dt>
-            <dd>{playback.buffered.toFixed(1)} seconds</dd>
-            <dt>Estimated bandwidth</dt>
+            <dt>{t("Picture")}</dt>
+            <dd>{playback.resolution || t("Waiting for media")}</dd>
+            <dt>{t("Buffer ahead")}</dt>
+            <dd>
+              {t("{seconds} seconds", {
+                seconds: playback.buffered.toFixed(1),
+              })}
+            </dd>
+            <dt>{t("Estimated bandwidth")}</dt>
             <dd>
               {playback.bandwidth
-                ? (playback.bandwidth / 1e6).toFixed(2) + " Mbps"
-                : "Managed by the browser"}
+                ? t("{speed} Mbps", {
+                    speed: (playback.bandwidth / 1e6).toFixed(2),
+                  })
+                : t("Managed by the browser")}
             </dd>
-            <dt>First presented frame</dt>
+            <dt>{t("First presented frame")}</dt>
             <dd>
               {metrics?.startupMs === null || !metrics
-                ? "Not measured yet"
-                : Math.round(metrics.startupMs) + " ms"}
+                ? t("Not measured yet")
+                : t("{ms} ms", { ms: Math.round(metrics.startupMs) })}
             </dd>
-            <dt>Last seek</dt>
+            <dt>{t("Last seek")}</dt>
             <dd>
               {metrics?.lastSeekMs == null
-                ? "Not measured yet"
-                : Math.round(metrics.lastSeekMs) + " ms"}
+                ? t("Not measured yet")
+                : t("{ms} ms", { ms: Math.round(metrics.lastSeekMs) })}
             </dd>
-            <dt>Rebuffers</dt>
+            <dt>{t("Rebuffers")}</dt>
             <dd>
               {metrics?.rebufferCount || 0} ·{" "}
-              {((metrics?.rebufferMs || 0) / 1000).toFixed(2)} seconds
+              {t("{seconds} seconds", {
+                seconds: ((metrics?.rebufferMs || 0) / 1000).toFixed(2),
+              })}
             </dd>
-            <dt>Dropped frames</dt>
+            <dt>{t("Dropped frames")}</dt>
             <dd>
               {metrics?.droppedFrames == null
-                ? "Unavailable"
+                ? t("Unavailable")
                 : metrics.droppedFrames + " / " + metrics.totalFrames}
             </dd>
             {native.stats && (
               <>
-                <dt>Swarm peers</dt>
+                <dt>{t("Swarm peers")}</dt>
                 <dd>
-                  {native.stats.peers ?? 0} connected ·{" "}
-                  {native.stats.seeders ?? 0} seeders
+                  {t("{peers} connected · {seeders} seeders", {
+                    peers: native.stats.peers ?? 0,
+                    seeders: native.stats.seeders ?? 0,
+                  })}
                   {typeof native.stats.downBps === "number"
-                    ? ` · ${(native.stats.downBps / 1048576).toFixed(2)} MB/s`
+                    ? " · " +
+                      t("{speed} MB/s", {
+                        speed: (native.stats.downBps / 1048576).toFixed(2),
+                      })
                     : ""}
                 </dd>
-                <dt>Torrent cache</dt>
+                <dt>{t("Torrent cache")}</dt>
                 <dd>
-                  {((native.stats.residentBytes || 0) / 1048576).toFixed(1)} MB
-                  resident ·{" "}
-                  {((native.stats.receivedBytes || 0) / 1048576).toFixed(1)} MB
-                  received
+                  {t("{resident} MB resident · {received} MB received", {
+                    resident: (
+                      (native.stats.residentBytes || 0) / 1048576
+                    ).toFixed(1),
+                    received: (
+                      (native.stats.receivedBytes || 0) / 1048576
+                    ).toFixed(1),
+                  })}
                   {native.stats.cacheCapacity
-                    ? ` / ${(native.stats.cacheCapacity / 1048576).toFixed(0)} MB budget`
+                    ? " / " +
+                      t("{budget} MB budget", {
+                        budget: (
+                          native.stats.cacheCapacity / 1048576
+                        ).toFixed(0),
+                      })
                     : ""}
                 </dd>
-                <dt>Header + index</dt>
+                <dt>{t("Header + index")}</dt>
                 <dd>
                   {native.stats.headTailReady
-                    ? "Ready (head + tail cached)"
-                    : "Prefetching head + tail"}
+                    ? t("Ready (head + tail cached)")
+                    : t("Prefetching head + tail")}
                 </dd>
               </>
             )}
           </dl>
           <p>
-            Local measurements. Startup, seeking, pauses and hidden tabs are
-            excluded from rebuffer counts. Frame drops can also occur during
-            seeks. Decoder hardware and total memory are not exposed here.
+            {t(
+              "Local measurements. Startup, seeking, pauses and hidden tabs are excluded from rebuffer counts. Frame drops can also occur during seeks. Decoder hardware and total memory are not exposed here.",
+            )}
           </p>
           <button
             className="button small"
@@ -1990,11 +2057,12 @@ export function VideoPlayer({
               setTimeout(() => URL.revokeObjectURL(url), 1000);
             }}
           >
-            Export private diagnostics
+            {t("Export private diagnostics")}
           </button>
           <p className="small-note">
-            The report contains no source URLs, service keys, media titles or
-            filenames.
+            {t(
+              "The report contains no source URLs, service keys, media titles or filenames.",
+            )}
           </p>
         </section>
       )}

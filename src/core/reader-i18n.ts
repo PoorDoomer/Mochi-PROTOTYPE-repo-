@@ -3,10 +3,17 @@ import { mangaReaderStrings } from "./reader-i18n/manga.ts";
 import { readerStrings } from "./reader-i18n/reader.ts";
 import { bookReaderStrings } from "./reader-i18n/books.ts";
 import { videoReaderStrings } from "./reader-i18n/video.ts";
+import { playerStrings } from "./reader-i18n/player.ts";
 
 export type ReaderDictionary = Record<string, string>;
 
-const maps = [mangaReaderStrings, readerStrings, bookReaderStrings, videoReaderStrings];
+const maps = [
+  mangaReaderStrings,
+  readerStrings,
+  bookReaderStrings,
+  videoReaderStrings,
+  playerStrings,
+];
 const merged: Record<string, ReaderDictionary> = {
   fr: Object.assign({}, ...maps.map((map) => map.fr)),
   es: Object.assign({}, ...maps.map((map) => map.es)),
