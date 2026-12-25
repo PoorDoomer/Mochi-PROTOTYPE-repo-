@@ -315,3 +315,26 @@ export function useModalHistory(close: () => void) {
     };
   }, []);
 }
+
+/**
+ * Pushes a transient history entry while an in-reader overlay is open so a
+ * browser Back press closes that overlay (settings, drawers, shortcuts) before
+ * leaving the reader. Dismissing the overlay normally pops the transient entry.
+ */
+export function useOverlayBack(open: boolean, close: () => void) {
+  const callback = useRef(close);
+  callback.current = close;
+  useEffect(() => {
+    if (!open) return;
+    const id = crypto.randomUUID();
+    history.pushState({ ...history.state, mochiDialog: id }, "");
+    const pop = () => {
+      if (history.state?.mochiDialog !== id) callback.current();
+    };
+    window.addEventListener("popstate", pop);
+    return () => {
+      window.removeEventListener("popstate", pop);
+      if (history.state?.mochiDialog === id) history.back();
+    };
+  }, [open]);
+}

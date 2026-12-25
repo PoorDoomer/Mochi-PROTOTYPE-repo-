@@ -153,11 +153,52 @@ test("CBZ supports paged swipes, keyboard turns and wide double-page spreads", a
   }
 });
 
-test("PDF fit, layout, night and crop settings persist when reopening", async () => {
-  test.skip(true, "PDF fit/layout/night/auto-crop are local component state and are not persisted in 5.5 (audit Phase 4 open).");
+test("PDF fit, layout, night and crop settings persist when reopening", async ({ page }) => {
+  await importAndOpen(page, "little.pdf");
+  await expect(page.getByLabel("PDF page", { exact: true })).toHaveValue("1");
+  await expect(page.locator('[data-pdf-page="0"]')).toHaveClass(/is-ready/, { timeout: 20000 });
+  await page.getByLabel("PDF fit", { exact: true }).selectOption("actual");
+  await page.getByLabel("PDF layout", { exact: true }).selectOption("continuous");
+  await page.getByRole("button", { name: "PDF night mode", exact: true }).click();
+  await page.getByRole("button", { name: "Crop PDF margins", exact: true }).click();
+  const saved = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("mochi.pdf.settings") || "{}"),
+  );
+  expect(saved).toMatchObject({
+    fit: "actual",
+    layout: "continuous",
+    night: true,
+    autoCrop: true,
+  });
+  await page.reload();
+  await expect(page.getByLabel("PDF fit", { exact: true })).toHaveValue("actual");
+  await expect(page.getByLabel("PDF layout", { exact: true })).toHaveValue("continuous");
+  await expect(
+    page.getByRole("button", { name: "PDF night mode", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    page.getByRole("button", { name: "Crop PDF margins", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
 });
 
-test("CBZ RTL ordering and smart landscape-solo spreads", async () => {
-  test.skip(true, "CBZ comic paging has no RTL or smart landscape-solo spread rules in 5.5 (audit Phase 4 open).");
+test("CBZ RTL ordering and smart landscape-solo spreads", async ({ page }) => {
+  await page.goto("/library");
+  await page.getByLabel("Import media files").setInputFiles("tests/fixtures/little-comic.cbz");
+  await expect(page.getByRole("status")).toContainText("Ready for offline");
+  await page.getByRole("button", { name: "Read now little-comic", exact: true }).click();
+  const reader = page.locator(".comic-reader");
+  await expect(page.getByAltText("Comic page 1", { exact: true })).toBeVisible();
+  await page.getByLabel("Comic reading direction", { exact: true }).selectOption("rtl");
+  await expect(reader).toHaveAttribute("data-comic-direction", "rtl");
+  await expect(
+    page.getByLabel("Keep cover page solo in spreads", { exact: true }),
+  ).toBeVisible();
+  if ((page.viewportSize()?.width || 0) > 900) {
+    await page.getByLabel("Double-page comic spreads on wide screens", { exact: true }).check();
+    await expect(page.locator(".comic-spread").first()).toHaveClass(/rtl/);
+    await expect
+      .poll(() => page.locator(".comic-spread img").count())
+      .toBeGreaterThan(0);
+  }
 });
 
