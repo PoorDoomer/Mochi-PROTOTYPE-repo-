@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-23T15:53:15.089Z",
+  "generatedAt": "2026-12-25T14:14:04.884Z",
   "node": "v26.12.1",
   "platform": "win32",
   "cpu": "13th Gen Intel(R) Core(TM) i7-1355U",
@@ -21,18 +21,18 @@
   "benchmark": {
     "status": "PASS",
     "results": {
-      "releaseParseMs": 127.93,
-      "releaseRankMs": 160.06,
-      "fingerprintMs": 56.82,
-      "subtitleParseMs": 14.57,
-      "subtitleLookupMs": 13.32,
-      "dualSubtitleMs": 11.73,
-      "segmentMs": 11.98,
-      "stateMachineMs": 18.33,
-      "soakMs": 0.83,
-      "releaseParsePerStreamUs": 6.4,
-      "cueLookupPerCallUs": 0.133,
-      "stateTransitionPerCallUs": 0.037
+      "releaseParseMs": 490.55,
+      "releaseRankMs": 529.34,
+      "fingerprintMs": 166.97,
+      "subtitleParseMs": 44.32,
+      "subtitleLookupMs": 50.41,
+      "dualSubtitleMs": 31.35,
+      "segmentMs": 39.97,
+      "stateMachineMs": 43.81,
+      "soakMs": 1.51,
+      "releaseParsePerStreamUs": 24.53,
+      "cueLookupPerCallUs": 0.504,
+      "stateTransitionPerCallUs": 0.088
     },
     "thresholds": {
       "releaseParseMsMax": 500,

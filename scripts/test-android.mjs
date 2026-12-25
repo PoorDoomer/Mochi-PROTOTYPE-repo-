@@ -65,7 +65,7 @@ try {
   await page
     .getByRole("button", { name: "Open " + title, exact: true })
     .click();
-  await page.getByRole("button", { name: "Read / open edition" }).click();
+  await page.getByRole("button", { name: "Read now", exact: true }).click();
   await page.locator(".text-reader").waitFor();
   assert.match(await page.locator(".text-reader").innerText(), /A little cat/);
   assert.equal(await page.getByRole("dialog").count(), 0);

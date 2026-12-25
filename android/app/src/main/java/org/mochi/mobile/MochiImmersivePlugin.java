@@ -164,7 +164,6 @@ public class MochiImmersivePlugin extends Plugin {
 
     @PluginMethod
     public void setImmersive(final PluginCall call) {
-        if (!trusted(call)) return;
         final boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
         final Boolean requestedLight = call.getBoolean("lightBars");
         final boolean colorProvided = call.getData().has("backgroundColor");
@@ -182,6 +181,7 @@ public class MochiImmersivePlugin extends Plugin {
         }
 
         runOnMain(() -> {
+            if (!trusted(call)) return;
             immersiveRequested = enabled;
             if (requestedLight != null) lightBars = requestedLight;
             if (parsedColor != null) {
@@ -198,9 +198,9 @@ public class MochiImmersivePlugin extends Plugin {
 
     @PluginMethod
     public void setKeepScreenOn(final PluginCall call) {
-        if (!trusted(call)) return;
         final boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
         runOnMain(() -> {
+            if (!trusted(call)) return;
             keepScreenOn = enabled;
             Window window = currentWindow();
             if (window != null) {
@@ -222,9 +222,9 @@ public class MochiImmersivePlugin extends Plugin {
      */
     @PluginMethod
     public void setBackIntercept(final PluginCall call) {
-        if (!trusted(call)) return;
         final boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
         runOnMain(() -> {
+            if (!trusted(call)) return;
             backIntercept = enabled;
             if (!enabled) cancelPendingBack(false);
             JSObject result = new JSObject();
@@ -239,9 +239,9 @@ public class MochiImmersivePlugin extends Plugin {
      */
     @PluginMethod
     public void resolveBack(final PluginCall call) {
-        if (!trusted(call)) return;
         final boolean handled = !Boolean.FALSE.equals(call.getBoolean("handled", true));
         runOnMain(() -> {
+            if (!trusted(call)) return;
             if (!awaitingBack) {
                 call.resolve();
                 return;
@@ -255,8 +255,10 @@ public class MochiImmersivePlugin extends Plugin {
 
     @PluginMethod
     public void getState(final PluginCall call) {
-        if (!trusted(call)) return;
-        runOnMain(() -> call.resolve(stateObject()));
+        runOnMain(() -> {
+            if (!trusted(call)) return;
+            call.resolve(stateObject());
+        });
     }
 
     private JSObject stateObject() {
@@ -375,8 +377,8 @@ public class MochiImmersivePlugin extends Plugin {
     /** Convenience for the JS wrapper; also called by MainActivity before finishing. */
     @PluginMethod
     public void reset(final PluginCall call) {
-        if (!trusted(call)) return;
         runOnMain(() -> {
+            if (!trusted(call)) return;
             immersiveRequested = false;
             lightBars = true;
             keepScreenOn = false;

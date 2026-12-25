@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-23T15:56:58.310Z",
+  "generatedAt": "2026-12-25T14:14:33.079Z",
   "node": "v26.12.1",
   "cpu": "13th Gen Intel(R) Core(TM) i7-1355U",
   "platform": "win32",
@@ -10,7 +10,7 @@
       "bytes": 174311,
       "chapters": 12,
       "pages": 40,
-      "paginateMs": 1.05,
+      "paginateMs": 1.12,
       "turns": 720,
       "forward": 696,
       "back": 17,
@@ -28,7 +28,7 @@
       "bytes": 772386,
       "chapters": 61,
       "pages": 184,
-      "paginateMs": 0.61,
+      "paginateMs": 1.24,
       "turns": 720,
       "forward": 696,
       "back": 17,
@@ -53,9 +53,9 @@
     "drift": 0
   },
   "performance": {
-    "wallMs": 5.7,
-    "heapDeltaBytes": 2006920,
-    "rssBytes": 80375808
+    "wallMs": 13.8,
+    "heapDeltaBytes": 1375400,
+    "rssBytes": 74895360
   },
   "limitations": [
     "Accelerated: the whole run takes milliseconds of wall time, not a multi-hour session",
