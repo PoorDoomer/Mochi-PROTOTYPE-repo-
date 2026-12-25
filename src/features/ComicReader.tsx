@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useApp } from "../core/Store";
+import { translator } from "../core/i18n";
 import { ZoomSurface } from "../components/ZoomSurface";
 import { stripWindow } from "../core/reader-performance";
 import { comicUrlWindow } from "../core/reader-formats";
@@ -29,6 +30,7 @@ export function ComicReader({
   wide: boolean;
 }) {
   const app = useApp();
+  const t = translator(app.prefs.language);
   const stripRef = useRef<HTMLDivElement>(null);
   const [urls, setUrls] = useState<Record<number, string>>({});
   const cacheRef = useRef<ReturnType<typeof createComicAssetCache> | null>(null);
@@ -226,7 +228,7 @@ export function ComicReader({
         {active && urls[index] ? (
           <img
             src={urls[index]}
-            alt={"Comic page " + (index + 1)}
+            alt={t("Comic page {page}", { page: index + 1 })}
             loading="lazy"
             decoding="async"
             onLoad={(e) => recordRatio(index, e.currentTarget)}
@@ -263,58 +265,62 @@ export function ComicReader({
       data-comic-smart-spreads={spread ? "1" : "0"}
       data-comic-virtualized={stripDom.virtualized ? "1" : "0"}
     >
-      <div className="comic-controls" role="group" aria-label="Comic controls">
+      <div
+        className="comic-controls"
+        role="group"
+        aria-label={t("Comic controls")}
+      >
         <label>
           <input
             type="checkbox"
-            aria-label="Double-page comic spreads on wide screens"
+            aria-label={t("Double-page comic spreads on wide screens")}
             checked={!!app.prefs.comicSpreads}
             onChange={(e) =>
               app.setPrefs({ comicSpreads: e.target.checked })
             }
           />{" "}
-          Double-page comic spreads on wide screens
+          {t("Double-page comic spreads on wide screens")}
         </label>
         <label>
-          Layout
+          {t("Layout")}
           <select
-            aria-label="Comic layout"
+            aria-label={t("Comic layout")}
             style={{ minHeight: 44 }}
             value={mode}
             onChange={(e) => setMode(e.target.value as "paged" | "vertical")}
           >
-            <option value="paged">Paged</option>
-            <option value="vertical">Vertical strip</option>
+            <option value="paged">{t("Paged")}</option>
+            <option value="vertical">{t("Vertical strip")}</option>
           </select>
         </label>
         <label>
-          Direction
+          {t("Direction")}
           <select
-            aria-label="Comic reading direction"
+            aria-label={t("Comic reading direction")}
             style={{ minHeight: 44 }}
             value={direction}
             onChange={(e) =>
               setDirection(e.target.value as "ltr" | "rtl")
             }
           >
-            <option value="ltr">Left to right</option>
-            <option value="rtl">Right to left · manga</option>
+            <option value="ltr">{t("Left to right")}</option>
+            <option value="rtl">{t("Right to left · manga")}</option>
           </select>
         </label>
         <label>
           <input
             type="checkbox"
-            aria-label="Keep cover page solo in spreads"
+            aria-label={t("Keep cover page solo in spreads")}
             checked={coverAlone}
             onChange={(e) => setCoverAlone(e.target.checked)}
           />{" "}
-          Keep cover page solo
+          {t("Keep cover page solo")}
         </label>
         <div className="comic-nav">
           <button
             type="button"
             className="icon-button"
-            aria-label="Previous comic page"
+            aria-label={t("Previous comic page")}
             disabled={safePage <= 0}
             onClick={() => stepComic(-1)}
           >
@@ -326,7 +332,7 @@ export function ComicReader({
           <button
             type="button"
             className="icon-button"
-            aria-label="Next comic page"
+            aria-label={t("Next comic page")}
             disabled={safePage >= pages.length - 1}
             onClick={() => stepComic(1)}
           >
@@ -343,7 +349,7 @@ export function ComicReader({
           <div
             className={"comic-spread" + (direction === "rtl" ? " rtl" : "")}
             role="group"
-            aria-label={"Comic page " + (safePage + 1)}
+            aria-label={t("Comic page {page}", { page: safePage + 1 })}
             style={{
               flexDirection: direction === "rtl" ? "row-reverse" : undefined,
             }}
@@ -353,7 +359,7 @@ export function ComicReader({
                 <img
                   key={"page-" + index}
                   src={urls[index]}
-                  alt={"Comic page " + (index + 1)}
+                  alt={t("Comic page {page}", { page: index + 1 })}
                   decoding="async"
                   fetchPriority={position === 0 ? "high" : "auto"}
                   onLoad={(e) => recordRatio(index, e.currentTarget)}
@@ -379,7 +385,7 @@ export function ComicReader({
             ref={stripRef}
             tabIndex={0}
             role="region"
-            aria-label="Comic pages"
+            aria-label={t("Comic pages")}
           >
             {stripDom.virtualized &&
               stripDom.start > 0 &&

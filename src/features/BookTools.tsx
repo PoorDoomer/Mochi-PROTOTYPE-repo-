@@ -3,6 +3,8 @@ import { Search, Headphones, Pause, Play, Square } from "lucide-react";
 import { pageForOffset } from "../core/textPages";
 import { TTS_RATES } from "../core/reader/tts";
 import { useReaderTts } from "../components/useReaderTts";
+import { useApp } from "../core/Store";
+import { translator } from "../core/i18n";
 
 export function BookTools({
   text,
@@ -15,6 +17,8 @@ export function BookTools({
   page: number;
   jump: (page: number) => void;
 }) {
+  const app = useApp();
+  const t = translator(app.prefs.language);
   const [term, setTerm] = useState(""),
     [hits, setHits] = useState<number[]>([]),
     [index, setIndex] = useState(-1);
@@ -93,8 +97,8 @@ export function BookTools({
         <input
           type="search"
           maxLength={120}
-          placeholder="Find in this book"
-          aria-label="Find in this book"
+          placeholder={t("Find in this book")}
+          aria-label={t("Find in this book")}
           value={term}
           onChange={(e) => {
             setTerm(e.target.value);
@@ -103,7 +107,7 @@ export function BookTools({
         />
         <button
           className="button"
-          aria-label="Find passage"
+          aria-label={t("Find passage")}
           disabled={!term.trim()}
         >
           <Search size={18} />
@@ -112,8 +116,12 @@ export function BookTools({
       {index >= 0 && (
         <span role="status">
           {hits.length
-            ? `Page ${hits[index] + 1} · ${index + 1} of ${hits.length} matching pages`
-            : "No matching pages"}
+            ? t("Page {page} · {match} of {total} matching pages", {
+                page: hits[index] + 1,
+                match: index + 1,
+                total: hits.length,
+              })
+            : t("No matching pages")}
         </span>
       )}
       {index >= 0 && hits.length > 1 && (
@@ -125,48 +133,52 @@ export function BookTools({
             jump(hits[next]);
           }}
         >
-          Next match
+          {t("Next match")}
         </button>
       )}
       {tts.supported ? (
-        <div className="tts-controls" role="group" aria-label="Read aloud controls">
+        <div
+          className="tts-controls"
+          role="group"
+          aria-label={t("Read aloud controls")}
+        >
           <button className="button" onClick={listen}>
             {active ? (
               tts.state === "paused" ? (
                 <>
                   <Play size={16} />
-                  Resume
+                  {t("Resume")}
                 </>
               ) : (
                 <>
                   <Pause size={16} />
-                  Pause
+                  {t("Pause")}
                 </>
               )
             ) : (
               <>
                 <Headphones size={16} />
-                Read page aloud
+                {t("Read page aloud")}
               </>
             )}
           </button>
           {active && (
             <button
               className="button"
-              aria-label="Stop reading aloud"
+              aria-label={t("Stop reading aloud")}
               onClick={stop}
             >
               <Square size={16} />
             </button>
           )}
           <label className="tts-field">
-            <span>Voice</span>
+            <span>{t("Voice")}</span>
             <select
-              aria-label="Reading voice"
+              aria-label={t("Reading voice")}
               value={tts.settings.voiceURI}
               onChange={(e) => tts.update({ voiceURI: e.target.value })}
             >
-              <option value="">Device default</option>
+              <option value="">{t("Device default")}</option>
               {tts.voices.map((voice) => (
                 <option key={voice.voiceURI} value={voice.voiceURI}>
                   {voice.name}
@@ -176,9 +188,9 @@ export function BookTools({
             </select>
           </label>
           <label className="tts-field">
-            <span>Speed</span>
+            <span>{t("Speed")}</span>
             <select
-              aria-label="Reading speed"
+              aria-label={t("Reading speed")}
               value={tts.settings.rate}
               onChange={(e) => tts.update({ rate: Number(e.target.value) })}
             >
@@ -192,16 +204,16 @@ export function BookTools({
           <label className="tts-auto">
             <input
               type="checkbox"
-              aria-label="Auto-advance pages"
+              aria-label={t("Auto-advance pages")}
               checked={tts.settings.autoAdvance}
               onChange={(e) => tts.update({ autoAdvance: e.target.checked })}
             />
-            <span>Auto-advance pages</span>
+            <span>{t("Auto-advance pages")}</span>
           </label>
         </div>
       ) : (
         <span className="tts-unsupported" role="status">
-          Read aloud isn’t supported in this browser.
+          {t("Read aloud isn’t supported in this browser.")}
         </span>
       )}
       {tts.error && (

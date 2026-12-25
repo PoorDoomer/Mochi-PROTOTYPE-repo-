@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFocusScope } from "../core/focus";
 import { Minus, Plus, Search, X } from "lucide-react";
 import { useApp } from "../core/Store";
+import { translator } from "../core/i18n";
 import { analyzePageLuma, rgbaToLuma, type PageAnalysis } from "../core/reader/panel-detection";
 import {
   extractPdfReferences,
@@ -124,6 +125,8 @@ function PdfCanvasPage({
   onError: (message: string) => void;
   onInternalLink?: (dest: unknown) => void;
 }) {
+  const app = useApp();
+  const t = translator(app.prefs.language);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
@@ -165,7 +168,7 @@ function PdfCanvasPage({
         // and 2D contexts on one canvas permanently locks it to the first
         // type, which blanked pages when night mode was toggled back off.
         const context = target.getContext("2d");
-        if (!context) throw new Error("Canvas 2D is unavailable.");
+        if (!context) throw new Error(t("Canvas 2D is unavailable."));
         context.clearRect(0, 0, target.width, target.height);
         let source: HTMLCanvasElement = entry.canvas;
         if (bounds.width < 0.999 || bounds.height < 0.999) {
@@ -173,7 +176,7 @@ function PdfCanvasPage({
           source.width = dstWidth;
           source.height = dstHeight;
           const sourceContext = source.getContext("2d");
-          if (!sourceContext) throw new Error("Canvas 2D is unavailable.");
+          if (!sourceContext) throw new Error(t("Canvas 2D is unavailable."));
           sourceContext.drawImage(
             entry.canvas,
             bounds.x * entry.width,
@@ -204,7 +207,7 @@ function PdfCanvasPage({
           error?.name !== "RenderingCancelledException" &&
           error?.name !== "AbortError"
         ) {
-          onError(error?.message || "This PDF page could not be drawn.");
+          onError(error?.message || t("This PDF page could not be drawn."));
         }
       });
     return () => {
@@ -260,7 +263,7 @@ function PdfCanvasPage({
             height: height / Math.max(1, viewport.height),
             ...(url ? { url } : {}),
             ...(annotation.dest !== undefined ? { dest: annotation.dest } : {}),
-            title: annotation.title || url || "PDF link",
+            title: annotation.title || url || t("PDF link"),
           });
         }
         setLinks(next);
@@ -341,7 +344,7 @@ function PdfCanvasPage({
       <canvas
         ref={canvasRef}
         role="img"
-        aria-label={"PDF page " + (pageIndex + 1)}
+        aria-label={t("PDF page {page}", { page: pageIndex + 1 })}
       />
       {/* The text layer stays in the accessibility tree so PDF text is
           reachable by assistive tech and remains selectable. */}
@@ -349,7 +352,7 @@ function PdfCanvasPage({
         className="pdf-text-layer"
         ref={textRef}
         role="group"
-        aria-label={"PDF page " + (pageIndex + 1) + " text"}
+        aria-label={t("PDF page {page} text", { page: pageIndex + 1 })}
       />
       {links.map((link) =>
         link.url && /^https?:\/\//i.test(link.url) ? (
@@ -411,6 +414,8 @@ function PdfPortalPreview({
   ) => RenderHandle;
   onClose: () => void;
 }) {
+  const app = useApp();
+  const t = translator(app.prefs.language);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
@@ -448,26 +453,29 @@ function PdfPortalPreview({
       className="pdf-reference-portal"
       role="dialog"
       aria-modal="true"
-      aria-label={"Reference portal " + reference.label}
+      aria-label={t("Reference portal {label}", { label: reference.label })}
     >
       <header>
         <strong>
-          {reference.label} · page {pageIndex + 1}
+          {t("{label} · page {page}", {
+            label: reference.label,
+            page: pageIndex + 1,
+          })}
         </strong>
         <button
           className="icon-button"
-          aria-label="Close reference portal"
+          aria-label={t("Close reference portal")}
           onClick={onClose}
         >
           <X size={15} />
         </button>
       </header>
-      {state === "loading" && <p role="status">Loading preview…</p>}
-      {state === "error" && <p role="alert">Preview unavailable.</p>}
+      {state === "loading" && <p role="status">{t("Loading preview…")}</p>}
+      {state === "error" && <p role="alert">{t("Preview unavailable.")}</p>}
       <canvas
         ref={canvasRef}
         role="img"
-        aria-label={"Preview for " + reference.label}
+        aria-label={t("Preview for {label}", { label: reference.label })}
       />
     </div>
   );
@@ -491,6 +499,7 @@ export function PdfBook({
   onTotal: (n: number) => void;
 }) {
   const app = useApp(),
+    t = translator(app.prefs.language),
     scrollRef = useRef<HTMLDivElement>(null),
     [doc, setDoc] = useState<PdfDocument | null>(null),
     [pdfjs, setPdfjs] = useState<PdfLib | null>(null),
@@ -594,7 +603,7 @@ export function PdfBook({
         } else if (url) {
           input = { url };
         } else {
-          throw new Error("No PDF source was provided.");
+          throw new Error(t("No PDF source was provided."));
         }
         if (!active) return;
         task = pdf.getDocument({
@@ -712,7 +721,7 @@ export function PdfBook({
         off.width = Math.max(1, Math.floor(viewport.width * density));
         off.height = Math.max(1, Math.floor(viewport.height * density));
         const context = off.getContext("2d");
-        if (!context) throw new Error("Canvas 2D is unavailable.");
+        if (!context) throw new Error(t("Canvas 2D is unavailable."));
         task = p.render({
           canvas: off,
           viewport,
@@ -964,13 +973,15 @@ export function PdfBook({
           reference,
           loading: false,
           target: target || undefined,
-          error: target ? undefined : "No target page was found in this PDF.",
+          error: target
+            ? undefined
+            : t("No target page was found in this PDF."),
         });
       } catch {
         setPortal({
           reference,
           loading: false,
-          error: "This reference could not be resolved.",
+          error: t("This reference could not be resolved."),
         });
       }
     },
@@ -1293,9 +1304,9 @@ export function PdfBook({
         <div
           className="reader-notice"
           role="alertdialog"
-          aria-label="Choose where to continue"
+          aria-label={t("Choose where to continue")}
         >
-          <p>{pending.reason}</p>
+          <p>{t(pending.reason)}</p>
           <div className="row">
             {pending.candidates.map((candidate) => (
               <button
@@ -1306,20 +1317,20 @@ export function PdfBook({
                   onPage(candidate.page);
                 }}
               >
-                Page {candidate.page + 1}
+                {t("Page {page}", { page: candidate.page + 1 })}
               </button>
             ))}
             <button className="button" onClick={() => setPending(null)}>
-              Stay at saved position
+              {t("Stay at saved position")}
             </button>
           </div>
         </div>
       )}
       <div className="filter-bar pdf-toolbar">
         <label className="pdf-page-field">
-          <span>PDF page</span>
+          <span>{t("PDF page")}</span>
           <input
-            aria-label="PDF page"
+            aria-label={t("PDF page")}
             type="number"
             min="1"
             max={totalPages || 1}
@@ -1338,39 +1349,41 @@ export function PdfBook({
             }
           />
         </label>
-        <span className="pdf-page-total">of {totalPages || "…"}</span>
+        <span className="pdf-page-total">
+          {t("of {total}", { total: totalPages || "…" })}
+        </span>
         <label className="pdf-fit-field">
-          <span>Fit</span>
+          <span>{t("Fit")}</span>
           <select
-            aria-label="PDF fit"
+            aria-label={t("PDF fit")}
             value={fit}
             disabled={!doc}
             onChange={(e) => setFit(e.target.value as PdfFitMode)}
           >
-            <option value="page">Fit page</option>
-            <option value="width">Fit width</option>
-            <option value="actual">Actual size</option>
-            <option value="custom">Custom zoom</option>
+            <option value="page">{t("Fit page")}</option>
+            <option value="width">{t("Fit width")}</option>
+            <option value="actual">{t("Actual size")}</option>
+            <option value="custom">{t("Custom zoom")}</option>
           </select>
         </label>
         <label className="pdf-layout-field">
-          <span>Layout</span>
+          <span>{t("Layout")}</span>
           <select
-            aria-label="PDF layout"
+            aria-label={t("PDF layout")}
             value={layout}
             disabled={!doc}
             onChange={(e) =>
               setLayout(e.target.value as "single" | "continuous")
             }
           >
-            <option value="single">Single page</option>
-            <option value="continuous">Continuous scroll</option>
+            <option value="single">{t("Single page")}</option>
+            <option value="continuous">{t("Continuous scroll")}</option>
           </select>
         </label>
-        <div className="pdf-zoom" role="group" aria-label="PDF zoom">
+        <div className="pdf-zoom" role="group" aria-label={t("PDF zoom")}>
           <button
             className="icon-button"
-            aria-label="Zoom PDF out"
+            aria-label={t("Zoom PDF out")}
             disabled={effectiveScale <= 0.25}
             onClick={() => {
               setFit("custom");
@@ -1382,7 +1395,7 @@ export function PdfBook({
           <span>{Math.round(effectiveScale * 100)}%</span>
           <button
             className="icon-button"
-            aria-label="Zoom PDF in"
+            aria-label={t("Zoom PDF in")}
             disabled={effectiveScale >= 5}
             onClick={() => {
               setFit("custom");
@@ -1399,8 +1412,8 @@ export function PdfBook({
         >
           <input
             type="search"
-            aria-label="Search PDF"
-            placeholder="Search PDF"
+            aria-label={t("Search PDF")}
+            placeholder={t("Search PDF")}
             maxLength={80}
             value={query}
             onChange={(e) => {
@@ -1416,59 +1429,63 @@ export function PdfBook({
             disabled={!doc || !query.trim() || searching}
           >
             <Search size={15} />
-            {searching ? "Searching…" : "Find"}
+            {searching ? t("Searching…") : t("Find")}
           </button>
         </form>
         {searchResults && searchResults.length > 1 && (
           <div className="pdf-search-nav">
             <button
               className="button"
-              aria-label="Previous PDF match"
+              aria-label={t("Previous PDF match")}
               onClick={() => selectSearchResult(searchIndex - 1)}
             >
-              Previous
+              {t("Previous")}
             </button>
             <button
               className="button"
-              aria-label="Next PDF match"
+              aria-label={t("Next PDF match")}
               onClick={() => selectSearchResult(searchIndex + 1)}
             >
-              Next match
+              {t("Next match")}
             </button>
           </div>
         )}
         {searchResults && (
           <span className="pdf-search-status" role="status">
             {searchResults.length
-              ? `Page ${(activeSearchPage ?? searchResults[0].page) + 1} · match ${searchIndex + 1} of ${searchResults.length}`
-              : "No PDF matches"}
+              ? t("Page {page} · match {match} of {total}", {
+                  page: (activeSearchPage ?? searchResults[0].page) + 1,
+                  match: searchIndex + 1,
+                  total: searchResults.length,
+                })
+              : t("No PDF matches")}
           </span>
         )}
         <div className="pdf-toolbar-toggles">
           <button
             className="button"
             aria-pressed={autoCrop}
-            aria-label="Crop PDF margins"
+            aria-label={t("Crop PDF margins")}
             onClick={() => setAutoCrop((value) => !value)}
           >
-            {autoCrop ? "Margins cropped" : "Crop margins"}
+            {autoCrop ? t("Margins cropped") : t("Crop margins")}
           </button>
           <button
             className="button"
             aria-pressed={night}
-            aria-label="PDF night mode"
+            aria-label={t("PDF night mode")}
             onClick={() => setNight((value) => !value)}
           >
-            {night ? "Night on" : "Night"}
+            {night ? t("Night on") : t("Night")}
           </button>
           {outlineEntries.length > 0 && (
             <button
               className="button"
               aria-expanded={outlineOpen}
-              aria-label="PDF outline"
+              aria-label={t("PDF outline")}
               onClick={() => setOutlineOpen((value) => !value)}
             >
-              Outline
+              {t("Outline")}
             </button>
           )}
         </div>
@@ -1476,43 +1493,43 @@ export function PdfBook({
           <div
             className="tts-controls pdf-tts-controls"
             role="group"
-            aria-label="PDF read aloud controls"
+            aria-label={t("PDF read aloud controls")}
           >
             <button
               className="button"
               aria-label={
                 tts.state === "playing"
-                  ? "Pause reading aloud"
+                  ? t("Pause reading aloud")
                   : tts.state === "paused"
-                    ? "Resume reading aloud"
-                    : "Read PDF page aloud"
+                    ? t("Resume reading aloud")
+                    : t("Read PDF page aloud")
               }
               disabled={!doc || searching}
               onClick={() => void togglePdfSpeech()}
             >
               {tts.state === "playing"
-                ? "Pause"
+                ? t("Pause")
                 : tts.state === "paused"
-                  ? "Resume"
-                  : "Read aloud"}
+                  ? t("Resume")
+                  : t("Read aloud")}
             </button>
             {tts.state !== "idle" && (
               <button
                 className="button"
-                aria-label="Stop reading aloud"
+                aria-label={t("Stop reading aloud")}
                 onClick={() => tts.stop()}
               >
-                Stop
+                {t("Stop")}
               </button>
             )}
             <label className="tts-field">
-              <span>Voice</span>
+              <span>{t("Voice")}</span>
               <select
-                aria-label="PDF reading voice"
+                aria-label={t("PDF reading voice")}
                 value={tts.settings.voiceURI}
                 onChange={(e) => tts.update({ voiceURI: e.target.value })}
               >
-                <option value="">Device default</option>
+                <option value="">{t("Device default")}</option>
                 {tts.voices.map((voice) => (
                   <option key={voice.voiceURI} value={voice.voiceURI}>
                     {voice.name}
@@ -1522,9 +1539,9 @@ export function PdfBook({
               </select>
             </label>
             <label className="tts-field">
-              <span>Speed</span>
+              <span>{t("Speed")}</span>
               <select
-                aria-label="PDF reading speed"
+                aria-label={t("PDF reading speed")}
                 value={tts.settings.rate}
                 onChange={(e) => tts.update({ rate: Number(e.target.value) })}
               >
@@ -1538,18 +1555,18 @@ export function PdfBook({
             <label className="tts-auto">
               <input
                 type="checkbox"
-                aria-label="Auto-advance PDF pages"
+                aria-label={t("Auto-advance PDF pages")}
                 checked={tts.settings.autoAdvance}
                 onChange={(e) =>
                   tts.update({ autoAdvance: e.target.checked })
                 }
               />
-              <span>Auto-advance pages</span>
+              <span>{t("Auto-advance pages")}</span>
             </label>
           </div>
         ) : (
           <span className="tts-unsupported" role="status">
-            Read aloud isn’t supported in this browser.
+            {t("Read aloud isn’t supported in this browser.")}
           </span>
         )}
         {tts.error && (
@@ -1559,12 +1576,14 @@ export function PdfBook({
         )}
       </div>
       {references.length > 0 && (
-        <div className="pdf-reference-bar" aria-label="Page references">
+        <div className="pdf-reference-bar" aria-label={t("Page references")}>
           {references.map((reference) => (
             <button
               key={reference.key}
               className="button"
-              aria-label={"Open reference " + reference.label}
+              aria-label={t("Open reference {label}", {
+                label: reference.label,
+              })}
               onClick={() => void openReference(reference)}
             >
               {reference.kind === "citation"
@@ -1575,12 +1594,12 @@ export function PdfBook({
         </div>
       )}
       {outlineOpen && outlineEntries.length > 0 && (
-        <aside className="pdf-outline-panel" aria-label="PDF outline">
+        <aside className="pdf-outline-panel" aria-label={t("PDF outline")}>
           <header>
-            <strong>Outline</strong>
+            <strong>{t("Outline")}</strong>
             <button
               className="icon-button"
-              aria-label="Close PDF outline"
+              aria-label={t("Close PDF outline")}
               onClick={() => setOutlineOpen(false)}
             >
               <X size={15} />
@@ -1605,7 +1624,7 @@ export function PdfBook({
         <div className="pdf-portal-layer">
           {portal.loading && (
             <p className="pdf-search-status" role="status">
-              Finding {portal.reference.label}…
+              {t("Finding {label}…", { label: portal.reference.label })}
             </p>
           )}
           {portal.error && (
@@ -1624,22 +1643,23 @@ export function PdfBook({
           )}
           {portal.error && (
             <button className="button" onClick={() => setPortal(null)}>
-              Close
+              {t("Close")}
             </button>
           )}
         </div>
       )}
       {loading && !error && (
         <p className="pdf-loading" role="status">
-          Preparing paper
           {docProgress && docProgress.total > 0
-            ? "… " +
-              Math.round(
-                Math.max(0, Math.min(1, docProgress.loaded / docProgress.total)) *
-                  100,
-              ) +
-              "%"
-            : "…"}
+            ? t("Preparing paper… {progress}%", {
+                progress: Math.round(
+                  Math.max(
+                    0,
+                    Math.min(1, docProgress.loaded / docProgress.total),
+                  ) * 100,
+                ),
+              })
+            : t("Preparing paper…")}
         </p>
       )}
       {error && (
@@ -1660,7 +1680,9 @@ export function PdfBook({
           pointerStart.current = null;
         }}
         aria-label={
-          layout === "continuous" ? "PDF continuous pages" : "PDF page view"
+          layout === "continuous"
+            ? t("PDF continuous pages")
+            : t("PDF page view")
         }
       >
         {doc &&
@@ -1724,12 +1746,12 @@ export function PdfBook({
           ))}
       </div>
       <details className="pdf-text-details">
-        <summary>Selectable page text</summary>
+        <summary>{t("Selectable page text")}</summary>
         <p
           className="pdf-selectable-text"
           aria-busy={textLoading}
         >
-          {text || (textLoading ? "Reading page text…" : "")}
+          {text || (textLoading ? t("Reading page text…") : "")}
         </p>
       </details>
     </div>

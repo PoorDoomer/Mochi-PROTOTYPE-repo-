@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { openEpubDocument, type EpubChapter, type EpubTocViewEntry, type OpenEpubResult } from "../core/reader/epub-lazy";
 import { useApp } from "../core/Store";
+import { translator } from "../core/i18n";
 import { buildEpubCfi } from "../core/reader/epub-cfi";
 import {
   epubColumnPageCount,
@@ -67,8 +68,11 @@ function escapeHtml(value: string) {
   );
 }
 
-function buildEpubDocument(chapter?: EpubChapter) {
-  const title = escapeHtml(chapter?.title || "EPUB chapter");
+function buildEpubDocument(
+  chapter?: EpubChapter,
+  fallbackTitle = "EPUB chapter",
+) {
+  const title = escapeHtml(chapter?.title || fallbackTitle);
   const languageCode = chapter?.language || "en";
   const language = escapeHtml(languageCode);
   const rtl = /^(ar|he|fa|ur|yi|dv|ps|sd|ckb)\b/i.test(languageCode);
@@ -144,6 +148,7 @@ export function EpubBook({
   onChapterLoaded?: (index: number, chapter: EpubChapter) => void;
 }) {
   const app = useApp();
+  const t = translator(app.prefs.language);
   const frame = useRef<HTMLIFrameElement>(null),
     lastScroll = useRef(0),
     resolved = useRef(false),
@@ -237,7 +242,7 @@ export function EpubBook({
   });
   const speechState = tts.state;
   const frameMarkup = useMemo(
-    () => buildEpubDocument(chapter),
+    () => buildEpubDocument(chapter, t("EPUB chapter")),
     [
       chapter?.spineId,
       chapter?.html,
@@ -560,7 +565,7 @@ export function EpubBook({
           previous?.index === chapterIndex ? null : previous,
         );
         setChapterError(
-          (error as Error)?.message || "This chapter could not be loaded.",
+          (error as Error)?.message || t("This chapter could not be loaded."),
         );
       });
     return () => {
@@ -670,7 +675,7 @@ export function EpubBook({
           setFootnote({
             id,
             html,
-            label: ref.textContent?.trim() || "Footnote",
+            label: ref.textContent?.trim() || t("Footnote"),
           });
         return;
       }
@@ -904,7 +909,9 @@ export function EpubBook({
     try {
       frame.current?.contentWindow?.getSelection()?.removeAllRanges();
     } catch {}
-    app.toast(kind === "highlight" ? "Highlight saved ♡" : "Note saved ♡");
+    app.toast(
+      kind === "highlight" ? t("Highlight saved ♡") : t("Note saved ♡"),
+    );
   }
 
   useEffect(() => {
@@ -1077,7 +1084,10 @@ export function EpubBook({
           (chapters[target]?.html ? chapters[target] : undefined) ||
           (await ensureChapter(target).catch(() => undefined));
         if (cancelled || !next || target !== page + 1) return;
-        setPrepared({ index: target, doc: buildEpubDocument(next) });
+        setPrepared({
+          index: target,
+          doc: buildEpubDocument(next, t("EPUB chapter")),
+        });
       })();
     };
     const idle = (
@@ -1165,9 +1175,9 @@ export function EpubBook({
           <div
             className="reader-notice"
             role="alertdialog"
-            aria-label="Choose where to continue"
+            aria-label={t("Choose where to continue")}
           >
-            <p>{pending.reason}</p>
+            <p>{t(pending.reason)}</p>
             <div className="row">
               {pending.candidates.map((candidate) => (
                 <button
@@ -1179,29 +1189,29 @@ export function EpubBook({
                   }}
                 >
                   {chapters[candidate.page]?.title ||
-                    "Chapter " + (candidate.page + 1)}
+                    t("Chapter {number}", { number: candidate.page + 1 })}
                 </button>
               ))}
               <button className="button" onClick={() => setPending(null)}>
-                Stay at saved position
+                {t("Stay at saved position")}
               </button>
             </div>
           </div>
         )}
         <div className="epub-tools">
           <label className="epub-theme-picker">
-            <span>Theme</span>
+            <span>{t("Theme")}</span>
             <select
-              aria-label="EPUB theme"
+              aria-label={t("EPUB theme")}
               value={epubTheme}
               onChange={(e) => setEpubTheme(e.target.value)}
             >
-              <option value="auto">Match app</option>
-              <option value="paper">Paper</option>
-              <option value="sepia">Sepia</option>
-              <option value="matcha">Matcha</option>
-              <option value="midnight">Midnight</option>
-              <option value="oled">OLED black</option>
+              <option value="auto">{t("Match app")}</option>
+              <option value="paper">{t("Paper")}</option>
+              <option value="sepia">{t("Sepia")}</option>
+              <option value="matcha">{t("Matcha")}</option>
+              <option value="midnight">{t("Midnight")}</option>
+              <option value="oled">{t("OLED black")}</option>
             </select>
           </label>
           <form
@@ -1211,8 +1221,8 @@ export function EpubBook({
           >
             <input
               type="search"
-              aria-label="Search in EPUB"
-              placeholder="Search in this book"
+              aria-label={t("Search in EPUB")}
+              placeholder={t("Search in this book")}
               maxLength={80}
               value={search}
               onChange={(e) => {
@@ -1231,35 +1241,46 @@ export function EpubBook({
               disabled={!search.trim()}
             >
               <Search size={15} />
-              Find
+              {t("Find")}
             </button>
           </form>
           {submitted && (
             <span className="epub-search-status" role="status">
               {searching
                 ? searchProgress
-                  ? `Searching chapter ${searchProgress.index + 1} · ${Math.round(searchProgress.progress * 100)}%`
-                  : "Searching this book…"
+                  ? t("Searching chapter {chapter} · {progress}%", {
+                      chapter: searchProgress.index + 1,
+                      progress: Math.round(searchProgress.progress * 100),
+                    })
+                  : t("Searching this book…")
                 : matches.length
-                  ? `${chapters[displayedHit?.page ?? 0]?.title || "Chapter " + ((displayedHit?.page ?? 0) + 1)} · match ${hitIndex + 1} of ${matches.length}`
-                  : "No matches in this book"}
+                  ? t("{title} · match {match} of {total}", {
+                      title:
+                        chapters[displayedHit?.page ?? 0]?.title ||
+                        t("Chapter {number}", {
+                          number: (displayedHit?.page ?? 0) + 1,
+                        }),
+                      match: hitIndex + 1,
+                      total: matches.length,
+                    })
+                  : t("No matches in this book")}
             </span>
           )}
           {matches.length > 1 && (
             <div className="epub-search-nav">
               <button
                 className="button"
-                aria-label="Previous EPUB match"
+                aria-label={t("Previous EPUB match")}
                 onClick={() => goHit(hitIndex - 1)}
               >
-                Previous
+                {t("Previous")}
               </button>
               <button
                 className="button"
-                aria-label="Next EPUB match"
+                aria-label={t("Next EPUB match")}
                 onClick={() => goHit(hitIndex + 1)}
               >
-                Next match
+                {t("Next match")}
               </button>
             </div>
           )}
@@ -1267,47 +1288,49 @@ export function EpubBook({
             <div
               className="tts-controls epub-tts-controls"
               role="group"
-              aria-label="Read aloud controls"
+              aria-label={t("Read aloud controls")}
             >
               <button
                 className="button epub-speak"
                 aria-label={
                   speechState === "playing"
-                    ? "Pause reading aloud"
+                    ? t("Pause reading aloud")
                     : speechState === "paused"
-                      ? "Resume reading aloud"
-                      : "Read chapter aloud"
+                      ? t("Resume reading aloud")
+                      : t("Read chapter aloud")
                 }
                 onClick={toggleSpeech}
               >
                 {speechState === "playing" ? (
                   <>
-                    <Pause size={14} /> Pause
+                    <Pause size={14} /> {t("Pause")}
                   </>
                 ) : (
                   <>
                     <Play size={14} />{" "}
-                    {speechState === "paused" ? "Resume" : "Read aloud"}
+                    {speechState === "paused"
+                      ? t("Resume")
+                      : t("Read aloud")}
                   </>
                 )}
               </button>
               {speechState !== "idle" && (
                 <button
                   className="button"
-                  aria-label="Stop reading aloud"
+                  aria-label={t("Stop reading aloud")}
                   onClick={stopSpeech}
                 >
-                  <Square size={14} /> Stop
+                  <Square size={14} /> {t("Stop")}
                 </button>
               )}
               <label className="tts-field">
-                <span>Voice</span>
+                <span>{t("Voice")}</span>
                 <select
-                  aria-label="EPUB reading voice"
+                  aria-label={t("EPUB reading voice")}
                   value={tts.settings.voiceURI}
                   onChange={(e) => tts.update({ voiceURI: e.target.value })}
                 >
-                  <option value="">Device default</option>
+                  <option value="">{t("Device default")}</option>
                   {tts.voices.map((voice) => (
                     <option key={voice.voiceURI} value={voice.voiceURI}>
                       {voice.name}
@@ -1317,9 +1340,9 @@ export function EpubBook({
                 </select>
               </label>
               <label className="tts-field">
-                <span>Speed</span>
+                <span>{t("Speed")}</span>
                 <select
-                  aria-label="EPUB reading speed"
+                  aria-label={t("EPUB reading speed")}
                   value={tts.settings.rate}
                   onChange={(e) => tts.update({ rate: Number(e.target.value) })}
                 >
@@ -1333,18 +1356,18 @@ export function EpubBook({
               <label className="tts-auto">
                 <input
                   type="checkbox"
-                  aria-label="Auto-advance chapters"
+                  aria-label={t("Auto-advance chapters")}
                   checked={tts.settings.autoAdvance}
                   onChange={(e) =>
                     tts.update({ autoAdvance: e.target.checked })
                   }
                 />
-                <span>Auto-advance chapters</span>
+                <span>{t("Auto-advance chapters")}</span>
               </label>
             </div>
           ) : (
             <span className="tts-unsupported" role="status">
-              Read aloud isn’t supported in this browser.
+              {t("Read aloud isn’t supported in this browser.")}
             </span>
           )}
           {tts.error && (
@@ -1356,11 +1379,11 @@ export function EpubBook({
             <div
               className="epub-page-bar"
               role="group"
-              aria-label="EPUB pages"
+              aria-label={t("EPUB pages")}
             >
               <button
                 className="icon-button"
-                aria-label="Previous EPUB page"
+                aria-label={t("Previous EPUB page")}
                 disabled={colPage <= 0 && page <= 0}
                 onClick={() => {
                   const win = frame.current?.contentWindow;
@@ -1379,7 +1402,7 @@ export function EpubBook({
               </span>
               <button
                 className="icon-button"
-                aria-label="Next EPUB page"
+                aria-label={t("Next EPUB page")}
                 disabled={
                   colPage >= colPages - 1 && page + 1 >= chapters.length
                 }
@@ -1400,8 +1423,8 @@ export function EpubBook({
         </div>
         {toc.length > 0 && (
           <details className="epub-toc">
-            <summary>Table of contents</summary>
-            <nav aria-label="EPUB table of contents">
+            <summary>{t("Table of contents")}</summary>
+            <nav aria-label={t("EPUB table of contents")}>
               <ol>
                 {toc.map((entry, index) => (
                   <li
@@ -1436,10 +1459,16 @@ export function EpubBook({
             >
               <span className="reader-spinner" aria-hidden="true" />
               <span>
-                Loading chapter {chapterIndex + 1} of {chapters.length}
                 {chapterLoading.progress > 0
-                  ? " · " + Math.round(chapterLoading.progress * 100) + "%"
-                  : "…"}
+                  ? t("Loading chapter {chapter} of {total} · {progress}%", {
+                      chapter: chapterIndex + 1,
+                      total: chapters.length,
+                      progress: Math.round(chapterLoading.progress * 100),
+                    })
+                  : t("Loading chapter {chapter} of {total}…", {
+                      chapter: chapterIndex + 1,
+                      total: chapters.length,
+                    })}
               </span>
             </div>
           )}
@@ -1468,18 +1497,19 @@ export function EpubBook({
                         previous?.index === chapterIndex ? null : previous,
                       );
                       setChapterError(
-                        error?.message || "This chapter could not be loaded.",
+                        error?.message ||
+                          t("This chapter could not be loaded."),
                       );
                     });
                 }}
               >
-                Retry chapter
+                {t("Retry chapter")}
               </button>
             </div>
           )}
           {chapter && (
           <iframe
-            title={chapter?.title || "EPUB chapter"}
+            title={chapter?.title || t("EPUB chapter")}
             sandbox="allow-same-origin"
             srcDoc={frameMarkup}
             ref={frame}
@@ -1513,14 +1543,14 @@ export function EpubBook({
             <div
               className="epub-footnote-popover"
               role="dialog"
-              aria-label="Footnote"
+              aria-label={t("Footnote")}
               tabIndex={-1}
             >
               <header>
                 <strong>{footnote.label}</strong>
                 <button
                   className="icon-button"
-                  aria-label="Close footnote"
+                  aria-label={t("Close footnote")}
                   onClick={() => setFootnote(null)}
                 >
                   <X size={15} />
@@ -1538,7 +1568,7 @@ export function EpubBook({
             <div
               className="epub-footnote-popover epub-lookup-popover"
               role="dialog"
-              aria-label="Word lookup"
+              aria-label={t("Word lookup")}
               tabIndex={-1}
             >
               <header>
@@ -1548,7 +1578,7 @@ export function EpubBook({
                 </strong>
                 <button
                   className="icon-button"
-                  aria-label="Close lookup"
+                  aria-label={t("Close lookup")}
                   onClick={() => {
                     setLookup("");
                     setSelectionText("");
@@ -1569,14 +1599,14 @@ export function EpubBook({
                           .then(() => {
                             setSelectionText("");
                             setLookup("");
-                            app.toast("Selection copied to your clipboard.");
+                            app.toast(t("Selection copied to your clipboard."));
                           })
                           .catch(() =>
-                            app.toast("Could not copy the selection."),
+                            app.toast(t("Could not copy the selection.")),
                           );
                       }}
                     >
-                      <Copy size={14} /> Copy passage
+                      <Copy size={14} /> {t("Copy passage")}
                     </button>
                     <button
                       className="button primary"
@@ -1584,18 +1614,18 @@ export function EpubBook({
                         saveSelectionAnnotation("highlight", "")
                       }
                     >
-                      Highlight
+                      {t("Highlight")}
                     </button>
                   </div>
                   <label className="epub-selection-note">
-                    <span>Note on this passage</span>
+                    <span>{t("Note on this passage")}</span>
                     <textarea
-                      aria-label="Passage note"
+                      aria-label={t("Passage note")}
                       rows={2}
                       maxLength={4000}
                       value={selectionNote}
                       onChange={(e) => setSelectionNote(e.target.value)}
-                      placeholder="What stayed with you?"
+                      placeholder={t("What stayed with you?")}
                     />
                   </label>
                   <button
@@ -1605,7 +1635,7 @@ export function EpubBook({
                       saveSelectionAnnotation("note", selectionNote.trim())
                     }
                   >
-                    Save note
+                    {t("Save note")}
                   </button>
                 </>
               )}
@@ -1620,7 +1650,7 @@ export function EpubBook({
                         .catch(() => {});
                     }}
                   >
-                    <Copy size={14} /> Copy word
+                    <Copy size={14} /> {t("Copy word")}
                   </button>
                   <a
                     className="button"
@@ -1631,7 +1661,7 @@ export function EpubBook({
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Dictionary
+                    {t("Dictionary")}
                   </a>
                 </div>
               )}
@@ -1643,7 +1673,7 @@ export function EpubBook({
         <div className="epub-prep" aria-hidden="true">
           <iframe
             className="epub-prep-frame"
-            title="Preparing next EPUB chapter"
+            title={t("Preparing next EPUB chapter")}
             tabIndex={-1}
             sandbox="allow-same-origin"
             srcDoc={prepared.doc}
