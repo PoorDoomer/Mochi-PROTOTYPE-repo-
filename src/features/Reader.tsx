@@ -10,7 +10,6 @@ import {
   releaseFingerprint,
   rankStreams,
   streamCodecSupported,
-  streamOutcomeLabel,
   type StreamOutcome,
   type Stream,
 } from "../core/streamSearch";
@@ -66,9 +65,9 @@ import {
   episodeStreamId,
   malAnimeId,
   needsStreamIdMapping,
-  unsupportedIdMessage,
 } from "../providers/streamIds";
 import { useApp } from "../core/Store";
+import { translator } from "../core/i18n";
 import { catalog } from "../core/catalog";
 import { ArrowLeft } from "lucide-react";
 import { openZipBlob } from "../core/reader/streaming-zip";
@@ -86,7 +85,6 @@ import { readerBarAppearance } from "../core/reader/appearance";
 import {
   failureVerdict,
   recoverySuggestions,
-  recoverySummary,
 } from "../core/reader/source-recovery";
 import {
   hasActiveSelection,
@@ -161,6 +159,7 @@ function ReadingSettingsSheet({
   onClose: () => void;
 }) {
   const app = useApp();
+  const t = translator(app.prefs.language);
   const sheetRef = useRef<HTMLDivElement>(null);
   useFocusScope(sheetRef, true, onClose, triggerRef);
   useModalHistory(onClose);
@@ -181,12 +180,12 @@ function ReadingSettingsSheet({
       >
         <div className="sheet-head">
           <div>
-            <h2 id="reading-settings-title">Reading settings</h2>
-            <p>Comfort tuning for this book</p>
+            <h2 id="reading-settings-title">{t("Reading settings")}</h2>
+            <p>{t("Comfort tuning for this book")}</p>
           </div>
           <button
             className="icon-button"
-            aria-label="Close reading settings"
+            aria-label={t("Close reading settings")}
             onClick={onClose}
           >
             <X size={20} />
@@ -195,40 +194,40 @@ function ReadingSettingsSheet({
         <div className="sheet-scroll">
           <div className="settings-grid">
             <label>
-              Font
+              {t("Font")}
               <select
-                aria-label="Reading font"
+                aria-label={t("Reading font")}
                 value={app.prefs.readingFont}
                 onChange={(e) =>
                   app.setPrefs({ readingFont: e.target.value as any })
                 }
               >
-                <option value="serif">Serif</option>
-                <option value="sans">Sans serif</option>
-                <option value="dyslexic">Readable spacing</option>
+                <option value="serif">{t("Serif")}</option>
+                <option value="sans">{t("Sans serif")}</option>
+                <option value="dyslexic">{t("Readable spacing")}</option>
               </select>
             </label>
             {chapters.length > 0 && (
               <label>
-                EPUB layout
+                {t("EPUB layout")}
                 <select
-                  aria-label="EPUB layout"
+                  aria-label={t("EPUB layout")}
                   value={epubLayout}
                   onChange={(e) =>
                     setEpubLayout(e.target.value as "scroll" | "pages")
                   }
                 >
-                  <option value="scroll">Scrolling</option>
-                  <option value="pages">Paginated columns</option>
+                  <option value="scroll">{t("Scrolling")}</option>
+                  <option value="pages">{t("Paginated columns")}</option>
                 </select>
               </label>
             )}
             <div className="reading-size-control">
-              <span>Text size</span>
+              <span>{t("Text size")}</span>
               <div className="row">
                 <button
                   className="icon-button"
-                  aria-label="Decrease reading font"
+                  aria-label={t("Decrease reading font")}
                   onClick={() => {
                     const next = Math.max(14, font - 1);
                     setFont(next);
@@ -240,7 +239,7 @@ function ReadingSettingsSheet({
                 <span className="reading-size-value">{font}px</span>
                 <button
                   className="icon-button"
-                  aria-label="Increase reading font"
+                  aria-label={t("Increase reading font")}
                   onClick={() => {
                     const next = Math.min(30, font + 1);
                     setFont(next);
@@ -254,11 +253,11 @@ function ReadingSettingsSheet({
           </div>
           <label className="settings-range">
             <span>
-              Line spacing
+              {t("Line spacing")}
               <output>{app.prefs.readingLineHeight.toFixed(1)}</output>
             </span>
             <input
-              aria-label="Reading line spacing"
+              aria-label={t("Reading line spacing")}
               type="range"
               min="1.3"
               max="2.5"
@@ -271,11 +270,11 @@ function ReadingSettingsSheet({
           </label>
           <label className="settings-range">
             <span>
-              Reading width
+              {t("Reading width")}
               <output>{app.prefs.readingWidth}px</output>
             </span>
             <input
-              aria-label="Reading width"
+              aria-label={t("Reading width")}
               type="range"
               min="400"
               max="1000"
@@ -297,7 +296,7 @@ export function Reader({
   addons,
   onClose,
   onProgress,
-  backLabel = "Back to library",
+  backLabel: backLabelProp,
 }: {
   entry: Entry;
   addons: Addon[];
@@ -306,6 +305,31 @@ export function Reader({
   backLabel?: string;
 }) {
   const app = useApp();
+  const t = translator(app.prefs.language);
+  const backLabel = backLabelProp ?? t("Back to library");
+  const streamOutcomeText = (
+    outcome: StreamOutcome,
+    source: string,
+    id: string,
+  ) => {
+    if (outcome === "timeout")
+      return t("{source} timed out for {id}.", { source, id });
+    if (outcome === "empty")
+      return t("{source} returned zero streams for {id}.", { source, id });
+    if (outcome === "error")
+      return t("{source} could not be read for {id}.", { source, id });
+    return t("{source} returned streams for {id}.", { source, id });
+  };
+  const unsupportedStreamIdMessage = (id: string, prefixes: string[]) =>
+    prefixes.length
+      ? t(
+          "No enabled source accepts the identifier {id}. Enabled sources accept identifiers starting with {prefixes}.",
+          { id, prefixes: prefixes.join(", ") },
+        )
+      : t(
+          "No enabled stream source supports {id}. Enable a matching source in Sources & addons.",
+          { id },
+        );
 
   const readerRoot = useRef<HTMLElement>(null);
   const [nativeImmersive] = useState(() => isNativeImmersive());
@@ -518,13 +542,17 @@ export function Reader({
     if (index < 0 || index + 1 >= episodes.length) return null;
     const next = episodes[index + 1];
     return {
-      title: `S${next.season} · E${next.episode}${next.title ? " · " + next.title : ""}`,
+      title:
+        t("S{season} · E{episode}", {
+          season: next.season,
+          episode: next.episode,
+        }) + (next.title ? " · " + next.title : ""),
       onPlay: () => {
         autoPlayNext.current = true;
         setEpisodeFilter({ episode: next.id });
       },
     };
-  }, [episodes, episodeFilter.episode]);
+  }, [episodes, episodeFilter.episode, app.prefs.language]);
   const savePlaybackPosition = (result: {
     seconds?: number;
     duration?: number;
@@ -879,7 +907,7 @@ export function Reader({
         signal.throwIfAborted();
         if (media.localFile && !blob)
           throw new Error(
-            "The file is missing on this device. Import it again.",
+            t("The file is missing on this device. Import it again."),
           );
         const type = media.fileType || (media.kind === "paper" ? "pdf" : "txt");
         if (!blob && media.textUrl && type === "epub") {
@@ -888,7 +916,7 @@ export function Reader({
             throw new Error(
               await readerErrorMessage(
                 response,
-                "The edition could not be loaded.",
+                t("The edition could not be loaded."),
               ),
             );
           blob = await boundedBlob(response, signal, onLoadProgress);
@@ -914,7 +942,7 @@ export function Reader({
             .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
           if (!sorted.length)
             throw new Error(
-              "This comic archive contains no supported page images.",
+              t("This comic archive contains no supported page images."),
             );
           // Streaming archive: entries are sliced from the Blob on demand and
           // object URLs are materialized only for the bounded reading window.
@@ -950,9 +978,10 @@ export function Reader({
           return;
         }
         if (blob) {
-          const t = await blob.text();
-          if (!t.trim()) throw new Error("This reading file is empty.");
-          if (!cancelled) setText(t);
+          const content = await blob.text();
+          if (!content.trim())
+            throw new Error(t("This reading file is empty."));
+          if (!cancelled) setText(content);
           return;
         }
         if (media.textUrl) {
@@ -966,7 +995,7 @@ export function Reader({
               throw new Error(
                 await readerErrorMessage(
                   response,
-                  "The reading file is unavailable.",
+                  t("The reading file is unavailable."),
                 ),
               );
             const contentType = (
@@ -976,7 +1005,7 @@ export function Reader({
               throw new Error(
                 await readerErrorMessage(
                   response,
-                  "The reading file is unavailable.",
+                  t("The reading file is unavailable."),
                 ),
               );
             const pdfBlob = await boundedBlob(response, signal, onLoadProgress);
@@ -988,13 +1017,14 @@ export function Reader({
           const r = await fetch(media.textUrl, { signal });
           if (!r.ok)
             throw new Error(
-              await readerErrorMessage(r, "The reading file is unavailable."),
+              await readerErrorMessage(r, t("The reading file is unavailable.")),
             );
-          const t = await (
+          const content = await (
             await boundedBlob(r, signal, onLoadProgress)
           ).text();
-          if (!t.trim()) throw new Error("This reading file is empty.");
-          if (!cancelled) setText(t);
+          if (!content.trim())
+            throw new Error(t("This reading file is empty."));
+          if (!cancelled) setText(content);
           return;
         }
         if (
@@ -1014,7 +1044,9 @@ export function Reader({
             if (!episodeFilter.episode) return;
             if (!list.some((v) => v.id === episodeFilter.episode))
               throw Error(
-                "That episode doesn’t belong to this edition. Choose an episode from the list.",
+                t(
+                  "That episode doesn’t belong to this edition. Choose an episode from the list.",
+                ),
               );
           } else if (!media.sourceId && needsStreamIdMapping(media)) {
             // mal:anime:1735 means nothing to a stream addon. Map it to the
@@ -1022,9 +1054,10 @@ export function Reader({
             const mal = malAnimeId(media.id);
             if (!mal)
               throw Error(
-                "No stream source can search this identifier (" +
-                  (media.sourceId || media.id) +
-                  "). Open an IMDb or Kitsu edition instead.",
+                t(
+                  "No stream source can search this identifier ({id}). Open an IMDb or Kitsu edition instead.",
+                  { id: media.sourceId || media.id },
+                ),
               );
             const mapping = await resolveStreamId(mal, signal);
             signal.throwIfAborted();
@@ -1054,7 +1087,7 @@ export function Reader({
           );
           if (!candidates.length)
             throw Error(
-              unsupportedIdMessage(
+              unsupportedStreamIdMessage(
                 target.id,
                 declaredIdPrefixes(addons, "stream", target.type),
               ),
@@ -1078,8 +1111,10 @@ export function Reader({
                   outcome: result.outcome,
                   detail:
                     result.outcome === "ok"
-                      ? result.streams.length + " results"
-                      : streamOutcomeLabel(
+                      ? t("{count} results", {
+                          count: result.streams.length,
+                        })
+                      : streamOutcomeText(
                           result.outcome,
                           result.source.name,
                           target.id,
@@ -1136,22 +1171,31 @@ export function Reader({
           if (!found && !failed && !cancelled && candidates.length)
             throw new Error(
               zero.length
-                ? `${zero.join(", ")} returned zero streams for ${target.id}.` +
-                    (target.type === "movie"
-                      ? ""
-                      : " Try another episode.")
-                : "No streams found. Add a compatible Stremio stream addon in Sources, or import a video file.",
+                ? target.type === "movie"
+                  ? t("{sources} returned zero streams for {id}.", {
+                      sources: zero.join(", "),
+                      id: target.id,
+                    })
+                  : t(
+                      "{sources} returned zero streams for {id}. Try another episode.",
+                      { sources: zero.join(", "), id: target.id },
+                    )
+                : t(
+                    "No streams found. Add a compatible Stremio stream addon in Sources, or import a video file.",
+                  ),
             );
           return;
         }
         throw new Error(
-          "This source provides metadata. Open the source to find an edition, or import a file you own.",
+          t(
+            "This source provides metadata. Open the source to find an edition, or import a file you own.",
+          ),
         );
       } catch (e) {
         if (!cancelled) {
           setError(
             loadCancelledRef.current
-              ? "Loading cancelled."
+              ? t("Loading cancelled.")
               : (e as Error).message,
           );
         }
@@ -1393,7 +1437,9 @@ export function Reader({
         void readerRoot.current.requestFullscreen().catch(() => {});
       }
       app.toast(
-        "Immersive reading · tap the top edge or press Escape to show controls.",
+        t(
+          "Immersive reading · tap the top edge or press Escape to show controls.",
+        ),
       );
     } else {
       setImmersive(false);
@@ -1806,9 +1852,11 @@ export function Reader({
         )
       : 0;
   const readerSubtitle = [
-    kindLabels[media.kind],
+    t(kindLabels[media.kind]),
     chapters[page]?.title,
-    !isVideo && max > 1 ? page + 1 + " of " + max : "",
+    !isVideo && max > 1
+      ? t("{current} of {total}", { current: page + 1, total: max })
+      : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -1828,12 +1876,12 @@ export function Reader({
       : atBookEnd({ page, total: max, step }));
   const markComplete = () => {
     if (isComplete) {
-      app.toast("Already marked complete.");
+      app.toast(t("Already marked complete."));
       return;
     }
     reportProgress(media.total);
     setJustCompleted(true);
-    app.toast("Marked as complete.");
+    app.toast(t("Marked as complete."));
   };
   const errorVerdict = error ? failureVerdict(error) : null;
   const errorRecovery = error
@@ -1876,13 +1924,13 @@ export function Reader({
                 className="text-link"
                 onClick={() => app.navigate("/sources")}
               >
-                Sources & addons
+                {t("Sources & addons")}
             </button>
           )}
         {!isVideo && (
           <button
             className="icon-button"
-            aria-label="Fullscreen reader"
+            aria-label={t("Fullscreen reader")}
             aria-pressed={immersive}
             onClick={() => toggleImmersive(true)}
           >
@@ -1892,7 +1940,7 @@ export function Reader({
         {!isVideo && (
           <button
             className="icon-button"
-            aria-label="Reader comments"
+            aria-label={t("Reader comments")}
             aria-expanded={commentsOpen}
             disabled={loading || !!error}
             onClick={() => {
@@ -1907,7 +1955,7 @@ export function Reader({
           <button
             ref={settingsButtonRef}
             className="icon-button"
-            aria-label="Reading settings"
+            aria-label={t("Reading settings")}
             aria-haspopup="dialog"
             aria-expanded={readingSettings}
             onClick={() => setReadingSettings((v) => !v)}
@@ -1935,7 +1983,7 @@ export function Reader({
       {immersive && (
         <button
           className="reader-tap-zone"
-          aria-label="Show reader controls"
+          aria-label={t("Show reader controls")}
           onClick={() => {
             setImmersive(false);
             applyNativeImmersive(false);
@@ -1950,18 +1998,18 @@ export function Reader({
             aria-labelledby="watch-in-apps-heading"
           >
             <Play size={35} aria-hidden="true" />
-            <h3 id="watch-in-apps-heading">Watch in the Mochi apps</h3>
+            <h3 id="watch-in-apps-heading">{t("Watch in the Mochi apps")}</h3>
             <p>
-              Mochi’s web app is the reader for manga, books and files you
-              imported here. Films and anime play in Mochi Desktop, Mochi for
-              Android and Mochi for iOS.
+              {t(
+                "Mochi’s web app is the reader for manga, books and files you imported here. Films and anime play in Mochi Desktop, Mochi for Android and Mochi for iOS.",
+              )}
             </p>
             <div className="row">
               <button
                 className="button primary"
                 onClick={() => app.navigate("/guide")}
               >
-                Read the guide
+                {t("Read the guide")}
               </button>
             </div>
           </section>
@@ -1971,9 +2019,13 @@ export function Reader({
             <div>
               <small>
                 {[
-                  kindLabels[media.kind],
+                  t(kindLabels[media.kind]),
                   media.year,
-                  episode && "S" + episode.season + " · E" + episode.episode,
+                  episode &&
+                    t("S{season} · E{episode}", {
+                      season: episode.season,
+                      episode: episode.episode,
+                    }),
                 ]
                   .filter(Boolean)
                   .join(" · ")}
@@ -1985,7 +2037,7 @@ export function Reader({
         ) : isVideo && video && !torrentFiles.length && streams.length > 0 ? (
           <div className="reader-toolbar">
             <span>
-              <Play size={16} /> {video ? "Now playing" : "Watch"}
+              <Play size={16} /> {video ? t("Now playing") : t("Watch")}
             </span>
             {streams.length > 0 && !nativeTorrent && !torrentFiles.length && (
               <button
@@ -1996,7 +2048,7 @@ export function Reader({
                   setSubtitleUrl("");
                 }}
               >
-                Change stream
+                {t("Change stream")}
               </button>
             )}
           </div>
@@ -2005,9 +2057,9 @@ export function Reader({
           <div className="reader-chapter-bar">
             <label>
               <BookOpen size={15} aria-hidden="true" />
-              <span>Book chapter</span>
+              <span>{t("Book chapter")}</span>
               <select
-                aria-label="Choose book chapter"
+                aria-label={t("Choose book chapter")}
                 value={page}
                 onChange={(e) => move(Number(e.target.value) - page)}
               >
@@ -2022,33 +2074,38 @@ export function Reader({
         )}
         {episodeError && !video && !nativeTorrent && (
           <div className="error-box" role="status">
-            No episode list was available for this edition.{" "}
+            {t("No episode list was available for this edition.")}{" "}
             <button className="button" onClick={() => setRetry((v) => v + 1)}>
-              Retry episode list
+              {t("Retry episode list")}
             </button>{" "}
             <button
               className="button"
               onClick={() => app.navigate(editionSearchPath(media))}
             >
-              Find another edition
+              {t("Find another edition")}
             </button>
           </div>
         )}
         {episodes.length > 0 && (
           <div className="episode-bar">
             <label className="field-label">
-              Episode
+              {t("Episode")}
               <select
-                aria-label="Choose episode to watch"
+                aria-label={t("Choose episode to watch")}
                 value={episodeFilter.episode}
                 onChange={(e) => setEpisodeFilter({ episode: e.target.value })}
               >
                 <option value="">
-                  {isKitsu ? "Choose an episode" : "Whole-series streams"}
+                  {isKitsu
+                    ? t("Choose an episode")
+                    : t("Whole-series streams")}
                 </option>
                 {episodes.map((e) => (
                   <option key={e.id} value={e.id}>
-                    Season {e.season} · Episode {e.episode}
+                    {t("Season {season} · Episode {episode}", {
+                      season: e.season,
+                      episode: e.episode,
+                    })}
                     {e.title ? " · " + e.title : ""}
                   </option>
                 ))}
@@ -2061,7 +2118,7 @@ export function Reader({
                   setEpisodeFilter({ episode: episodes[episodeIndex - 1].id })
                 }
               >
-                Previous episode
+                {t("Previous episode")}
               </button>
             )}
             {episodeIndex < episodes.length - 1 && (
@@ -2072,19 +2129,24 @@ export function Reader({
                 }
               >
                 {episodeIndex < 0
-                  ? "Start episode " + episodes[0].episode
-                  : "Next episode"}
+                  ? t("Start episode {number}", {
+                      number: episodes[0].episode,
+                    })
+                  : t("Next episode")}
               </button>
             )}
           </div>
         )}
         {episodes.length > 0 && !episodeFilter.episode && selecting && (
-          <section className="episode-picker" aria-label="Episode shortcuts">
+          <section
+            className="episode-picker"
+            aria-label={t("Episode shortcuts")}
+          >
             <div className="shelf-options">
-              <h2>Pick an episode</h2>
+              <h2>{t("Pick an episode")}</h2>
               {episodes.length > 12 && (
                 <select
-                  aria-label="Episode range"
+                  aria-label={t("Episode range")}
                   value={episodePage}
                   onChange={(e) => setEpisodePage(Number(e.target.value))}
                 >
@@ -2092,8 +2154,11 @@ export function Reader({
                     { length: Math.ceil(episodes.length / 12) },
                     (_, i) => (
                       <option value={i} key={i}>
-                        {i * 12 + 1}–{Math.min(i * 12 + 12, episodes.length)} of{" "}
-                        {episodes.length}
+                        {t("{start}–{end} of {total}", {
+                          start: i * 12 + 1,
+                          end: Math.min(i * 12 + 12, episodes.length),
+                          total: episodes.length,
+                        })}
                       </option>
                     ),
                   )}
@@ -2111,7 +2176,10 @@ export function Reader({
                     <Play size={15} fill="currentColor" />
                     <span>
                       <strong>
-                        S{e.season} · E{e.episode}
+                        {t("S{season} · E{episode}", {
+                          season: e.season,
+                          episode: e.episode,
+                        })}
                       </strong>
                       {e.title && <small>{e.title}</small>}
                     </span>
@@ -2125,16 +2193,16 @@ export function Reader({
             media={viewMedia}
             label={
               isVideo
-                ? "Finding streams…"
+                ? t("Finding streams…")
                 : loadProgress &&
                     loadProgress.total > 0 &&
                     loadProgress.loaded < loadProgress.total
-                  ? "Preparing your reading file… " +
-                    Math.round(
-                      (loadProgress.loaded / loadProgress.total) * 100,
-                    ) +
-                    "%"
-                  : "Preparing your reading file…"
+                  ? t("Preparing your reading file… {percent}%", {
+                      percent: Math.round(
+                        (loadProgress.loaded / loadProgress.total) * 100,
+                      ),
+                    })
+                  : t("Preparing your reading file…")
             }
             onCancel={
               !isVideo
@@ -2156,9 +2224,9 @@ export function Reader({
         )}
         {text && book.chapters.length > 0 && !immersive && (
           <label className="book-jump">
-            Jump to
+            {t("Jump to")}
             <select
-              aria-label="Choose text chapter"
+              aria-label={t("Choose text chapter")}
               value={book.chapters.reduce(
                 (prev, c) => (c.page <= page ? c.page : prev),
                 0,
@@ -2166,7 +2234,7 @@ export function Reader({
               onChange={(e) => move(Number(e.target.value) - page)}
             >
               {book.chapters[0].page > 0 && (
-                <option value={0}>Front matter</option>
+                <option value={0}>{t("Front matter")}</option>
               )}
               {book.chapters.map((c) => (
                 <option key={c.page} value={c.page}>
@@ -2236,7 +2304,7 @@ export function Reader({
             className="text-reader"
             ref={textFrame}
             tabIndex={0}
-            aria-label="Book text"
+            aria-label={t("Book text")}
             role="region"
             onPointerDown={onTextPointerDown}
             onPointerUp={onTextPointerUp}
@@ -2299,12 +2367,23 @@ export function Reader({
           <div className="reader-notice" role="alert">
             <BookOpen size={35} />
             <h3>
-              {isVideo ? "Playback unavailable" : "Couldn’t open this edition"}
+              {isVideo
+                ? t("Playback unavailable")
+                : t("Couldn’t open this edition")}
             </h3>
             <p>{error}</p>
             {errorVerdict && errorVerdict.state !== "healthy" && (
               <p className="recovery-health" role="status">
-                {recoverySummary(errorVerdict)} — {errorVerdict.message || "the source did not answer cleanly"}
+                {errorVerdict.state === "degraded"
+                  ? t("Source degraded ({reason})", {
+                      reason: errorVerdict.reason,
+                    })
+                  : t("Source unavailable ({reason})", {
+                      reason: errorVerdict.reason,
+                    })}{" "}
+                —{" "}
+                {errorVerdict.message ||
+                  t("the source did not answer cleanly")}
               </p>
             )}
             <div className="row reader-recovery-actions">
@@ -2312,14 +2391,14 @@ export function Reader({
                 className="button"
                 onClick={() => setRetry((v) => v + 1)}
               >
-                Retry loading
+                {t("Retry loading")}
               </button>
               {["book", "paper"].includes(media.kind) && (
                 <button
                   className="button"
                   onClick={() => app.navigate(editionSearchPath(media))}
                 >
-                  Find another edition
+                  {t("Find another edition")}
                 </button>
               )}
               {isVideo && (
@@ -2328,13 +2407,13 @@ export function Reader({
                     className="button"
                     onClick={() => app.navigate("/sources")}
                   >
-                    Choose sources
+                    {t("Choose sources")}
                   </button>
                   <button
                     className="button"
                     onClick={() => app.navigate("/workbench")}
                   >
-                    Check source health
+                    {t("Check source health")}
                   </button>
                 </>
               )}
@@ -2343,7 +2422,7 @@ export function Reader({
                   className="button"
                   onClick={() => app.navigate("/workbench")}
                 >
-                  Check source health
+                  {t("Check source health")}
                 </button>
               )}
               {media.url && /^https:\/\//i.test(media.url) && (
@@ -2353,7 +2432,7 @@ export function Reader({
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Open source <ExternalLink size={16} />
+                  {t("Open source")} <ExternalLink size={16} />
                 </a>
               )}
             </div>
@@ -2361,7 +2440,7 @@ export function Reader({
               <ul className="recovery-suggestions">
                 {errorRecovery.slice(0, 3).map((item) => (
                   <li key={item.action + item.label}>
-                    <strong>{item.label}</strong> — {item.detail}
+                    <strong>{t(item.label)}</strong> — {t(item.detail)}
                   </li>
                 ))}
               </ul>
@@ -2370,15 +2449,15 @@ export function Reader({
         )}
         {torrentFiles.length > 0 && (
           <label>
-            Video file
+            {t("Video file")}
             <select
-              aria-label="Torrent video file"
+              aria-label={t("Torrent video file")}
               value={video}
               onChange={(e) => setVideo(e.target.value)}
             >
               {!video && (
                 <option value="" disabled>
-                  Choose the episode or film…
+                  {t("Choose the episode or film…")}
                 </option>
               )}
               {torrentFiles.map((f) => (
@@ -2395,15 +2474,15 @@ export function Reader({
                 setTorrentFiles([]);
               }}
             >
-              Stop torrent
+              {t("Stop torrent")}
             </button>
           </label>
         )}
         {nativeTorrent?.key === playbackKey && nativeStream?.playTorrent && (
           <div className="stream-note">
-            <p>Mochi Stream · on-device playback</p>
+            <p>{t("Mochi Stream · on-device playback")}</p>
             <label className="field-label">
-              Video file
+              {t("Video file")}
               <select
                 value={nativeTorrent.index}
                 onChange={(e) =>
@@ -2415,7 +2494,7 @@ export function Reader({
               >
                 {nativeTorrent.index === -1 && (
                   <option value={-1} disabled>
-                    Choose the episode or film…
+                    {t("Choose the episode or film…")}
                   </option>
                 )}
                 {nativeTorrent.files.map((f) => (
@@ -2461,7 +2540,7 @@ export function Reader({
                 }
               }}
             >
-              Continue in native player
+              {t("Continue in native player")}
             </button>
             <button
               className="button"
@@ -2473,26 +2552,26 @@ export function Reader({
                 setTorrentLoading(false);
               }}
             >
-              Stop torrent
+              {t("Stop torrent")}
             </button>
           </div>
         )}
         {streamFailure?.key === playbackKey && (
-          <section className="stream-note stream-recovery" aria-label="Stream recovery" tabIndex={-1} ref={streamRecovery}>
+          <section className="stream-note stream-recovery" aria-label={t("Stream recovery")} tabIndex={-1} ref={streamRecovery}>
             <p role="alert">{streamFailure.stage === "torrent-metadata"
-              ? "Mochi could not get file details from this torrent. Retry this release or choose another below."
+              ? t("Mochi could not get file details from this torrent. Retry this release or choose another below.")
               : streamFailure.stage === "file-selection"
                 ? streamFailure.code === "no-video-files"
-                  ? "This release contains no playable video files."
-                  : "The requested episode file is unavailable in this release. Choose another stream."
-                : "The native player could not open this file. Retry or choose another release."}</p>
+                  ? t("This release contains no playable video files.")
+                  : t("The requested episode file is unavailable in this release. Choose another stream.")
+                : t("The native player could not open this file. Retry or choose another release.")}</p>
             <button className="button primary" onClick={() => void startTorrent(streamFailure.stream)}>
-              Retry this stream
+              {t("Retry this stream")}
             </button>
             <button className="button" onClick={() => void copyPlaybackReport(streamFailure).then(
-              () => app.toast("Playback report copied."),
-              () => app.toast("Could not copy the playback report."),
-            )}>Copy playback report</button>
+              () => app.toast(t("Playback report copied.")),
+              () => app.toast(t("Could not copy the playback report.")),
+            )}>{t("Copy playback report")}</button>
           </section>
         )}
         {torrentLoading && (
@@ -2503,8 +2582,8 @@ export function Reader({
               compact
               label={
                 nativeTorrent
-                  ? "Opening native player…"
-                  : "Finding torrent metadata…"
+                  ? t("Opening native player…")
+                  : t("Finding torrent metadata…")
               }
               onCancel={() => {
                 torrentRequest.current++;
@@ -2565,44 +2644,47 @@ export function Reader({
             }}
           >
             <div className="shelf-options">
-              <h2>Choose a stream</h2>
+              <h2>{t("Choose a stream")}</h2>
               {shown.length > 0 && (
                 <button
                   className="button primary"
                   onClick={() => chooseStream(shown[0])}
                 >
-                  <Play size={15} /> Play best
+                  <Play size={15} /> {t("Play best")}
                 </button>
               )}
               <span role="status">
-                {shown.length} available
-                {pending > 0 ? " · " + pending + " sources still looking…" : ""}
+                {t("{count} available", { count: shown.length })}
+                {pending > 0
+                  ? " · " +
+                    t("{count} sources still looking…", { count: pending })
+                  : ""}
               </span>
             </div>
             <div className="stream-filters">
               <label>
-                Prefer{" "}
+                {t("Prefer")}{" "}
                 <select
-                  aria-label="Rank streams by quality"
+                  aria-label={t("Rank streams by quality")}
                   value={order}
                   onChange={(e) => {
                     setOrder(e.target.value as typeof order);
                     setPinned([]);
                   }}
                 >
-                  <option value="auto">Auto · direct first</option>
-                  <option value="stable">Stable playback</option>
-                  <option value="data-saver">Data saver</option>
-                  <option value="720p">720p</option>
-                  <option value="1080p">1080p</option>
+                  <option value="auto">{t("Auto · direct first")}</option>
+                  <option value="stable">{t("Stable playback")}</option>
+                  <option value="data-saver">{t("Data saver")}</option>
+                  <option value="720p">{t("720p")}</option>
+                  <option value="1080p">{t("1080p")}</option>
                 </select>
               </label>
               <select
-                aria-label="Stream source"
+                aria-label={t("Stream source")}
                 value={provider}
                 onChange={(e) => setProvider(e.target.value)}
               >
-                <option value="">All sources</option>
+                <option value="">{t("All sources")}</option>
                 {[
                   ...new Map(
                     streams.map((s) => [s.mochiAddonId, s.mochiAddonName]),
@@ -2615,13 +2697,13 @@ export function Reader({
               </select>
               {pinned.length > 0 && streams.length > pinned.length && (
                 <button className="button" onClick={() => setPinned([])}>
-                  Rank new results
+                  {t("Rank new results")}
                 </button>
               )}
               <input
                 type="search"
-                aria-label="Filter streams"
-                placeholder="Quality, language, source…"
+                aria-label={t("Filter streams")}
+                placeholder={t("Quality, language, source…")}
                 maxLength={80}
                 value={streamFilter}
                 onChange={(e) => setStreamFilter(e.target.value)}
@@ -2629,34 +2711,36 @@ export function Reader({
               <div
                 className="stream-quick-filters"
                 role="group"
-                aria-label="Quick stream filters"
+                aria-label={t("Quick stream filters")}
               >
-                {["1080p", "4K", "Dual Audio", "Cached", "H.264"].map(
-                  (label) => {
-                    const active =
-                      streamFilter.trim().toLowerCase() === label.toLowerCase();
-                    return (
-                      <button
-                        key={label}
-                        type="button"
-                        className="stream-chip"
-                        aria-pressed={active}
-                        onClick={() =>
-                          setStreamFilter(active ? "" : label)
-                        }
-                      >
-                        {label}
-                      </button>
-                    );
-                  },
-                )}
+                {[
+                  { value: "1080p", label: t("1080p") },
+                  { value: "4K", label: t("4K") },
+                  { value: "Dual Audio", label: t("Dual Audio") },
+                  { value: "Cached", label: t("Cached") },
+                  { value: "H.264", label: t("H.264") },
+                ].map(({ value, label }) => {
+                  const active =
+                    streamFilter.trim().toLowerCase() === value.toLowerCase();
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      className="stream-chip"
+                      aria-pressed={active}
+                      onClick={() => setStreamFilter(active ? "" : value)}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
               </div>
               <button
                 className="button"
                 aria-pressed={directOnly}
                 onClick={() => setDirectOnly((v) => !v)}
               >
-                Direct links only
+                {t("Direct links only")}
               </button>
               {!shown.length && (
                 <button
@@ -2667,23 +2751,23 @@ export function Reader({
                     setProvider("");
                   }}
                 >
-                  No matches · Clear filters
+                  {t("No matches · Clear filters")}
                 </button>
               )}
             </div>
             <details className="source-timing">
-              <summary>How these results are ranked</summary>
+              <summary>{t("How these results are ranked")}</summary>
               <p>
-                Direct links come first, followed by torrents and external
-                players. Streams labelled with a codec this device cannot
-                decode are ranked after playable ones. Resolution and reported
-                peers break ties. The labels below come from the source and may
-                be incomplete.
+                {t(
+                  "Direct links come first, followed by torrents and external players. Streams labelled with a codec this device cannot decode are ranked after playable ones. Resolution and reported peers break ties. The labels below come from the source and may be incomplete.",
+                )}
               </p>
               {checks.map((check, i) => (
                 <div key={i}>
-                  {check.name} · {check.detail || check.count + " results"} ·{" "}
-                  {check.elapsed} ms
+                  {check.name} ·{" "}
+                  {check.detail ||
+                    t("{count} results", { count: check.count })}{" "}
+                  · {check.elapsed} ms
                 </div>
               ))}
             </details>
@@ -2702,16 +2786,18 @@ export function Reader({
                 >
                   <div>
                     <strong>
-                      {s.name || s.mochiAddonName || "Stream " + (i + 1)}
+                      {s.name ||
+                        s.mochiAddonName ||
+                        t("Stream {number}", { number: i + 1 })}
                     </strong>
                     <small>
                       {s.url?.startsWith("https://")
-                        ? "Direct HTTPS"
+                        ? t("Direct HTTPS")
                         : s.externalUrl
-                          ? "External player"
+                          ? t("External player")
                           : s.infoHash
-                            ? "Mochi Stream · on device"
-                            : "Other"}{" "}
+                            ? t("Mochi Stream · on device")
+                            : t("Other")}{" "}
                       · {s.mochiAddonName}
                     </small>
                     <div className="stream-facts">
@@ -2719,11 +2805,13 @@ export function Reader({
                         d.resolution ? d.resolution + "p" : "",
                         d.codec,
                         !streamCodecSupported(s)
-                            ? "Codec unsupported here"
+                            ? t("Codec unsupported here")
                             : "",
                           d.audio,
                         d.size,
-                        d.peers ? d.peers + " peers" : "",
+                        d.peers
+                          ? t("{count} peers", { count: d.peers })
+                          : "",
                       ]
                         .filter(Boolean)
                         .map((label) => (
@@ -2745,7 +2833,7 @@ export function Reader({
                         <summary>
                           {s.behaviorHints?.filename ||
                             (s.title || s.description)?.split("\n")[0] ||
-                            "Release details"}
+                            t("Release details")}
                         </summary>
                         <p>{s.title || s.description}</p>
                       </details>
@@ -2757,7 +2845,7 @@ export function Reader({
                       onClick={() => chooseStream(s)}
                     >
                       <Play size={15} />
-                      Play
+                      {t("Play")}
                     </button>
                   ) : s.externalUrl && /^https:\/\//.test(s.externalUrl) ? (
                     <a
@@ -2766,7 +2854,7 @@ export function Reader({
                       target="_blank"
                       rel="noreferrer"
                     >
-                      Open player <ExternalLink size={14} />
+                      {t("Open player")} <ExternalLink size={14} />
                     </a>
                   ) : (
                     <div className="stream-actions">
@@ -2777,7 +2865,7 @@ export function Reader({
                             aria-disabled={torrentLoading}
                             onClick={() => void startTorrent(s)}
                           >
-                            Stream in Mochi
+                            {t("Stream in Mochi")}
                           </button>
                           {window.mochiDesktop && (
                             <button
@@ -2788,7 +2876,7 @@ export function Reader({
                                   .catch((e) => setError(e.message))
                               }
                             >
-                              Open torrent client
+                              {t("Open torrent client")}
                             </button>
                           )}
                         </>
@@ -2801,12 +2889,13 @@ export function Reader({
                               .catch((e) => setError(e.message))
                           }
                         >
-                          Open torrent client
+                          {t("Open torrent client")}
                         </button>
                       ) : (
                         <span>
-                          This addon did not supply a playable URL or valid
-                          torrent.
+                          {t(
+                            "This addon did not supply a playable URL or valid torrent.",
+                          )}
                         </span>
                       )}
                     </div>
@@ -2819,7 +2908,9 @@ export function Reader({
                 className="button"
                 onClick={() => setLimit((n) => n + 30)}
               >
-                Show more streams · {shown.length - limit} left
+                {t("Show more streams · {count} left", {
+                  count: shown.length - limit,
+                })}
               </button>
             )}
           </div>
@@ -2828,13 +2919,14 @@ export function Reader({
           <div className="error-box" role="status">
             <strong>
               {streams.length
-                ? "Some stream sources are unavailable"
-                : "Couldn’t load streams"}
+                ? t("Some stream sources are unavailable")
+                : t("Couldn’t load streams")}
             </strong>
             {!streams.length && (
               <p>
-                The sources could not be reached. This does not mean this title
-                has no streams.
+                {t(
+                  "The sources could not be reached. This does not mean this title has no streams.",
+                )}
               </p>
             )}
             <ul>
@@ -2843,21 +2935,21 @@ export function Reader({
               ))}
             </ul>
             <button className="button" onClick={() => setRetry((v) => v + 1)}>
-              Retry sources
+              {t("Retry sources")}
             </button>
             {streamFailures.some((f) => f.startsWith("Torrentio:")) && (
               <button
                 className="button"
                 onClick={() => app.navigate("/sources?configure=torrentio")}
               >
-                Configure Torrentio
+                {t("Configure Torrentio")}
               </button>
             )}
             <button className="button" onClick={() => app.navigate("/workbench")}>
-              Check source health
+              {t("Check source health")}
             </button>
             <button className="button" onClick={() => app.navigate("/sources")}>
-              Choose sources
+              {t("Choose sources")}
             </button>
           </div>
         )}
@@ -2866,22 +2958,24 @@ export function Reader({
             kind="book"
             media={media}
             title={media.title}
-            heading="The last page"
+            heading={t("The last page")}
             subheading={
               isComplete
-                ? "You finished this edition. A rating helps you remember it."
-                : "You reached the end. Finish the book, rate it, or save it for later."
+                ? t("You finished this edition. A rating helps you remember it.")
+                : t(
+                    "You reached the end. Finish the book, rate it, or save it for later.",
+                  )
             }
             completed={isComplete}
             onComplete={markComplete}
-            secondary={{ label: "Back to library", onClick: closeReader }}
+            secondary={{ label: t("Back to library"), onClick: closeReader }}
           />
         )}
         {!error && !loading && !isVideo && (
           <footer className="reader-footer">
             <button
               className="button reader-step"
-              aria-label="Previous"
+              aria-label={t("Previous")}
               onClick={() => stepReading(-1)}
               disabled={
                 epubPaginated
@@ -2890,39 +2984,42 @@ export function Reader({
               }
             >
               <ChevronLeft size={17} />
-              <span>Previous</span>
+              <span>{t("Previous")}</span>
             </button>
             <span
               className="reader-page-count"
               aria-label={
                 epubPaginated
-                  ? `Page ${Math.min(
-                      epubPagination.column + 1,
-                      epubPagination.columns,
-                    )} of ${epubPagination.columns}`
+                  ? t("Page {page} of {total}", {
+                      page: Math.min(
+                        epubPagination.column + 1,
+                        epubPagination.columns,
+                      ),
+                      total: epubPagination.columns,
+                    })
                   : undefined
               }
             >
               {epubPaginated ? (
                 <>
-                  Page{" "}
+                  {t("Page")}{" "}
                   <strong>
                     {Math.min(
                       epubPagination.column + 1,
                       epubPagination.columns,
                     )}
                   </strong>{" "}
-                  of {epubPagination.columns}
+                  {t("of")} {epubPagination.columns}
                 </>
               ) : (
                 <>
-                  <strong>{Math.min(page + 1, max)}</strong> of {max}
+                  <strong>{Math.min(page + 1, max)}</strong> {t("of")} {max}
                 </>
               )}
             </span>
             <button
               className="button reader-step"
-              aria-label="Next"
+              aria-label={t("Next")}
               onClick={() => stepReading(1)}
               disabled={
                 epubPaginated
@@ -2931,16 +3028,18 @@ export function Reader({
                   : page + step >= max
               }
             >
-              <span>Next</span>
+              <span>{t("Next")}</span>
               <ChevronRight size={17} />
             </button>
             <button
               className="button primary reader-complete"
-              aria-label={isComplete ? "Completed" : "Mark complete"}
+              aria-label={
+                isComplete ? t("Completed") : t("Mark complete")
+              }
               onClick={markComplete}
             >
               <Check size={15} />
-              {isComplete ? "Completed" : "Mark complete"}
+              {isComplete ? t("Completed") : t("Mark complete")}
             </button>
           </footer>
         )}
@@ -2984,8 +3083,8 @@ export function Reader({
       </div>
       {commentsOpen && !isVideo && !error && (!episodeFilter.episode || episode) && (
         <ReaderDrawer
-          title={episode ? "Episode discussion" : "Book discussion"}
-          label="Reader comments"
+          title={episode ? t("Episode discussion") : t("Book discussion")}
+          label={t("Reader comments")}
           onClose={() => setCommentsOpen(false)}
           className="comments-drawer"
         >
@@ -3008,16 +3107,16 @@ export function Reader({
             className="reader-shortcuts-card"
             role="dialog"
             aria-modal="true"
-            aria-label="Reader keyboard shortcuts"
+            aria-label={t("Reader keyboard shortcuts")}
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
           >
             <header>
-              <h2>Keyboard shortcuts</h2>
+              <h2>{t("Keyboard shortcuts")}</h2>
               <button
                 type="button"
                 className="icon-button"
-                aria-label="Close keyboard shortcuts"
+                aria-label={t("Close keyboard shortcuts")}
                 data-initial-focus
                 onClick={() => setShortcutsOpen(false)}
               >
@@ -3025,16 +3124,16 @@ export function Reader({
               </button>
             </header>
             <dl>
-              <dt>← / → / Space / PageUp / PageDown</dt>
-              <dd>Turn pages or chapters</dd>
-              <dt>Home / End</dt>
-              <dd>First / last page or chapter</dd>
-              <dt>F</dt>
-              <dd>Fullscreen / immersive mode</dd>
-              <dt>Ctrl + wheel / pinch / double-tap</dt>
-              <dd>Zoom around pointer</dd>
-              <dt>?</dt>
-              <dd>Toggle this shortcut sheet</dd>
+              <dt>{t("← / → / Space / PageUp / PageDown")}</dt>
+              <dd>{t("Turn pages or chapters")}</dd>
+              <dt>{t("Home / End")}</dt>
+              <dd>{t("First / last page or chapter")}</dd>
+              <dt>{t("F")}</dt>
+              <dd>{t("Fullscreen / immersive mode")}</dd>
+              <dt>{t("Ctrl + wheel / pinch / double-tap")}</dt>
+              <dd>{t("Zoom around pointer")}</dd>
+              <dt>{t("?")}</dt>
+              <dd>{t("Toggle this shortcut sheet")}</dd>
             </dl>
           </div>
         </div>
@@ -3044,6 +3143,7 @@ export function Reader({
 }
 export function ReaderPage({ id }: { id: string }) {
   const app = useApp();
+  const t = translator(app.prefs.language);
   const saved = app.entries.find((e) => e.media.id === id);
   // Opening a title no longer saves it, so an unsaved visit carries its own
   // lightweight entry (progress + position) and playback still works.
@@ -3058,10 +3158,10 @@ export function ReaderPage({ id }: { id: string }) {
   if (!entry)
     return (
       <main id="main-content" tabIndex={-1} className="reader-notice">
-        <h1>This title isn’t on this device</h1>
-        <p>Open it from your library, or import your file again.</p>
+        <h1>{t("This title isn’t on this device")}</h1>
+        <p>{t("Open it from your library, or import your file again.")}</p>
         <button className="button" onClick={() => app.navigate("/library")}>
-          Back to library
+          {t("Back to library")}
         </button>
       </main>
     );
@@ -3069,23 +3169,24 @@ export function ReaderPage({ id }: { id: string }) {
     return (
       <main id="main-content" tabIndex={-1} className="reader-notice">
         <BookOpen size={35} aria-hidden="true" />
-        <h2>Watch in the Mochi apps</h2>
+        <h2>{t("Watch in the Mochi apps")}</h2>
         <p>
-          Movies and anime play in Mochi Desktop and the Mochi mobile apps. The
-          web app is for manga, books and reading files you imported.
+          {t(
+            "Movies and anime play in Mochi Desktop and the Mochi mobile apps. The web app is for manga, books and reading files you imported.",
+          )}
         </p>
         <div className="row">
           <button
             className="button primary"
             onClick={() => app.navigate("/guide")}
           >
-            Read the guide
+            {t("Read the guide")}
           </button>
           <button
             className="button"
             onClick={() => app.back("/library", "@browse")}
           >
-            Back to library
+            {t("Back to library")}
           </button>
         </div>
       </main>
@@ -3094,7 +3195,7 @@ export function ReaderPage({ id }: { id: string }) {
     <Reader
       entry={entry}
       addons={app.addons}
-      backLabel={app.backLabel || "Back to library"}
+      backLabel={app.backLabel || t("Back to library")}
       onClose={() => app.back("/library", "@browse")}
       onProgress={(p) => {
         const total = Math.max(0, Number(entry.media.total) || 0);
