@@ -1,5 +1,6 @@
 import { Bookmark, Check, Heart, Star } from "lucide-react";
 import { useApp } from "../core/Store";
+import { translator } from "../core/i18n";
 import { RatingStars } from "./EntryActions";
 import type { Media, Rating } from "../core/types";
 
@@ -32,6 +33,7 @@ export function ReaderEndCard({
   showCommentsHint?: boolean;
 }) {
   const app = useApp();
+  const t = translator(app.prefs.language);
   const mediaId = media?.id;
   const saved = mediaId
     ? app.entries.find((entry) => entry.media.id === mediaId)
@@ -41,12 +43,12 @@ export function ReaderEndCard({
     : undefined;
   const rating = (saved?.rating ?? visit?.rating) as Rating | undefined;
   const favorite = Boolean(saved?.favorite);
-  const displayTitle = title || media?.title || "this title";
+  const displayTitle = title || media?.title || t("this title");
 
   return (
     <section
       className={`reader-end-card reader-end-${kind}`}
-      aria-label={kind === "chapter" ? "End of chapter" : "End of book"}
+      aria-label={kind === "chapter" ? t("End of chapter") : t("End of book")}
       data-reader-end={kind}
       data-completed={completed ? "1" : "0"}
     >
@@ -55,7 +57,9 @@ export function ReaderEndCard({
       </span>
       <h2>
         {heading ||
-          (kind === "chapter" ? "A chapter well spent" : "The last page")}
+          (kind === "chapter"
+            ? t("A chapter well spent")
+            : t("The last page"))}
       </h2>
       {subheading && <p className="reader-end-sub">{subheading}</p>}
       <div className="reader-end-actions">
@@ -76,7 +80,11 @@ export function ReaderEndCard({
           </button>
         )}
       </div>
-      <div className="reader-end-loop" role="group" aria-label="Finish and rate">
+      <div
+        className="reader-end-loop"
+        role="group"
+        aria-label={t("Finish and rate")}
+      >
         <button
           type="button"
           className="button reader-end-complete"
@@ -89,11 +97,11 @@ export function ReaderEndCard({
           <Check size={15} aria-hidden="true" />
           {completed
             ? kind === "chapter"
-              ? "Chapter complete"
-              : "Book finished"
+              ? t("Chapter complete")
+              : t("Book finished")
             : kind === "chapter"
-              ? "Mark chapter read"
-              : "Finish book"}
+              ? t("Mark chapter read")
+              : t("Finish book")}
         </button>
         {mediaId ? (
           <RatingStars
@@ -114,8 +122,8 @@ export function ReaderEndCard({
             aria-pressed={favorite}
             aria-label={
               favorite
-                ? "Remove favorite " + displayTitle
-                : "Add favorite " + displayTitle
+                ? t("Remove favorite {title}", { title: displayTitle })
+                : t("Add favorite {title}", { title: displayTitle })
             }
             onClick={() =>
               mediaId && app.update(mediaId, { favorite: !favorite })
@@ -126,7 +134,7 @@ export function ReaderEndCard({
             ) : (
               <Heart size={15} aria-hidden="true" />
             )}
-            {favorite ? "Favorited" : "Favorite"}
+            {favorite ? t("Favorited") : t("Favorite")}
           </button>
         ) : media ? (
           <button
@@ -135,13 +143,13 @@ export function ReaderEndCard({
             onClick={() => app.add(media)}
           >
             <Bookmark size={15} aria-hidden="true" />
-            Save to library
+            {t("Save to library")}
           </button>
         ) : null}
       </div>
       {showCommentsHint && (
         <p className="reader-end-hint">
-          Share a thought below or keep reading at your own pace.
+          {t("Share a thought below or keep reading at your own pace.")}
         </p>
       )}
     </section>

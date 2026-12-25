@@ -3,6 +3,7 @@
  * selection and sentence-aware chunking so browsers do not cut off long
  * utterances. Browser wiring lives in `components/useReaderTts.ts`.
  */
+import { translator } from "../i18n.ts";
 
 export interface TtsSettings {
   voiceURI: string;
@@ -106,14 +107,16 @@ export function ttsAvailable(
 
 export function ttsVoices(
   synth: { getVoices?: () => TtsVoiceLike[] } | null | undefined,
+  language?: string,
 ): TtsVoiceLike[] {
+  const t = translator(language ?? "en");
   try {
     const list = synth?.getVoices?.() || [];
     return Array.from(list)
       .filter((voice) => voice && (voice.voiceURI || voice.name))
       .map((voice) => ({
         voiceURI: String(voice.voiceURI || voice.name || ""),
-        name: String(voice.name || voice.voiceURI || "Voice"),
+        name: String(voice.name || voice.voiceURI || t("Voice")),
         lang: String(voice.lang || ""),
         localService: Boolean(voice.localService),
       }))

@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useApp } from "../core/Store";
+import { translator } from "../core/i18n";
 import {
   DEFAULT_TTS_SETTINGS,
   loadTtsSettings,
@@ -49,10 +51,19 @@ export function useReaderTts(options: {
   autoAdvance?: () => void;
   onStateChange?: (state: ReaderTtsState) => void;
 } = {}): ReaderTts {
+  const app = useApp();
+  const t = useMemo(
+    () => translator(app.prefs.language),
+    [app.prefs.language],
+  );
+  const appLanguageRef = useRef(app.prefs.language);
+  appLanguageRef.current = app.prefs.language;
   const supported = ttsAvailable();
   const [settings, setSettings] = useState<TtsSettings>(() => loadTtsSettings());
   const [voices, setVoices] = useState<TtsVoiceLike[]>(() =>
-    supported ? ttsVoices(window.speechSynthesis) : [],
+    supported
+      ? ttsVoices(window.speechSynthesis, appLanguageRef.current)
+      : [],
   );
   const [state, setState] = useState<ReaderTtsState>("idle");
   const [error, setError] = useState("");
@@ -80,7 +91,7 @@ export function useReaderTts(options: {
   const refreshVoices = useCallback(() => {
     if (!supported) return;
     try {
-      setVoices(ttsVoices(window.speechSynthesis));
+      setVoices(ttsVoices(window.speechSynthesis, appLanguageRef.current));
     } catch {
       setVoices([]);
     }
@@ -184,7 +195,9 @@ export function useReaderTts(options: {
         utteranceRef.current = null;
         chunksRef.current = [];
         indexRef.current = 0;
-        setError("Voice unavailable. Check your device’s speech settings.");
+        setError(
+          t("Voice unavailable. Check your device’s speech settings."),
+        );
         setTtsState("error");
       };
       utteranceRef.current = utterance;
@@ -192,17 +205,19 @@ export function useReaderTts(options: {
         synth.speak(utterance);
       } catch {
         utteranceRef.current = null;
-        setError("Voice unavailable. Check your device’s speech settings.");
+        setError(
+          t("Voice unavailable. Check your device’s speech settings."),
+        );
         setTtsState("error");
       }
     },
-    [supported, voices, setTtsState],
+    [supported, voices, setTtsState, t],
   );
 
   const speak = useCallback(
     (text: string, options: SpeakOptions = {}) => {
       if (!supported) {
-        setError("Read aloud isn’t supported in this browser.");
+        setError(t("Read aloud isn’t supported in this browser."));
         setTtsState("error");
         return;
       }
@@ -246,13 +261,13 @@ export function useReaderTts(options: {
       queue[0]?.onChunk?.(queue[0].offset);
       speakChunk(session);
     },
-    [supported, stop, setTtsState, speakChunk],
+    [supported, stop, setTtsState, speakChunk, t],
   );
 
   const toggle = useCallback(
     (text: string, options: SpeakOptions = {}) => {
       if (!supported) {
-        setError("Read aloud isn’t supported in this browser.");
+        setError(t("Read aloud isn’t supported in this browser."));
         setTtsState("error");
         return;
       }
@@ -272,7 +287,7 @@ export function useReaderTts(options: {
       }
       speak(text, options);
     },
-    [state, supported, speak, setTtsState],
+    [state, supported, speak, setTtsState, t],
   );
 
   const pause = useCallback(() => {
