@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { useFocusScope } from "../core/focus";
+import { useOverlayBack } from "../core/navigation";
 
 /**
  * Reading-safe slide-over panel: stays above the reader chrome without
@@ -27,6 +28,7 @@ export function ReaderDrawer({
   // Focus trap + restore; mount-only so parent re-renders (for example each
   // keystroke in chapter search) never steal focus from the focused control.
   useFocusScope(panel, true, () => onCloseRef.current());
+  useOverlayBack(true, () => onCloseRef.current());
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;

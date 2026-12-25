@@ -118,4 +118,23 @@ test("reduced motion disables reader animations and transitions", async ({ page 
   expect(motion.transitionMs).toBeLessThan(1);
 });
 
+test("browser Back closes reader overlays before leaving the reader", async ({ page }) => {
+  await page.goto("/read/manga/mochi/delivery/letter");
+  await expect(page.getByAltText("Manga page 1", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Reader settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Reader settings panel" });
+  await expect(settings).toBeVisible();
+  await page.goBack();
+  await expect(settings).toHaveCount(0);
+  await expect(page).toHaveURL(/\/letter$/);
+  await expect(page.locator(".manga-reader")).toBeVisible();
+  await page.locator(".chapter-list-button").click();
+  const drawer = page.getByRole("dialog", { name: "Chapter list" });
+  await expect(drawer).toBeVisible();
+  await page.goBack();
+  await expect(drawer).toHaveCount(0);
+  await expect(page).toHaveURL(/\/letter$/);
+  await expect(page.locator(".manga-reader")).toBeVisible();
+});
+
 

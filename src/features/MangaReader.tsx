@@ -33,6 +33,7 @@ import {
 import { useApp } from "../core/Store";
 import { translator } from "../core/i18n";
 import { useFocusScope } from "../core/focus";
+import { useOverlayBack } from "../core/navigation";
 import { MediaComments } from "../components/MediaComments";
 import { chapterScope } from "../../shared/media-identity";
 import { MediaLoadingScreen } from "../components/MediaLoadingScreen";
@@ -798,6 +799,8 @@ export function MangaReader({
   const fullscreenReturnFocus = useRef<HTMLElement | null>(null);
   useFocusScope(settingsPanel, settings, () => setSettings(false), settingsButton);
   useFocusScope(shortcutsPanel, shortcutsOpen, () => setShortcutsOpen(false));
+  useOverlayBack(settings, () => setSettings(false));
+  useOverlayBack(shortcutsOpen, () => setShortcutsOpen(false));
   const previewsRef = useRef(new Map<number, string>());
   const previewDataRef = useRef(new Map<string, string>());
   const prefetchBrain = useRef(new PrefetchBrain());
@@ -857,6 +860,7 @@ export function MangaReader({
   const scrubPending = useRef<number | null>(null);
   const scrubPointer = useRef(false);
   const [hudOpen, setHudOpen] = useState(false);
+  useOverlayBack(hudOpen, () => setHudOpen(false));
   const ratioCache = useRef(new Map<number, number>());
   const ratioFor = (index: number) => {
     const measured = ratioCache.current.get(index);
@@ -1789,14 +1793,14 @@ export function MangaReader({
   useLayoutEffect(() => {
     restoreScrollAnchor();
   }, [ratioVersion]);
-  const openedChapter = useRef("");
-  // Record once after a playable chapter loads, including a direct link.
+  const openedWork = useRef(false);
+  // Record one work visit per reader mount (including a direct link), never
+  // once per chapter switch; chapter progress updates the same history visit.
   useEffect(() => {
-    const visitKey = chapterKey(source, displayChapter);
-    if (loading || !pages.length || !media || openedChapter.current === visitKey) return;
-    openedChapter.current = visitKey;
+    if (loading || !pages.length || !media || openedWork.current) return;
+    openedWork.current = true;
     app.visit(media);
-  }, [source, displayChapter, loading, pages.length, media?.id]);
+  }, [loading, pages.length, media?.id]);
   // Persist truthful work-level progress when the page or chapter changes
   // (not on every image intersection). Chapter one ending never completes a
   // multi-chapter work, re-reading never lowers progress, and the shelf only

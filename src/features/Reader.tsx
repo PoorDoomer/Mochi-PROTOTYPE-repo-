@@ -108,7 +108,7 @@ import { PdfBook } from "./PdfBook";
 import { MediaComments } from "../components/MediaComments";
 import { ReaderDrawer } from "../components/ReaderDrawer";
 import { useFocusScope } from "../core/focus";
-import { useModalHistory } from "../core/navigation";
+import { useModalHistory, useOverlayBack } from "../core/navigation";
 import { episodeScope } from "../../shared/media-identity";
 import { MediaLoadingScreen } from "../components/MediaLoadingScreen";
 import {
@@ -350,6 +350,7 @@ export function Reader({
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const shortcutsRef = useRef<HTMLDivElement>(null);
   useFocusScope(shortcutsRef, shortcutsOpen, () => setShortcutsOpen(false));
+  useOverlayBack(shortcutsOpen, () => setShortcutsOpen(false));
   const [loadProgress, setLoadProgress] = useState<{
     loaded: number;
     total: number;
